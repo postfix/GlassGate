@@ -28,21 +28,41 @@
     return;
   }
 
-  // --- Canvas ---------------------------------------------------------------
-  // Size the canvas to the client's actual window size immediately. The server
-  // will set the Chromium viewport to match via the resize event sent on open,
-  // so the first screencast frame already fits the client's screen — no letter-
-  // boxing, no 1366×768 default mismatch.
-  function clientWindowSize() {
+  // --- Canvas + resolution --------------------------------------------------
+  // Detect the client's actual display resolution and send it to the server
+  so the Chromium viewport matches. We use screen.width/height (the physical
+  display resolution) × devicePixelRatio so a 3440×1440 monitor renders at
+  3440×1440, not 1366×768. The canvas backing store will be set to the frame
+  dimensions (which match the server viewport), and CSS stretches it to fill
+  the window — crisp because the backing store is at display resolution.
+  function displayResolution() {
+    // screen.width/height is the display's CSS pixels; multiply by DPR for the
+    // physical pixel count the server should render at. Fall back to
+    // innerWidth/Height if screen is unavailable.
+    var sw = screen.width || window.innerWidth;
+    var sh = screen.height || window.innerHeight;
+    var dpr = window.devicePixelRatio || 1;
+    return {
+      width: Math.max(1, Math.floor(sw * dpr)),
+      height: Math.max(1, Math.floor(sh * dpr)),
+      dpr: dpr,
+    };
+  }
+
+  // Also track the window inner size for resize events (user resizes the
+  // browser window — the server viewport should follow).
+  function windowSize() {
     return {
       width: Math.max(1, Math.floor(window.innerWidth)),
       height: Math.max(1, Math.floor(window.innerHeight)),
     };
   }
 
-  const initSize = clientWindowSize();
-  canvas.width = initSize.width;
-  canvas.height = initSize.height;
+  const initRes = displayResolution();
+  // The canvas backing store starts at the display resolution; the first frame
+  // from the server (after it applies the resize) will match.
+  canvas.width = initRes.width;
+  canvas.height = initRes.height;
   ctx.fillStyle = "#1e1e1e";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -55,14 +75,14 @@
 
   ws.addEventListener("open", () => {
     setStatus("connected");
-    // Send the client's real resolution immediately so the server sets the
-    // Chromium viewport to match — the start URL (bbc.com) renders at the
-    // client's actual screen size, not the 1366×768 default.
+    // Send the display resolution immediately so the server sets the Chromium
+    // viewport to match BEFORE the first frame. Use device_scale_factor = DPR
+    // so Chromium renders at the physical pixel density of the client's display.
     send({
       type: "resize",
-      width: initSize.width,
-      height: initSize.height,
-      device_scale_factor: 1,
+      width: initRes.width,
+      height: initRes.height,
+      device_scale_factor: initRes.dpr,
     });
   });
   ws.addEventListener("close", () => setStatus("disconnected"));
@@ -105,9 +125,12 @@
   }
 
   // drawFrame renders a base64 JPEG screencast frame into the canvas. The frame
-  // is decoded as an image (never injected as HTML), and the canvas backing
-  // store is resized to the frame dimensions when they change so the remote
-  // viewport maps 1:1. Frames arriving out of order are ignored via the seq.
+  // is decoded as an image (never injected as HTML). The canvas backing store
+  // stays at the display resolution; the frame is drawn scaled to fill it, so
+  // a smaller server frame (before the resize takes effect) is stretched to
+  // fill the screen rather than leaving the page centered/letterboxed. Once the
+  // server viewport matches the display resolution (after the initial resize),
+  // the frame is 1:1 and crisp. Frames arriving out of order are dropped.
   let lastSeq = -1;
   function drawFrame(msg) {
     if (typeof msg.seq === "number" && msg.seq <= lastSeq) {
@@ -116,19 +139,24 @@
     if (typeof msg.seq === "number") {
       lastSeq = msg.seq;
     }
+    // If the frame dimensions differ from the canvas backing store, update the
+    // backing store to match the frame — but ONLY if the frame is larger (the
+    // server viewport grew). This keeps the 1:1 mapping when the server resizes
+    // to the display resolution, while not shrinking on the first small frame.
     if (msg.width > 0 && msg.height > 0) {
-      if (canvas.width !== msg.width) {
+      if (msg.width > canvas.width || msg.height > canvas.height) {
         canvas.width = msg.width;
-      }
-      if (canvas.height !== msg.height) {
         canvas.height = msg.height;
       }
     }
     const img = new Image();
     img.onload = () => {
-      ctx.drawImage(img, 0, 0);
+      // Draw the frame scaled to fill the entire canvas backing store. This
+      // covers the case where the server viewport hasn't matched the display
+      // resolution yet (small frame → stretched to fill, slightly blurry) and
+      // the normal case (1:1 when they match, crisp).
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     };
-    // Image src is a data: URL of the decoded JPEG bytes — no HTML injection.
     img.src = "data:image/jpeg;base64," + msg.data;
   }
 
@@ -297,17 +325,19 @@
   });
 
   // Resize: when the client window is resized, send the new dimensions so the
-  // server updates the Chromium viewport to match. This keeps the remote page
-  // rendering at the client's actual screen size throughout the session.
+  // server updates the Chromium viewport to match. Use the window's inner size
+  // × devicePixelRatio so the server renders at the physical pixel resolution
+  // the client is actually displaying.
   window.addEventListener("resize", () => {
-    const size = clientWindowSize();
-    canvas.width = size.width;
-    canvas.height = size.height;
+    const size = windowSize();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.floor(size.width * dpr));
+    const h = Math.max(1, Math.floor(size.height * dpr));
     send({
       type: "resize",
-      width: size.width,
-      height: size.height,
-      device_scale_factor: 1,
+      width: w,
+      height: h,
+      device_scale_factor: dpr,
     });
   });
 })();

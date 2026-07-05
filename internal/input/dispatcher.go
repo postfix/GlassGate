@@ -10,22 +10,23 @@ import "github.com/go-rod/rod"
 // the dispatch branch; the rest carry mouse, keyboard, and resize payloads.
 // Fields unused by a given Type are simply zero.
 type Event struct {
-	Type       string  `json:"type"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	Button     string  `json:"button"`
-	ClickCount int     `json:"click_count"`
-	DeltaX     float64 `json:"delta_x"`
-	DeltaY     float64 `json:"delta_y"`
-	Key        string  `json:"key"`
-	Code       string  `json:"code"`
-	Ctrl       bool    `json:"ctrl"`
-	Alt        bool    `json:"alt"`
-	Shift      bool    `json:"shift"`
-	Meta       bool    `json:"meta"`
-	Text       string  `json:"text"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
+	Type              string  `json:"type"`
+	X                 float64 `json:"x"`
+	Y                 float64 `json:"y"`
+	Button            string  `json:"button"`
+	ClickCount        int     `json:"click_count"`
+	DeltaX            float64 `json:"delta_x"`
+	DeltaY            float64 `json:"delta_y"`
+	Key               string  `json:"key"`
+	Code              string  `json:"code"`
+	Ctrl              bool    `json:"ctrl"`
+	Alt               bool    `json:"alt"`
+	Shift             bool    `json:"shift"`
+	Meta              bool    `json:"meta"`
+	Text              string  `json:"text"`
+	Width             int     `json:"width"`
+	Height            int     `json:"height"`
+	DeviceScaleFactor float64 `json:"device_scale_factor"`
 }
 
 // Dispatch maps an Event to the appropriate CDP input call on page. Unknown
@@ -52,7 +53,7 @@ func Dispatch(page *rod.Page, ev Event) error {
 	case "insert_text":
 		return InsertText(page, ev.Text)
 	case "resize":
-		return Resize(page, ev.Width, ev.Height)
+		return Resize(page, ev.Width, ev.Height, ev.DeviceScaleFactor)
 	default:
 		return nil
 	}

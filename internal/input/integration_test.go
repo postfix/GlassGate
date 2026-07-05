@@ -178,7 +178,7 @@ func TestResize(t *testing.T) {
 		t.Fatalf("wait button: %v", err)
 	}
 	// Resize to 1024x900.
-	if err := input.Resize(s.Page, 1024, 900); err != nil {
+	if err := input.Resize(s.Page, 1024, 900, 1); err != nil {
 		t.Fatalf("Resize: %v", err)
 	}
 	// innerWidth/innerHeight must reflect the new viewport.
