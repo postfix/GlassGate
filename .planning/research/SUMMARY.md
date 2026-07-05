@@ -1,128 +1,122 @@
-# Project Research Summary
+# Project Research Summary — GlassGate v2.0
 
-**Project:** GlassGate
-**Domain:** Server-side browser gateway / remote browser isolation (RBI) POC — Go + Rod/CDP + WebSocket
+**Project:** GlassGate (server-side browser gateway, Go 1.26)
+**Milestone:** v2.0 — Streaming Performance & WebRTC
 **Researched:** 2026-07-05
-**Confidence:** HIGH
+**Confidence:** HIGH for library/API surface (pion, coder/websocket, CDP, x/image); MEDIUM for codec-cost / measurement guidance (first-principles + community)
+
+> Detailed docs: `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md` (this dir). v1.0 research archived in `v1.0/`.
 
 ## Executive Summary
 
-GlassGate is a minimal **pixel-pushing remote browser** POC: the target site runs
-in server-side Chromium (driven by Rod/CDP), and a thin HTML client only renders
-streamed JPEG frames into a `<canvas>` and forwards input over one WebSocket. This
-"stream pixels, never ship HTML/JS" model is the containment-strongest RBI variant;
-its accepted cost is latency (~50–200 ms/interaction, matching SPEC §21). Research
-across four dimensions (stack, features, architecture, pitfalls) confirms the
-spec-prescribed stack is sound and version-verified, and that the SPEC §19 nine-step
-build sequence is a defensible dependency order.
+v2.0 turns the v1.0 base64-JPEG-over-WS render path into a **measured, tiered streaming stack**: a performance harness first, then a pure-Go binary WS transport (SPEC §11 Option B) as the always-available baseline/fallback, then codec tuning, then a coexisting **WebRTC** high-performance path. The single hard architectural fact that shapes everything: **CDP `Page.startScreencast` emits JPEG/PNG stills only** (source-verified against the CDP protocol *and* GlassGate's own `screencast.go`, which already uses `PageStartScreencastFormatJpeg`). There is no native CDP→WebRTC/H264 media stream. So a WebRTC track can only be produced by **server-side transcode**: `jpeg.Decode → image.Image → I420 → VP8 encode → media.Sample → TrackLocalStaticSample.WriteSample`.
 
-The stack needs **almost no framework**: Go 1.26 stdlib (`net/http` ServeMux with
-1.22+ method+wildcard routing, `log/slog`, `flag`) + Rod (Chromium/CDP) +
-`coder/websocket` + `yaml.v3` + `oklog/ulid/v2`. Every CDP call GlassGate needs was
-confirmed present in `go-rod/rod v0.116.2`.
+**`pion/webrtc` v4.2.16 is transport-only — it ships no pixel encoder.** `WriteSample` consumes an *already-encoded* VP8/H264 sample. Every production Go video encoder (`pion/mediadevices/pkg/codec/{vpx,openh264}`) — and every lossy WebP encoder — is **cgo** (libvpx / openh264 / libwebp). **The user has confirmed cgo is acceptable**, which removes the pure-Go-static-binary objection entirely: the codec choice is now a pure engineering tradeoff (encode CPU vs bandwidth/quality), not a build/deploy constraint.
 
-Three findings are load-bearing and reshape how phases are gated:
-1. **SSRF cannot be enforced with a Go `net.Dialer` guard** — the *browser* makes
-   the request, so the Go process never dials it. Enforcement must live in the
-   **browser path** (Rod request hijack / proxy / netns), at connect time, and cover
-   DNS-rebinding/TOCTOU, redirects-to-private, and in-page sub-resources — not just
-   the top-level navigate URL. This is the single highest-risk item.
-2. **CDP screencast has no high-level Rod wrapper and every frame MUST be acked**
-   (`PageScreencastFrameAck`) or Chromium stalls; a naive frame queue OOMs — use a
-   1-slot latest-wins mailbox + FPS cap.
-3. **WebSocket needs a single writer.** `coder/websocket` serializes internally
-   (gorilla panics), but GlassGate still routes all writes through one write-pump
-   goroutine for frame-drop backpressure. Establish this in phase 1, verify with `-race`.
+**Architecture verdict: GO** on the WebRTC bridge — correctness is not in doubt (the pion v4 API + a per-session `PeerConnection` with signaling over the existing WS is a well-trodden path). The one real gate is **CPU**: per-session `jpeg-decode + I420 + VP8 encode` is per-frame work the v1.0 JPEG-passthrough never paid, and on single-host hardware the WebRTC "win" may be CPU-negative and only pay off on a real (non-localhost) network. That is precisely why the milestone is **measure-first**: the Phase-8 harness must quantify transcode cost/session and a session ceiling before Phase 11 commits.
 
 ## Key Findings
 
-### Recommended Stack (from STACK.md — HIGH, versions verified via module proxy 2026-07-05)
+### Recommended Stack (see STACK.md)
 
-- **Go** `1.26.0` — stdlib covers routing, structured logging, CLI, CIDR checks.
-- **github.com/go-rod/rod** `v0.116.2` — Chromium/CDP; `proto` exposes screencast, input, download-behavior, device-metrics; bundled `leakless` reaps orphan Chromium.
-- **github.com/coder/websocket** `v1.8.15` — context-first, zero deps, serializes writers.
-- **gopkg.in/yaml.v3** `v3.0.1` + stdlib `flag` — config file + CLI overrides (§17).
-- **stdlib `log/slog`** — the §16 structured JSON events with no third-party logger.
-- **github.com/oklog/ulid/v2** `v2.1.1` — the `s_01J…`/`dl_01J…` ULID IDs.
-- **Naming:** keep spec codename `ssbp` for binary / dirs / config (`cmd/ssbp`, `/tmp/ssbp`, `configs/ssbp.yaml`); surface **GlassGate** in the module path (`github.com/postfix/GlassGate`) and user-facing strings.
-- **What NOT to use:** persistent Chrome profiles; `--no-sandbox` by default; Page-domain download events (absent — use **Browser** domain `BrowserDownloadWillBegin`/`Progress`); viper/cobra/zap/web-frameworks.
-- **Deploy:** headful (`headless:false`) needs an X display (Xvfb present here); recommend `--headless=new` on servers, `xvfb-run` as fallback. Pure Go → `CGO_ENABLED=0` static build.
+- **`github.com/pion/webrtc/v4` v4.2.16** — `NewPeerConnection` + `NewTrackLocalStaticSample(RTPCodecCapability{MimeType: MimeTypeVP8})` + `AddTrack` + `WriteSample(media.Sample{Data,Duration})`. Use `TrackLocalStaticSample` (packetizes whole encoded frames) NOT `TrackLocalStaticRTP`. Signaling (SDP offer/answer + trickle ICE) rides the **existing WS control channel** — no second socket.
+- **VP8 encoder via `pion/mediadevices/pkg/codec/vpx` (cgo, libvpx)** — VP8 first (universal, no licensing gate) over H264/openh264. `pion/mediadevices` *capture* side is out of scope; only its codec package is used.
+- **`coder/websocket` v1.8.15** — `Conn.Write(ctx, websocket.MessageBinary, p)` for Option B; the `SetReadLimit(1<<20)` from commit `17dbe0c` (default is 32 KiB) MUST survive the rework.
+- **Codec:** JPEG stays the default; **WebP is now a legitimate measured option** (cgo `kolesa-team/go-webp` / `chai2010/webp`) — `x/image/webp` is decode-only and pure-Go `nativewebp` is VP8L-lossless-only (wrong for photographic frames).
+- **Client:** `RTCPeerConnection` + `ontrack → <video>` for WebRTC; `createImageBitmap(Blob) → drawImage` (off-main-thread decode) for binary frames.
+- **What NOT to add:** adaptive bitrate (explicitly out of scope), a DataChannel for input (input stays on the WS — v1.0 works), TURN/STUN infra (localhost/trusted-network → host candidates only), a second WebSocket.
 
-### Expected Features (from FEATURES.md — HIGH)
+### Expected Features (see FEATURES.md)
 
-- **Table stakes:** session + isolated profile; frame streaming to canvas; navigation + URL normalize + scheme allow-list; mouse input; keyboard input incl. text insertion; resize; download quarantine/block + notify; SSRF blocking; timeouts + cleanup; structured logging; config.
-- **Differentiators (v1 polish / v2):** binary frame transport (Option B) over base64 (A); frame-drop backpressure; non-US/IME text fidelity; status + download-notification UI; `/debug/sessions` + kill.
-- **Anti-features (deliberate deferrals, SPEC §3/§21/§22):** auth/multi-user, container/microVM isolation, DLP/malware scan, WebRTC, audio, upload passthrough, download release, persistent profiles, multi-tab, crash recovery, clustering, clipboard sync (§2-vs-§21 ambiguity → deferred to v2).
+**Table stakes:** binary WS transport (removes ~33% base64 inflation + per-frame base64 encode/decode; reuses all existing plumbing); perf instrumentation (bandwidth, delivered-vs-produced FPS, frame-drop, per-stage encode time, glass-to-glass latency).
+**Differentiators:** WebRTC video path (coexisting, negotiated, WS-fallback); configurable codec/quality.
+**Anti-features (do NOT build):** adaptive quality, input-over-DataChannel, WebRTC-replaces-WS.
 
-### Architecture Approach (from ARCHITECTURE.md — HIGH)
+### Architecture Approach (see ARCHITECTURE.md)
 
-Standard Go server layout (`cmd/ssbp` + `internal/*` + `web/` + `configs/`), 12 components mapped 1:1 to SPEC §14/§18. Boundary refinement: `browser` pkg owns the Rod high-level surface (launch/nav/viewport); `stream`/`input`/`download` use raw CDP `proto` over that session. **Two** separate `EachEvent` subscriptions — Page-domain for screencast, Browser-domain for downloads — each its own goroutine bound to the session context. Concurrency: per-session goroutine set (WS reader, single WS writer, 2 CDP loops, screencast producer, timeout sweeper); RWMutex-guarded session map; `atomic`/`sync.Once`-guarded idempotent teardown; capacity-1 latest-wins frame backpressure. Six routes fit stdlib `ServeMux` — no third-party mux.
+- **`stream.Sink` interface** — one screencast source (`internal/stream/screencast.go`, currently `sess.SendFrame(b)`) drives EITHER a `WSBinarySink` OR a `WebRTCSink`, selected by client/server **capability negotiation**. WS-binary is the always-live default; WebRTC is an additive upgrade activated on ICE-Connected.
+- **Per-session `PeerConnection` in `internal/session`** with a `stopWebRTC` (encoder ctx-cancel + `pc.Close()`) mirroring `stopStream`/`stopDownloads`; `Manager.Close` calls it **between `s.cancel()` and `launched.Stop()`** — preserves v1.0 leak-freedom.
+- **Single-writer discipline intact:** Option B interleaves `MessageBinary` frames with `MessageText` control on the same `writePump`; WebRTC media rides pion's own UDP, only SDP/ICE tunnel over the WS (new `readLoop` cases: `webrtc_offer`/`answer`/`ice`).
+- New **`internal/webrtc`** package (transcode + peer lifecycle). A `CGO_ENABLED=0` WS/JPEG-only build remains trivially available as a fallback, but is no longer *required*.
 
-### Critical Pitfalls (top 5 of 8, from PITFALLS.md — HIGH)
+### Critical Pitfalls (see PITFALLS.md — top 5 of 10)
 
-1. **SSRF the Go dialer can't stop** — enforce in the browser path (hijack/proxy), cover rebinding + redirects + sub-resources. *(Phase 3, designed with Phase 2.)*
-2. **Screencast flow control** — missing frame-ack stalls; naive queue OOMs. 1-slot mailbox + ack + FPS cap. *(Phase 4.)*
-3. **WS single-writer** — interleaved frame/control/ping corrupts/panics; write-pump + deadlines + ping/pong; verify `-race`. *(Phase 1.)*
-4. **Coordinate mapping** — CSS scale, DPR, screencast metadata, resize race; pin deviceScale=1, client pre-scale, resize barrier. *(Phases 5 & 7-resize.)*
-5. **Orphaned Chromium / profile dirs** — kill process-group + delete-after-exit + startup orphan sweep; keep Leakless on. *(Phases 2 & 7.)*
-   (Also: keyboard/IME/shortcut leakage → Phase 5; lifecycle races/double-close → Phase 7; headful-on-headless launch → Phase 2.)
+1. **Transcode-cost trap** — JPEG→VP8 re-encode is per-frame CPU the v1.0 path never paid; measure CPU-ms/frame + a session ceiling BEFORE adopting, or you ship a CPU regression sold as a win. → Phase 8 harness gates Phase 11.
+2. **`WriteSample` silent no-op** — returns `nil` when `packetizer == nil` (before Bind/negotiation); frames written pre-Connected vanish silently. Gate WebRTC feed on connection state while the WS keeps feeding.
+3. **pion needs RTCP handling for keyframes** — drain `rtpSender.Read` in a goroutine for PLI/FIR and call encoder `ForceKeyFrame`; advertise nack/pli in the MediaEngine. Missing this = frozen/garbled video after loss.
+4. **Measurement validity** — localhost is valid for CPU/latency but NOT bandwidth (use `tc netem` for a real link); need a fixed scripted workload, account for GC/warm-up.
+5. **Invariant regression** — the rework touches the single-writer WS + frame loop; re-verify (don't assume) single-writer, no-client-DOM-HTML, download-quarantine, SSRF after it. Preserve `SetReadLimit(1<<20)`.
 
 ## Implications for Roadmap
 
-Suggested phase structure (Standard granularity, risk-first, aligned to SPEC §19 + the pitfall→phase map):
+Suggested phase structure (continues v1.0 numbering; v2.0 = **Phases 8–12**):
 
-- **Phase 1 — Transport & Session Skeleton:** module bootstrap, config+slog, HTTP server + 6 routes + WS upgrade, session ID/registry stub (no browser), thin-client shell, **single-writer WS discipline** (prevents Pitfall 3). *Delivers SESS-01/03, UI-01, CFG, OBS.*
-- **Phase 2 — Per-Session Browser Lifecycle:** Rod launcher, isolated profile, viewport, session Create→launch, kill+delete, **timeouts stubbed early** to prevent leaks, headless/display strategy (prevents Pitfalls 1 & 8). *Delivers SESS-02/05/07.*
-- **Phase 3 — Navigation & SSRF Safety:** URL normalize + scheme allow-list, **browser-path SSRF enforcement** (the big risk), nav commands, url/title/status/error events (prevents Pitfall 6). *Delivers NAV-01..04, SEC-01.*
-- **Phase 4 — Rendering Pipeline (Screencast):** start cast, mandatory ack, drop-latest backpressure, FPS cap, canvas draw (prevents Pitfall 2). *Delivers STREAM-01..03.* The frame stream becomes the test oracle for all later input.
-- **Phase 5 — Input (Mouse, Keyboard, Resize):** 1:1 coordinate mapping, wheel, key events + `insert_text`, Ctrl+L intercept, device-metrics resize + resize barrier (prevents Pitfalls 4 & 5). *Delivers INPUT-01..06.*
-- **Phase 6 — Downloads:** `SetDownloadBehavior` allowAndName/deny, Browser-domain events, quarantine dir, `download_captured`/`_blocked`, client panel. *Delivers DL-01..03.*
-- **Phase 7 — Cleanup Reliability & Hardening:** full idle/absolute/grace timeouts, startup orphan sweep, idempotent teardown (CAS/Once), goroutine-leak audit, `-race`/`pprof` gates (prevents Pitfall 7). *Delivers SESS-04/06.*
+### Phase 8: Performance Instrumentation & Baseline
+**Rationale:** measure-first — everything downstream is judged against this; also builds the CPU-measurement harness that gates the WebRTC decision. Pure Go, low risk, no new deps.
+**Delivers:** per-stage timing + bandwidth + FPS(produced vs delivered) + frame-drop instrumentation on the existing base64 path, a fixed repeatable workload, and a captured **baseline**.
+**Avoids:** the "faster is a claim not a result" trap.
+
+### Phase 9: Binary Frame Transport (Option B)
+**Rationale:** the pure-Go, low-risk, high-certainty win; introduces the `stream.Sink` abstraction WebRTC will reuse; becomes the permanent fallback.
+**Delivers:** `frame_meta` JSON control + `MessageBinary` frame on the single writer; client `createImageBitmap(Blob)→drawImage`; measured bandwidth/CPU win vs the Phase-8 baseline.
+**Depends on:** Phase 8. **Uses:** `stream.Sink`, `coder/websocket` MessageBinary.
+
+### Phase 10: Codec Tuning (JPEG quality / WebP)
+**Rationale:** cheap, contained bandwidth-vs-fidelity win now that cgo/WebP is allowed; measured, not asserted.
+**Delivers:** configurable quality/FPS defaults; a measured JPEG-vs-WebP comparison (bandwidth, quality, encode CPU) and a defensible default.
+**Depends on:** Phase 8 (metrics), Phase 9 (binary path). **Note:** fixed/configurable only — adaptive is out of scope.
+
+### Phase 11: WebRTC Streaming (coexisting primary)
+**Rationale:** the milestone's headline + highest risk; deliberately last so the harness, Sink interface, and fallback all exist first.
+**Delivers:** per-session `PeerConnection` (VP8 transcode via cgo libvpx), SDP/ICE over the existing WS, `WebRTCSink`, client/server capability negotiation, RTCP/keyframe handling, leak-free teardown. **Leads with a CPU-cost feasibility spike/gate** against the Phase-8 harness (GO/adjust on the per-session CPU budget) before full build.
+**Depends on:** Phase 8 (CPU gate), Phase 9 (Sink interface).
+
+### Phase 12: Invariant Re-verification & Leak Audit
+**Rationale:** the rework touched the WS + frame loop + added per-session goroutines/peer connections; the v1.0 safety guarantees must be re-proven, not assumed.
+**Delivers:** re-verified single-writer WS, no-client-DOM-HTML, download-quarantine, SSRF; a leak audit covering PeerConnection + encoder + RTCP-reader goroutines under every teardown trigger.
+**Depends on:** Phases 9–11.
 
 ### Phase Ordering Rationale
 
-- WS single-writer must exist **before** frames are added (Phase 1) — cheapest to get right early, painful to retrofit.
-- SSRF gate lands with the **first** navigation (Phase 3) — never allow an ungated `navigate` path to exist, especially before streaming/input widen the surface.
-- Screencast **before** input (Phase 4 < 5): "did the click land?" is only observable via frames.
-- Resize **after** mouse (within/after Phase 5): resize changes the coordinate space mouse depends on.
-- Cleanup hardening **last** (Phase 7): the full resource set exists, so teardown can be made correct against every resource; but a *basic* timeout-kill is built in Phase 2 so processes don't leak during development.
+- **Instrument → measure → change → re-measure** is the spine: Phase 8 is both the yardstick and the WebRTC CPU gate.
+- Option B (9) before WebRTC (11) so the `stream.Sink` seam and the fallback exist before the risky path.
+- WebRTC last and self-gated (CPU spike) so a bad CPU result adjusts scope without derailing the shipped wins.
 
 ### Research Flags
 
-- **Phase 3 (SSRF):** needs a spike on the exact Rod enforcement mechanism (HijackRequests/Fetch vs `--proxy-server` vs netns) and how it covers sub-resources + redirects. Highest design risk.
-- **Phase 4 (screencast):** verify frame metadata (`pageScaleFactor`/`offsetTop`) handling for later coordinate mapping.
-- **Phase 2 (deploy):** confirm the headless-vs-Xvfb decision on the actual host.
-- Phases 1, 6 use well-trodden stdlib/CDP patterns — lighter planning.
+- **Phase 11 (WebRTC):** highest uncertainty — CPU-cost-per-session on this hardware is UNMEASURED; the feasibility spike resolves it. Plan-time research: pion RTCP/keyframe wiring + `mediadevices/pkg/codec/vpx` encoder config.
+- **Phase 10 (WebP):** MEDIUM — needs a real measured comparison to justify (or reject) WebP; don't decide on priors.
+- Phases 8, 9, 12: standard patterns, well-grounded — skip deep plan-time research.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 | --- | --- | --- |
-| Stack | HIGH | Versions verified via module proxy; CDP `proto` symbols confirmed in rod v0.116.2 source |
-| Features | HIGH | Spec-grounded; RBI corroboration; complexity/dependency estimates MEDIUM/[INFERENCE] |
-| Architecture | HIGH | 1:1 to SPEC §14/§18; build order dependency-justified; cross-checked with stack findings |
-| Pitfalls | HIGH | API names verified against 2026 CDP/go-rod/Go docs; each maps to a SPEC §19 step |
+| Stack | HIGH | pion v4 / coder/websocket / CDP / x/image read from library source + in-repo code |
+| Features | HIGH | grounded in GlassGate code + library source |
+| Architecture | HIGH (correctness) / MEDIUM (CPU cost) | GO on the bridge; CPU budget unmeasured until Phase 8 |
+| Pitfalls | HIGH (API) / MEDIUM (codec-cost/measurement) | first-principles + community for cost guidance |
 
-**Overall confidence:** HIGH
+**Overall: HIGH** on what to build and how to wire it; the single MEDIUM is the WebRTC transcode CPU budget, deliberately resolved by the Phase-8 harness gating Phase 11.
 
 ### Gaps to Address
 
-- **SSRF enforcement mechanism** — resolve during Phase 3 planning (spike Rod hijack vs proxy). Handle: research-phase before Phase 3.
-- **Headless vs headful on the deploy host** — resolve during Phase 2 (`--headless=new` default vs `xvfb-run`).
-- **Coordinate mapping under DPR≠1** — validate empirically in Phase 5 with a known-position target.
+- WebRTC per-session CPU budget & session ceiling → Phase 8 harness + Phase 11 spike gate.
+- WebP net benefit vs JPEG → Phase 10 measured comparison.
+- Real-network (non-localhost) bandwidth validation → `tc netem` in the Phase 8 harness where bandwidth claims are made.
 
 ## Sources
 
 ### Primary (HIGH)
-- `SPEC.md` §1–§23 — authoritative POC spec.
-- Go module proxy (`proxy.golang.org`) — all dependency versions, 2026-07-05.
-- go-rod/rod v0.116.2 source — CDP `proto` surface (screencast/input/download/device-metrics).
-- chromedevtools.github.io — CDP Page/Browser/Input domains.
-- go.dev server-project layout + Go 1.22 ServeMux docs.
+- `pion/webrtc` v4.2.16 source — `peerconnection.go`, `track_local_static.go`, `pkg/media/media.go`, `examples/play-from-disk` (verbatim API).
+- `chromedevtools/devtools-protocol` — `Page.startScreencast` (jpeg/png only).
+- `coder/websocket` v1.8.15 — `conn.go` (MessageBinary), `read.go` (SetReadLimit / 32 KiB default).
+- `golang.org/x/image/webp` — decode-only (no Encode).
+- GlassGate in-repo: `screencast.go`, `websocket.go`, `session/manager.go`, `web/client.js`, commit `17dbe0c`.
 
 ### Secondary (MEDIUM)
-- RBI product references (Kasm, VirtualBrowser, etc.) — feature-baseline corroboration.
-- Chromium `--headless=new` availability at rev 149 (confirmed installed locally).
+- `pion/mediadevices` README (cgo codec deps), `kolesa-team/go-webp` / `chai2010/webp` (cgo libwebp), `HugoSmits86/nativewebp` (pure-Go VP8L lossless-only).
+- Community/first-principles: transcode-cost guidance, `tc netem` for bandwidth measurement, RTCP/keyframe handling.
 
 ---
 *Research completed: 2026-07-05*

@@ -1,175 +1,138 @@
----
-title: FEATURES — GlassGate feature landscape
-author: FeaturesResearch
-phase: research
-source_of_truth: SPEC.md
----
+# Feature Research
 
-# GlassGate — Feature Landscape
+**Domain:** Server-side remote-browser gateway — streaming transport & performance (GlassGate v2.0 "Streaming Performance & WebRTC")
+**Researched:** 2026-07-05
+**Confidence:** HIGH (transport / codec / instrumentation), MEDIUM (WebRTC end-to-end — pion API is source-verified but the frame→encoder→track glue is inferred from examples, not from GlassGate code that does not yet exist)
 
-**Confidence: HIGH** for the feature set and its categorization (derived directly
-from `SPEC.md`, the authoritative spec). Complexity ratings and cross-feature
-dependency ordering are reasoned engineering estimates for a Go/Rod/CDP POC and
-are marked `[INFERENCE]` (MEDIUM confidence) where they go beyond what the spec
-states literally. External RBI-baseline claims are corroborated by multiple
-industry sources (see Sources) — HIGH.
+Scope note: this covers ONLY v2.0-new concerns — binary WS transport ("Option B"), WebRTC as a *coexisting* high-performance path (WS stays as always-available fallback), codec selection (WebP vs JPEG, fixed/configurable quality only), and performance instrumentation. v1.0 concerns (sessions, SSRF, downloads, input, lifecycle) are out of scope — already built and verified.
 
-## Framing: what "the point" is
+## Feature Landscape
 
-GlassGate is a minimal **pixel-pushing Remote Browser Isolation (RBI)** system.
-Web content executes only inside server-side Chromium; the endpoint receives a
-stream of rendered JPEG frames and sends back input — it never receives target
-HTML/JS/cookies/downloads (SPEC §1, §2, §23). Pixel-pushing is the industry's
-containment-strongest RBI rendering model, at the cost of latency and bandwidth
-[Skyhigh, Jimber, send.win — Sources 3/4/6/8]. GlassGate is the *simplest
-end-to-end slice* of that model: one server, anonymous ephemeral sessions, CDP
-screencast instead of WebRTC, and no container isolation.
+### Table Stakes (Users Expect These)
 
-**The POC has proven its point (SPEC §20) when:** a fresh isolated Chromium
-profile launches per session, a JS-heavy page renders in the client `<canvas>`,
-the user can click/scroll/type/navigate, downloads are quarantined or blocked
-server-side (never auto-reaching the client), and the browser + profile are torn
-down on timeout. Every **table-stakes** feature below is load-bearing for that
-sentence; **differentiators** raise fidelity; **anti-features** are deliberately
-out of scope (SPEC §3/§21/§22).
+Features a POC-grade high-performance remote-browser gateway is expected to have once "performance" is the milestone theme.
 
-Complexity legend: **LOW** (well-trodden, hours), **MED** (real integration/edge
-cases, days), **HIGH** (concurrency, protocol, or a known-hard problem).
+| Feature | Why Expected | Complexity | Notes |
+| --- | --- | --- | --- |
+| Binary WS frame transport (SPEC §11 Option B) | The base64-in-JSON path (Option A) inflates every frame by ~33% and forces a base64 encode server-side + decode client-side per frame; "Better" is called out in SPEC itself | LOW–MEDIUM | `frame_meta` JSON control msg (seq/format/w/h/bytes) immediately followed by one `websocket.MessageBinary` frame carrying raw JPEG/WebP bytes. Client pairs them by arrival order. Touches `internal/stream/screencast.go` (stop double-marshaling `Data` into JSON), `internal/server/websocket.go` writePump (add a `MessageBinary` write arm), `web/client.js` (`Blob`→`createImageBitmap`→`drawImage`). Preserves the single-writer invariant — still one goroutine, just two frame types. |
+| Client-side binary decode via `createImageBitmap` | `img.src=data:...;base64` decode is main-thread and slow; `createImageBitmap(blob)` decodes off the main thread and yields an `ImageBitmap` drawable directly | LOW | Client already sets `ws.binaryType="arraybuffer"`. Replace the base64 `Image` path with `createImageBitmap(new Blob([bytes]))` → `ctx.drawImage(bitmap,...)` → `bitmap.close()`. Async decode means frames must still be seq-ordered / latest-wins to avoid drawing a stale bitmap. |
+| Configurable frame quality + FPS cap | Operators expect to trade bandwidth vs fidelity; already partially present (`cfg.Streaming.Quality`, `MaxFPS`) | LOW | Already wired: JPEG `Quality` passed to `Page.startScreencast`, `MaxFPS` enforced by the time-based limiter in `screencast.go`. v2.0 extends the same knobs to WebP and (if adopted) codec selection. Fixed/configurable only — NOT adaptive (see anti-features). |
+| Performance instrumentation: bandwidth + FPS + frame-drop | You cannot claim a "performance" milestone without before/after numbers; bytes/sec and delivered-vs-produced FPS are the minimum proof Option B/WebRTC helped | LOW–MEDIUM | Server already has `seq` (produced) and the latest-wins mailbox drops (produced−delivered = server-side drop). Add byte counters at the writePump. Client counts rendered frames per second via `requestAnimationFrame`/timestamps. |
+| Codec negotiation / capability signaling | With two transports (WS+WebRTC) and two codecs (JPEG/WebP) the client must be told, or tell the server, what it can decode | MEDIUM | A connect-time control message (client advertises `webrtc` + `webp`/`createImageBitmap` support; server picks). WebP decode is universal in modern Chrome/Firefox but the negotiation seam is what keeps WS the guaranteed fallback. |
 
----
+### Differentiators (Competitive Advantage)
 
-## 1. Table Stakes — must-have for the POC to demonstrate its point
+| Feature | Value Proposition | Complexity | Notes |
+| --- | --- | --- | --- |
+| WebRTC video-track streaming (primary path when negotiated) | Real motion-to-photon latency + bandwidth wins: inter-frame video codec (VP8/H264) vs per-frame full JPEG stills; congestion control + jitter buffer come free from the stack. This is how Guacamole-successors, cloud-gaming (Stadia/GFN), and browser-isolation vendors (Kasm, Cloudflare/Menlo) stream | HIGH | `pion/webrtc/v4`: `NewPeerConnection(Configuration)`, `AddTrack(TrackLocalStaticSample)`, `WriteSample(media.Sample)`. THE hard part is NOT pion — it is producing an encoded VP8/H264 bitstream from CDP frames. pion ships NO video encoder; you feed it already-encoded samples. Options: (a) switch CDP to nothing and encode raw frames with a CGo libvpx/x264 binding, or (b) drive Chromium's own WebRTC encoder. Large blast radius; new `internal/stream` producer that bypasses the JPEG path. |
+| DataChannel input transport | Sending mouse/keyboard over an SCTP DataChannel removes the WS round-trip and rides the same low-latency peer connection as video; matches VDI/cloud-gaming designs | MEDIUM | `pc.CreateDataChannel("input", nil)` / `OnDataChannel`; `dc.OnMessage(func(DataChannelMessage))`. For a POC this is OPTIONAL — input already works over the existing WS control channel (`internal/input`, SPEC §12), which stays regardless. Adds complexity for marginal POC gain; keep input on WS unless latency measurements demand otherwise. |
+| WebP frames over Option B | ~25–34% smaller than JPEG at equal SSIM for typical web content; a cheap bandwidth win reusing the entire Option B binary path (only the encoder + `format:"webp"` changes) | MEDIUM | Blocked by Go encoder reality: `golang.org/x/image/webp` is DECODE-ONLY. Lossy encode needs CGo (`chai2010/webp`, unmaintained) or a pure-Go encoder (`HugoSmits86/nativewebp` is VP8L/lossless only; `deepteams/webp` claims pure-Go lossy ~48ms for 1536×1024 @ q75). CDP `Page.startScreencast` has no WebP format — WebP requires re-encoding the decoded frame server-side, adding encode CPU that partly offsets the bandwidth win. Grade LOW confidence on the pure-Go encoder maturity. |
+| Glass-to-glass latency instrumentation | Motion-to-photon is the headline number remote-rendering is judged on; measuring it end-to-end (input event → server → frame → client paint) is a genuine differentiator over "it feels fast" | MEDIUM | Per-stage server timestamps (capture→encode→enqueue→write) stamped into `frame_meta`; client stamps decode-start/`drawImage` in a `requestAnimationFrame` callback. True glass-to-glass needs a client input timestamp echoed back in the frame that reflects it (harder; approximate with per-stage sums for the POC). |
 
-Without any one of these, the MVP acceptance criteria (SPEC §20) cannot pass.
+### Anti-Features (Commonly Requested, Often Problematic)
 
-| # | Feature | Description | Complexity | Depends on | Spec |
-|---|---------|-------------|:----------:|------------|------|
-| T1 | **Session create + isolated profile** | `GET /session/new` mints a random `session_id`, creates a temp profile + download dir, launches Chromium with an ephemeral `--user-data-dir`, connects Rod, opens `about:blank`, starts a timeout timer, redirects to `/browser/{id}`. Profile is unique per session, never reused, deleted on close (no shared cookies/storage/cache). | MED | Config (T11) for chromium path & session root dir. **Foundation** for T2–T9. | §6.1, §8, §14.2, §14.3, §19 s1–2, §20#2–3 |
-| T2 | **Frame streaming to canvas** | `Page.startScreencast` (CDP) → JPEG frames (quality 60–75, 10–20 FPS) → WebSocket → client draws into `<canvas>` and acks each frame (`screencastFrameAck`). Initial viewport 1366×768, device scale 1, mobile emulation off. | MED–HIGH | T1 (browser + page up), WebSocket upgrade (`/ws/{id}`). | §9, §11, §14.5, §19 s4, §20#6 |
-| T3 | **Navigation: URL bar + normalization + scheme allow-list** | Client `navigate` event → server trims whitespace, rejects empty/control-char input, prepends `https://` when scheme missing, rejects non-`http(s)` schemes (`file`/`ftp`/`data`/`javascript`/`chrome`/`chrome-extension`/`devtools`/`about` except `about:blank`), navigates the Rod page, emits `status`/`url`/`title`. Toolbar has URL bar + Back/Forward/Reload/Go. | LOW–MED | T1, WebSocket. Gated by T8 (SSRF check) before dispatch. | §10, §12.1, §12.10, §13.1–13.3, §15, §19 s3, §20#4 |
-| T4 | **Mouse input (move / down / up / wheel)** | WS mouse events (`mouse_move`, `mouse_down`, `mouse_up` with `button`+`click_count`, `wheel` with `delta_x/y`) translated to CDP `Input.dispatchMouseEvent`. Canvas coords map **1:1** to viewport coords; client pre-translates if the canvas is CSS-scaled. | MED | T2 (must see the page to click) + coordinate mapping shared with T6. | §12.2–12.5, §14.4, §19 s5, §20#7 |
-| T5 | **Keyboard input incl. text insertion** | `key_down`/`key_up` (with `key`, `code`, ctrl/alt/shift/meta) → CDP key events; `insert_text` → `Input.insertText` for reliable/IME/non-US entry; basic shortcuts. `Ctrl+L` must focus the **local** URL bar, not the remote page. | MED | T2/T4 (input pipeline + focused remote page). | §12.6–12.8, §14.4, §19 s6, §20#7 |
-| T6 | **Viewport resize** | Client measures canvas/viewport and sends `resize` (`width`, `height`, `device_scale_factor`); server updates Chromium viewport (`Emulation.setDeviceMetricsOverride`); subsequent frames match the new size; **click coordinates stay correct after resize**. | MED | T2 (frames), and the same coordinate-mapping contract as T4 — resize must not break click accuracy. | §9 (resize flow), §12.9, §14.3, §19 s7 |
-| T7 | **Server-side download quarantine / block + client notification** | Configure Chromium download path (`Browser.setDownloadBehavior`/`Page.setDownloadBehavior`); detect new downloads; assign `download_id`; store metadata (filename/size/MIME/source URL/quarantine ID); emit `download_captured` (quarantined) or `download_blocked`. Two modes — `QUARANTINE_DOWNLOADS` (default) / `BLOCK_ALL_DOWNLOADS`. **Never** auto-open or auto-forward; no release endpoint. | MED–HIGH `[INFERENCE]` (CDP download interception + `downloadWillBegin`/`downloadProgress` events are finicky across Chromium versions). | T1, WebSocket (notification). | §5, §13.5–13.6, §14.6, §19 s8, §20#8–9 |
-| T8 | **SSRF private-IP blocking** | Before navigating, resolve the target host and reject addresses in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` (incl. metadata `169.254.169.254`), `::1/128`, `fc00::/7`, `fe80::/10`. **On by default**; override only via `--allow-private-targets`. | MED `[INFERENCE]` (must resolve hostnames, not just parse literals; naive URL parsing is bypassable — DNS-rebinding is out of POC scope but the resolve-then-check ordering matters). | T3 (validation sits in the navigate path). | §15, §12.1 |
-| T9 | **Session timeouts + cleanup** | Enforce idle (10m), absolute (60m), disconnect grace (30s), navigation (30s) timeouts; also close on explicit `close_session`, WS disconnect+grace, or Chromium crash. Teardown: stop screencast → close Rod page → kill Chromium process → delete profile + download dirs → mark closed → close WS. Orphan session dirs cleaned on server startup. | MED–HIGH `[INFERENCE]` (concurrent lifecycle, reliable process kill, orphan sweep — the classic "leaks headless Chrome processes" trap). | T1 (session manager + launcher). | §6.2–6.3, §7, §14.2, §19 s9, §20#10–11 |
-| T10 | **Structured logging** | Simple structured (JSON) logs for the defined lifecycle events (`session_created`, `browser_started`, `client_connected`, `navigate_requested`, `navigation_finished/failed`, `download_blocked/captured`, `client_disconnected`, `session_timeout`, `browser_killed`, `profile_deleted`, `session_closed`). **Must not log passwords or full form contents.** | LOW | Cross-cutting across all components. | §16 |
-| T11 | **Config (file + CLI)** | YAML config with `server`/`browser`/`sessions`/`streaming`/`downloads`/`security` sections + CLI overrides (`--listen`, `--chromium`, `--headless`, `--allow-private-targets`). | LOW–MED | Foundational — read at startup, feeds T1/T2/T7/T8/T9. | §17 |
+| Feature | Why Requested | Why Problematic | Alternative |
+| --- | --- | --- | --- |
+| Adaptive/dynamic bitrate & quality | "Auto-tune quality to the network" sounds essential | EXPLICITLY OUT OF SCOPE for this milestone. Needs a bandwidth estimator + control loop + feedback channel; interacts badly with fixed-FPS assumptions and is a tuning rabbit-hole that dwarfs the transport work | Fixed/configurable quality + FPS only. WebRTC's built-in congestion control gives *some* adaptation for free on that path without GlassGate implementing it. |
+| WebRTC replacing the WS path | "WebRTC is better, drop the old transport" | LOCKED design decision says NO — WebRTC coexists; binary WS ("Option B") is the always-available fallback (some networks/proxies block UDP/ICE; TURN adds ops). Removing WS breaks the guaranteed-connectivity guarantee | Negotiate per session: WebRTC primary when it connects, WS fallback otherwise. Both MUST stay. |
+| Audio track / mic / multi-track | "It's WebRTC, add audio" | SPEC §1 lists audio support as explicitly out; doubles the encode/sync surface for zero POC value | Video track + optional input DataChannel only. |
+| TURN relay + full ICE trickle infra | "Make WebRTC work everywhere" | Real STUN/TURN deployment is an ops project; on a localhost/trusted-network POC (matches the current `InsecureSkipVerify` WS posture) host candidates suffice | STUN-only (or host-candidate-only) for POC; WS fallback covers the networks where WebRTC can't connect. |
+| Per-frame ACK / reliable ordered delivery over the video path | "Don't drop frames" | Remote rendering WANTS latest-wins frame dropping (the existing 1-slot mailbox is correct); reliable in-order delivery of stale frames adds latency and head-of-line blocking | Keep latest-wins on both WS and WebRTC; drop stale frames, never queue them. |
 
----
+## Feature Dependencies
 
-## 2. Differentiators — nice-to-have, improve fidelity/responsiveness
+```
+[Binary WS transport (Option B)]
+    └──requires──> [frame_meta + MessageBinary wire format] (websocket.go writePump, screencast.go)
+    └──requires──> [client createImageBitmap decode] (client.js)
+    └──enables───> [WebP frames]  (reuses the same binary path; only encoder + format tag change)
 
-The POC is acceptable without these (SPEC explicitly permits the simpler path),
-but each raises fidelity, performance, or dev ergonomics.
+[WebRTC video streaming]
+    └──requires──> [WS signaling channel] (SDP offer/answer + ICE over existing WS control msgs)
+    └──requires──> [VP8/H264 encoder for CDP frames]  (NOT provided by pion — external/CGo)
+    └──requires──> [path negotiation] (client advertises WebRTC; server picks; WS remains fallback)
+    └──enhances──> [input] via optional [DataChannel input]  (else input stays on WS §12)
 
-| # | Feature | Description | Complexity | Depends on | Spec |
-|---|---------|-------------|:----------:|------------|------|
-| D1 | **Binary frame transport (Option B) over base64 (Option A)** | Send a small JSON `frame_meta` (`seq`/`format`/`width`/`height`/`bytes`) followed by a **binary** WS message carrying the raw JPEG, instead of base64-in-JSON. Eliminates ~33% base64 inflation + JSON encode/decode cost per frame; the spec calls Option A acceptable first, Option B "better." | MED `[INFERENCE]` (binary WS frames, client `ArrayBuffer` handling, correlating meta↔payload ordering). | T2 (get the loop working in Option A first). | §11 (Option A/B) |
-| D2 | **Frame drop / backpressure** | If the previous frame is still being written to a slow client, drop the newer frame / keep only the latest; enforce the FPS cap; "prefer responsiveness over perfect delivery." | MED | T2 (streaming). | §9, §14.5 (backpressure rule), §19 s4 acceptance ("no crash if client slow") |
-| D3 | **Non-US / IME text fidelity** | Robust `insert_text` handling for Cyrillic/Ukrainian/Russian and non-US keyboard layouts, beyond raw key events. The spec flags "keyboard layout bugs likely" (§21), so getting this *right* is a genuine fidelity differentiator. | MED–HIGH `[INFERENCE]` (keyboard-layout/IME correctness is a known-hard problem in remote-input systems). | T5 (keyboard input). | §12.8, §19 s6 acceptance, §21 |
-| D4 | **Connection-status + download-notification UI** | Client-side status indicator reflecting server `status` states (`starting`→`connected`→`navigating`→`ready`/`error`→`closing`→`closed`) plus a download panel listing captured/blocked files. Turns already-emitted server events into user-visible feedback. | LOW | T3 (status events), T7 (download events). | §10, §13.1, §13.5–13.6 |
-| D5 | **`/debug/sessions` + kill endpoint** | `GET /debug/sessions` lists active sessions; `POST /debug/kill/{id}` force-terminates one. Dev-only observability/control (no auth). | LOW | T1/T9 (session manager). | §14.1 (routes) |
+[Performance instrumentation]
+    └──enhances──> [Binary WS transport]  (proves the ~33% bandwidth win)
+    └──enhances──> [WebRTC]               (proves the latency win)
+    └──requires──> [server per-stage timestamps] + [client rAF timing]
 
----
-
-## 3. Anti-Features — deliberately NOT built (SPEC §3 non-goals, §21, §22)
-
-These are excluded **on purpose**. Notably, industry/production RBI (e.g. Kasm
-Workspaces) treats several of them — containerization, WebRTC/WebTransport
-streaming, clipboard transfer, upload — as *baseline* [Kasm, Sources 1/2/4/6].
-GlassGate's exclusions are therefore conscious deferrals of the production
-baseline to keep the POC to its core loop, **not** overlooked gaps. Most reappear
-in the SPEC §22 production roadmap.
-
-| # | Excluded feature | Why out of scope | Spec | Future? |
-|---|------------------|------------------|------|:-------:|
-| A1 | **Authentication / multi-user accounts** | Anonymous sessions only; random session ID used solely for routing. "No authentication in POC." | §3, §4, §14.1 | §22 |
-| A2 | **Container / microVM isolation** (production sandboxing, syscall filtering, network policy) | POC explicitly does **not** protect the server from browser compromise — the single hardest production gap. | §3, §4, §21 | §22 |
-| A3 | **DLP / malware scanning** of quarantined downloads | Files are quarantined but not inspected. | §3 | §22 |
-| A4 | **WebRTC video streaming** | POC uses CDP screencast (acknowledged "not production-grade"); WebRTC is the named production successor. | §3, §21, §22 | §22 |
-| A5 | **Audio support** | No audio capture/streaming. | §3, §21 | — |
-| A6 | **File-upload passthrough** | Client cannot push local files into the remote browser's file inputs. | §3, §21 | §22 (upload policy) |
-| A7 | **Download release-to-client** | No endpoint to fetch a quarantined file to the client; files stay server-side only. "No download release endpoint required in the first POC." | §5, §14.6 | §22 (safe file release workflow) |
-| A8 | **Persistent user profiles** | Ephemeral per-session profile, deleted on close. "Do not use persistent Chrome user profiles." | §3, §8 | — |
-| A9 | **Multi-tab UI** | Single page per session. | §21 | — |
-| A10 | **Browser crash recovery** | A crash emits `browser_crashed` and terminates the session — **no** auto-restart/reattach. (Crash *detection* T9 exists; recovery does not.) | §13.7, §21 | — |
-| A11 | **Clustering / horizontal scaling** (+ egress routing, admin UI, abuse/rate controls) | Single-server POC on localhost / trusted network. | §3, §21, §22 | §22 |
-| A12 | **Clipboard sync** | **Ambiguity flag:** §2 (core concept) lists "clipboard synchronization between client-server," but §21 explicitly states "copy/paste not implemented" and §22 lists "add clipboard policy" as future. Treat as **out of scope for the POC** (the §21/§22 statements are the operative ones); revisit only if a stakeholder promotes the §2 mention. | §2 (aspirational) vs §21, §22 | §22 |
-| A13 | **Mobile touch optimization / censorship-resistance hardening** | Named non-goals; desktop viewport + trusted-network assumptions only. | §3 | — |
-
----
-
-## 4. Cross-feature dependency map
-
-Build order follows SPEC §19 (server → chromium → navigation → screencast → mouse
-→ keyboard → resize → downloads → cleanup). The load-bearing edges:
-
-- **T1 (session+browser) is the foundation** — nothing streams or dispatches
-  without a live Rod page.
-- **Input requires vision:** mouse (T4) and keyboard (T5) are only meaningful once
-  frames render (T2) and the WebSocket carries input both ways.
-- **Coordinate mapping is shared by T4 and T6:** resize must preserve the 1:1
-  canvas→viewport mapping, or clicks land in the wrong place (§19 s7 acceptance).
-- **SSRF check (T8) gates navigation (T3)** — it lives *inside* the navigate path,
-  before Rod dispatches.
-- **Download notifications (T7) and status/download UI (D4)** need the WebSocket +
-  server events already flowing.
-- **Config (T11) + logging (T10) cut across everything** and are read/used at
-  startup and throughout the lifecycle.
-- **Differentiators depend on their table-stakes base:** D1/D2 ⟵ T2, D3 ⟵ T5,
-  D4 ⟵ T3/T7, D5 ⟵ T1/T9.
-
-```mermaid
-graph TD
-  T11[T11 Config] --> T1[T1 Session + isolated profile]
-  T11 --> T8[T8 SSRF blocking]
-  T1 --> T2[T2 Frame streaming]
-  T1 --> T3[T3 Navigation + normalize]
-  T1 --> T7[T7 Download quarantine/block]
-  T1 --> T9[T9 Timeouts + cleanup]
-  T8 --> T3
-  T2 --> T4[T4 Mouse input]
-  T2 --> T6[T6 Resize]
-  T2 --> T5[T5 Keyboard input]
-  T4 -. shared coord mapping .- T6
-  T2 --> D1[D1 Binary frames]
-  T2 --> D2[D2 Frame drop/backpressure]
-  T5 --> D3[D3 IME / non-US text]
-  T3 --> D4[D4 Status + download UI]
-  T7 --> D4
-  T1 --> D5[D5 /debug/sessions + kill]
-  T9 --> D5
-  T10[T10 Structured logging] -.-> T1
-  T10 -.-> T3
-  T10 -.-> T7
-  T10 -.-> T9
+[Codec selection]  ──conflicts──>  [Adaptive quality]  (out of scope; fixed/configurable only)
 ```
 
+### Dependency Notes
+
+- **Option B requires the wire-format + client-decode pair:** the JSON `frame_meta` and the following `MessageBinary` frame are meaningless apart; the client must pair them by arrival order (single-writer guarantees ordering). Integration points: `internal/stream/screencast.go` (emit raw bytes, stop marshaling `Data` into JSON), `internal/server/websocket.go` `writePump` (add a `MessageBinary` write arm alongside the text arm; single writer preserved), `web/client.js` (`createImageBitmap`).
+- **WebRTC requires a signaling channel and an encoder:** signaling (SDP + ICE) rides the *existing* WS control-message plumbing (`readLoop`/`Send`), so no new socket. The blocking dependency is an encoder: `pion/webrtc` `WriteSample` consumes already-encoded VP8/H264 `media.Sample`s — pion does not encode pixels. This is the milestone's critical unknown.
+- **WebP depends on a viable Go lossy encoder:** the whole Option B binary path is codec-agnostic, but WebP needs server-side re-encode of the decoded frame (CDP emits only JPEG/PNG). Encoder maturity in pure Go is the risk; CGo `libwebp` works but adds a C toolchain to the build.
+- **Instrumentation enhances everything and blocks nothing:** it can land first (measure Option A baseline), then re-measure after Option B and WebRTC to quantify each.
+- **Codec selection conflicts with adaptive quality:** keep quality fixed/configurable; adaptive is explicitly deferred.
+
+## MVP Definition
+
+### Launch With (v2.0 core)
+
+- [ ] Binary WS transport (Option B) end-to-end — biggest win/effort ratio; removes base64 overhead + double-encode, reuses all existing plumbing.
+- [ ] Client `createImageBitmap` decode — required half of Option B; off-main-thread decode.
+- [ ] Performance instrumentation (bandwidth, delivered-vs-produced FPS, frame-drop, per-stage encode time) — the proof the milestone worked.
+- [ ] Path/codec negotiation seam — even trivial, it's what makes WebRTC "coexist" rather than "replace" and keeps WS as guaranteed fallback.
+
+### Add After Validation (v2.0.x)
+
+- [ ] WebRTC video track as the negotiated primary path (WS fallback intact) — trigger: Option B measured and the encoder story de-risked.
+- [ ] Glass-to-glass / motion-to-photon latency measurement — trigger: WebRTC path exists to compare against WS.
+
+### Future Consideration (deferred)
+
+- [ ] DataChannel input — defer: input already works over WS; add only if latency data justifies it.
+- [ ] WebP frames — defer behind Option B; gated on a trusted Go lossy encoder or accepting a CGo dependency.
+- [ ] Adaptive bitrate/quality — explicitly OUT of this milestone.
+- [ ] Audio, TURN infra, multi-track — out of POC scope.
+
+## Feature Prioritization Matrix
+
+| Feature | User Value | Implementation Cost | Priority |
+| --- | --- | --- | --- |
+| Binary WS transport (Option B) | HIGH | LOW–MEDIUM | P1 |
+| Client createImageBitmap decode | HIGH | LOW | P1 |
+| Performance instrumentation | HIGH | LOW–MEDIUM | P1 |
+| Path/codec negotiation seam | MEDIUM | LOW | P1 |
+| WebRTC video track (primary, WS fallback) | HIGH | HIGH | P2 |
+| Glass-to-glass latency measurement | MEDIUM | MEDIUM | P2 |
+| WebP frames over Option B | MEDIUM | MEDIUM | P3 |
+| DataChannel input | LOW (POC) | MEDIUM | P3 |
+| Adaptive quality | (out of scope) | HIGH | — |
+
+## Competitor Feature Analysis
+
+| Feature | Cloud-gaming / VDI (Stadia, GFN, Parsec) | Browser isolation (Kasm, Cloudflare/Menlo, Guacamole) | Our Approach |
+| --- | --- | --- | --- |
+| Pixel transport | WebRTC/WebTransport video track (H264/VP9/AV1), HW-encoded | Mix: WebRTC (Kasm) or image/WS stills (Guacamole `png/jpeg/webp` "instructions") | WebRTC primary when negotiated; binary-WS JPEG/WebP stills as guaranteed fallback |
+| Input | DataChannel / low-latency channel | WS or DataChannel | WS control messages (existing); DataChannel deferred |
+| Codec | HW H264/VP9/AV1 | JPEG/PNG/WebP tiles (Guacamole picks per-region) | JPEG now, WebP optional; fixed/configurable quality |
+| Adaptive bitrate | Yes (core feature) | Some | No — explicitly out of scope this milestone |
+| Signaling | Custom over WS/HTTPS | WS/HTTP | Reuse existing WS control channel for SDP/ICE |
+
+## Sources
+
+- **SPEC.md §11 (GlassGate repo)** — Option A vs Option B frame strategies; §1 out-of-scope list (WebRTC/audio deferred at v1); §1293 "replace CDP screencast with WebRTC" listed as a future extension. Verbatim excerpts below.
+- **`internal/stream/screencast.go` (GlassGate repo)** — current base64-JPEG-in-JSON path, `frameMessage`, latest-wins mailbox, MaxFPS/Quality knobs (integration points for Option B).
+- **`internal/server/websocket.go` (GlassGate repo)** — single-writer `writePump`, `MessageText`-only writes today; `ws.binaryType="arraybuffer"` already set client-side.
+- **`web/client.js` (GlassGate repo)** — current `img.src="data:image/jpeg;base64,"+data` decode path to be replaced by `createImageBitmap`.
+- **pion/webrtc `track_local_static.go` (raw.githubusercontent.com/pion/webrtc/master)** — `NewTrackLocalStaticSample(RTPCodecCapability, id, streamID, ...opts)`, `WriteSample`, `Bind`; confirms pion consumes `media.Sample` (already-encoded), packetizes RTP, and ships NO pixel encoder.
+- **pion/webrtc v4 PeerConnection/DataChannel usage** (pkg.go.dev/github.com/pion/webrtc/v4, DeepWiki track-management, pion data-channels example) — `NewPeerConnection`, `CreateDataChannel`, `OnDataChannel`, `CreateOffer/CreateAnswer`, `SetLocalDescription/SetRemoteDescription`, `AddICECandidate`, `OnICECandidate`, `GatheringCompletePromise`, `DataChannelMessage`.
+- **Go WebP encoding survey** — `golang.org/x/image/webp` (decode-only, official), `github.com/chai2010/webp` (CGo libwebp lossy, unmaintained), `HugoSmits86/nativewebp` (pure-Go, VP8L/lossless only), `deepteams/webp` (pure-Go lossy, ~48ms/1536×1024 q75 per project benchmark — LOW confidence).
+- **coder/websocket** (pkg.go.dev/github.com/coder/websocket, `write.go`) — `Conn.Write(ctx, MessageType, []byte)` supports `MessageBinary`; confirms Option B needs no library change, only a second write arm.
+- **MDN `createImageBitmap`** — off-main-thread image decode from a `Blob`/`ArrayBuffer`, returns a directly-drawable `ImageBitmap`.
+
+### Verbatim SPEC excerpts
+
+- SPEC.md line 415: "For first implementation, Option A is acceptable. For better performance, move to Option B."
+- SPEC.md lines 398–413: "### Option B: JSON metadata + binary payload … Better. … {type:"frame_meta", seq, format, width, height, bytes} … Followed by binary JPEG message."
+- SPEC.md line 56–58: out-of-scope at v1 — "WebRTC streaming / audio support / file upload passthrough".
+- SPEC.md line 1293: future extension — "replace CDP screencast with WebRTC video streaming".
+
 ---
-
-## 5. Sources
-
-**Primary (authoritative) — HIGH:**
-- `SPEC.md` (repo root) — §1–2 (goal/core concept), §3 (non-goals), §5 (downloads),
-  §6–7 (session lifecycle/timeouts), §8 (profile model), §9 (rendering), §10 (client
-  UI), §11 (WS protocol / Option A vs B), §12–13 (client↔server events), §14
-  (backend components incl. §14.1 routes, §14.5 backpressure, §14.6 downloads), §15
-  (URL normalization/SSRF), §16 (logging), §17 (config), §19 (9-step build
-  sequence), §20 (MVP acceptance), §21 (known limitations), §22 (future direction),
-  §23 (final principle).
-- `.planning/PROJECT.md` — Requirements / Out-of-Scope / Key Decisions (corroborates
-  the categorization above).
-
-**External — RBI baseline corroboration (HIGH; multiple independent sources):**
-1. VirtualBrowser — "Pixel Pushing vs DOM rendering" — https://www.virtualbrowser.com/en/post/rendering-technology-rbi-pixel-pushing-vs-dom-comparison (rendering-model taxonomy).
-2. SASE.cloud — "Remote Browser Isolation Explained" — https://sase.cloud/guides/remote-browser-isolation (approach comparison / bandwidth trade-offs).
-3. Skyhigh Security — "What Is Remote Browser Isolation" — https://www.skyhighsecurity.com/cybersecurity-atlas/browser-security/what-is-remote-browser-isolation-and-how-does-rbi-work (pixel pushing = render remotely, send interactive image/video stream).
-4. Jimber — "Browser Isolation 2026" — https://jimber.io/blog/browser-isolation-in-2026-how-pixel-based-rendering-stops-zero-day-threats/ (pixel-based = strongest containment).
-6. send.win — "Pixel Pushing Browser Isolation Guide 2026" — https://blog.send.win/pixel-pushing-browser-isolation-browser-isolation-guide-2026/ (pixel-pushing considered most secure RBI form).
-8. send.win — "What Is RBI Explained 2026" — https://blog.send.win/what-is-remote-browser-isolation-rbi-explained-complete-guide-tips-2026/ (pixel streaming adds ~50–200ms interaction latency — corroborates SPEC §21 latency limitation).
-- Kasm Workspaces — Browser/Web Isolation product pages — https://kasm.com/solutions/web-isolation (production RBI baseline: containerized/disposable sessions, pixel streaming, clipboard transfer, download control — the features GlassGate deliberately defers as anti-features).
-
-**Grading note:** All feature *existence/categorization* claims are HIGH (spec-cited).
-Complexity ratings and dependency edges marked `[INFERENCE]` are MEDIUM — reasoned
-from the Go/Rod/CDP implementation shape, not stated verbatim in the spec.
+*Feature research for: server-side remote-browser streaming transport & performance (GlassGate v2.0)*
+*Researched: 2026-07-05*

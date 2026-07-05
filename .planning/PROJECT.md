@@ -36,27 +36,43 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
+## Current Milestone: v2.0 Streaming Performance & WebRTC
+
+**Goal:** Cut streaming latency, bandwidth, and CPU on a measured, incremental
+path — binary WS frame transport and codec tuning — then land a full WebRTC media
+pipeline as the high-performance primary streaming path, with the WS transport
+retained as a robust always-available fallback.
+
+**Target features:**
+- Perf instrumentation + baseline (frame latency, bandwidth, dropped frames, encode/decode CPU) — the yardstick for every change
+- Binary frame transport (SPEC §11 Option B: JSON metadata + binary JPEG payload) — replaces base64; becomes the permanent fallback path
+- Codec tuning (WebP vs JPEG, quality/FPS defaults) — bandwidth-vs-fidelity
+- Full WebRTC streaming (pion/webrtc, CDP-screencast→media-track bridge, ICE/SDP negotiated over the existing WS) — primary high-perf path
+
+**Locked decisions:**
+- WebRTC **coexists** with the WS/screencast path: WebRTC is primary when negotiated; WS binary (Option B) is the always-available fallback. Client negotiates path; server supports both.
+- Measure-first: no "faster" claim ships without a baseline→after comparison on the same metrics.
+- v1.0 invariants MUST survive the transport rework: no target HTML in the client DOM, SSRF guard, download quarantine, single-writer WS discipline.
+
 ## Requirements
 
 ### Validated
 
-(None yet — greenfield. Requirements are hypotheses until the POC ships and the
-MVP acceptance criteria in SPEC §20 pass.)
+All 28 v1 POC requirements shipped and verified in **v1.0** (2026-07-05); the 11
+SPEC §20 MVP acceptance criteria all pass. See `MILESTONES.md` and
+`MILESTONE-AUDIT.md`. Sessions & lifecycle, rendering/streaming, navigation +
+SSRF safety, input forwarding, server-side download quarantine, structured
+logging, and file/CLI config are all validated against the code.
 
 ### Active
 
-- [ ] Serve a thin HTML client and create anonymous, routable sessions
-- [ ] Launch a fresh, isolated Chromium profile per session via Rod/CDP
-- [ ] Stream rendered frames (CDP screencast → JPEG → WebSocket → canvas) with FPS cap + backpressure
-- [ ] Forward navigation with server-side URL normalization and scheme allow-listing (http/https only)
-- [ ] Forward mouse (move/down/up/wheel) input with 1:1 canvas→viewport coordinate mapping
-- [ ] Forward keyboard input (key down/up, text insertion for non-US layouts, basic shortcuts)
-- [ ] Track viewport resize and keep frames + click coordinates correct
-- [ ] Quarantine downloads server-side (default) or block them; never auto-forward to client
-- [ ] Block SSRF: reject private / link-local / metadata IP targets by default (override via dev flag)
-- [ ] Enforce session lifecycle: idle / absolute / disconnect-grace timeouts, process kill, profile-dir deletion, orphan cleanup on startup
-- [ ] Emit simple structured logs for the defined lifecycle events (no secrets/form contents logged)
-- [ ] Support file + CLI configuration (listen addr, chromium path, timeouts, streaming, downloads, security)
+v2.0 (Streaming Performance & WebRTC) — formalized with REQ-IDs in `REQUIREMENTS.md`:
+
+- [ ] Instrument streaming performance (latency, bandwidth, dropped frames, encode/decode CPU) and capture a baseline
+- [ ] Binary frame transport (SPEC §11 Option B) replacing base64, retained as the WS fallback path
+- [ ] Codec tuning: evaluate WebP vs JPEG and quality/FPS defaults
+- [ ] Full WebRTC streaming path (pion/webrtc) coexisting with the WS transport as the negotiated high-perf primary
+- [ ] Preserve all v1.0 invariants (no client-DOM HTML, SSRF guard, download quarantine, single-writer WS) across the transport rework
 
 ### Out of Scope (POC)
 
@@ -74,14 +90,18 @@ MVP acceptance criteria in SPEC §20 pass.)
 
 | Decision | Rationale | Outcome |
 | --- | --- | --- |
-| Go + Rod + Chromium/CDP | Spec-prescribed stack; Rod is a mature Go CDP driver; Chromium available at `/usr/bin/chromium` | - Pending |
-| CDP screencast for rendering (not WebRTC) | Simplest path to a working stream loop; WebRTC is explicit future work | - Pending |
-| JPEG frames, quality 60–75, 10–20 FPS cap, drop-when-slow | Responsiveness over perfect delivery; keeps POC bandwidth/CPU sane | - Pending |
-| JSON+base64 frames (Option A) first, binary payload (Option B) as perf upgrade | Option A is simplest to get end-to-end; upgrade once loop works | - Pending |
-| Ephemeral per-session Chromium profile, deleted on close | No shared cookies/storage/cache; isolation between sessions | - Pending |
-| Downloads default = QUARANTINE (server-side), never auto-forward | Protects local endpoint from drive-by downloads | - Pending |
-| SSRF private-IP blocking ON by default; `--allow-private-targets` to override | Prevents the remote browser becoming an SSRF tool | - Pending |
-| Single server, localhost / trusted network, anonymous sessions | POC is not a production security boundary | - Pending |
+| Go + Rod + Chromium/CDP | Spec-prescribed stack; Rod is a mature Go CDP driver; Chromium at `/usr/bin/chromium` | Validated (v1.0) |
+| CDP screencast for rendering (not WebRTC) in v1.0 | Simplest path to a working stream loop | Validated (v1.0); WebRTC added in v2.0 as coexisting primary |
+| JPEG frames, quality 60–75, 10–20 FPS cap, drop-when-slow | Responsiveness over perfect delivery | Validated (v1.0); codec/quality revisited in v2.0 |
+| JSON+base64 frames (Option A) first, binary payload (Option B) as perf upgrade | Option A simplest end-to-end; upgrade once loop works | Validated (v1.0 = Option A); Option B scheduled in v2.0 |
+| Ephemeral per-session Chromium profile, deleted on close | No shared cookies/storage/cache; isolation between sessions | Validated (v1.0) |
+| Downloads default = QUARANTINE (server-side), never auto-forward | Protects local endpoint from drive-by downloads | Validated (v1.0) |
+| SSRF private-IP blocking ON by default; `--allow-private-targets` to override | Prevents the remote browser becoming an SSRF tool | Validated (v1.0); rebinding TOCTOU accepted debt (SPEC §22) |
+| Single server, localhost / trusted network, anonymous sessions | POC is not a production security boundary | Validated (v1.0) |
+| **v2.0** WebRTC COEXISTS with WS transport (not replace) | WebRTC = high-perf primary; WS binary = robust fallback | Locked (v2.0) |
+| **v2.0** Measure-first: baseline→after on every perf change | "Faster" must be a measured result, not a claim | Locked (v2.0) |
+| **v2.0** cgo is acceptable (VP8/H264/WebP encoders) | User decision; removes the pure-Go-static-binary constraint | Locked (v2.0) |
+| **v2.0** WebRTC = server-side JPEG→VP8 transcode (CDP emits jpeg/png only; pion is transport-only) | Research-verified; correctness GO, gated on per-session CPU | Locked (v2.0) |
 
 ## Context
 
@@ -113,4 +133,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-05 after initialization*
+*Last updated: 2026-07-05 — v1.0 POC shipped; v2.0 Streaming Performance & WebRTC milestone opened.*

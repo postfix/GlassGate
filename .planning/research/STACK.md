@@ -1,121 +1,202 @@
-# STACK — GlassGate Go Library Stack
+# Stack Research
 
-> Concrete, version-verified library stack for GlassGate, the server-side browser gateway (`github.com/postfix/GlassGate`, Go 1.26.0).
-> Scope: the libraries and tools that implement `SPEC.md` §8 (Chromium flags), §9 (rendering), §11–13 (WebSocket protocol), §14 (components), §16 (logging), §17 (config).
-> All versions and API names below were verified against the Go module proxy and each library's tagged source on **2026-07-05** — not from memory.
+**Domain:** Go server-side browser gateway — v2.0 "Streaming Performance & WebRTC"
+**Researched:** 2026-07-05
+**Confidence:** HIGH (all library/API claims below verified against primary source: library Go source, official CDP protocol docs, pkg.go.dev)
 
-**Confidence: HIGH.** Every recommended version is proxy-confirmed and every CDP/`proto` symbol GlassGate needs was confirmed present in the pinned `go-rod/rod v0.116.2` source tree. The one MEDIUM-confidence area is operational (headful Chromium display handling on a truly headless host — see Development Tools), not a library-selection risk.
+> Scope: ONLY v2.0-new streaming concerns — WebRTC path, binary WS transport ("Option B"),
+> codec (WebP vs JPEG), and the encode pipeline. v1.0 (sessions, SSRF, downloads, input,
+> lifecycle) is out of scope and already shipped. WebRTC is a **coexisting** high-perf path;
+> the binary-WS fallback stays always-available. Nothing here removes the WS path.
 
 ---
 
 ## Recommended Stack
 
-| Technology | Version | Purpose | Why |
-|---|---|---|---|
-| **Go** | `1.26.0` | Language / toolchain | Prescribed. Ships `log/slog`, `net/http` ServeMux with method+wildcard routing (Go 1.22+), `min`/`max`/`clear`, mature generics — enough that the POC needs almost no framework. |
-| **github.com/go-rod/rod** | `v0.116.2` | Chromium control via CDP | Spec-prescribed. Pure-Go, CGO-free CDP client with a complete generated `proto` package (full DevTools protocol surface), an ergonomic chainable high-level API, and built-in `leakless` process supervision so orphaned Chromium PIDs get reaped. Directly exposes every CDP call GlassGate needs (screencast, input, download behavior, device-metrics). |
-| **github.com/coder/websocket** | `v1.8.15` | WebSocket transport (`/ws/{session_id}`) | Recommended over gorilla/stdlib. Context-first API (every read/write takes a `context.Context`, so timeouts/cancellation compose with session lifecycle), **zero external dependencies**, and a `Conn.Write`/`Conn.Writer` that *serializes internally* ("only one writer can be open at a time, multiple calls block until the previous is closed") instead of panicking. Ideal for one goroutine pushing binary JPEG frames while another emits JSON control messages. |
-| **gopkg.in/yaml.v3** | `v3.0.1` | Parse `configs/ssbp.yaml` (§17) | The canonical Go YAML parser. Struct-tag decoding of the exact nested config in §17 (`server`/`browser`/`sessions`/`streaming`/`downloads`/`security`) with no extra machinery. |
-| **stdlib `flag`** | (Go 1.26 stdlib) | CLI overrides (`--listen`, `--chromium`, `--headless`, `--allow-private-targets`) | Spec §17 wants "YAML file + a handful of CLI overrides." `flag` covers every documented override; parse YAML first, then let explicitly-set flags win. No dependency, no config framework. |
-| **stdlib `log/slog`** | (Go 1.21+, in 1.26) | Structured event logging (§16) | The §16 events (`session_created`, `navigate_requested`, …) are attribute-bearing structured records — `slog.JSONHandler` with `slog.String("event", …)`, `slog.String("session_id", …)` produces exactly the `{"event":..,"session_id":..,"url":..,"ts":..}` shape shown in §16 with no third-party logger. |
-| **github.com/oklog/ulid/v2** | `v2.1.1` | Session & download IDs (`s_01J…`, `dl_01J…`) | The spec IDs are ULIDs (Crockford base32, lexicographically sortable, timestamp-prefixed → the `01J…` prefix). This is the reference Go ULID library; prefix the encoded ULID with `s_`/`dl_` for the spec format. |
+### Core Technologies
 
-Module path (already fixed by the assignment): `module github.com/postfix/GlassGate`.
+| Technology | Version | Purpose | Why Recommended |
+| ---------- | ------- | ------- | --------------- |
+| `github.com/pion/webrtc/v4` | **v4.2.16** (latest, published 2026-06-28, MIT) | Go WebRTC stack: `PeerConnection`, local video track, SDP/ICE | Canonical pure-Go WebRTC impl; ships a `TrackLocalStaticSample` that packetizes encoded frames for us. No browser/native runtime needed on server. |
+| `github.com/coder/websocket` | **v1.8.15** (already in `go.mod`) | Binary WS transport ("Option B") + SDP/ICE signaling tunnel | Already the project's WS lib; native `MessageBinary` write path, per-message read limit. No new dep. |
+| CDP `Page.startScreencast` (via `go-rod/rod` v0.116.2) | Chromium protocol `tot` | Frame source (existing `internal/stream/screencast.go`) | Already integrated. **Emits `jpeg` or `png` ONLY** — see codec note below. This is the hard constraint that shapes the whole encode pipeline. |
+
+### Supporting Libraries (encode pipeline — choose per path)
+
+| Library | Version | Purpose | When to Use |
+| ------- | ------- | ------- | ----------- |
+| `github.com/pion/webrtc/v4/pkg/media` | bundled w/ v4.2.16 | `media.Sample{Data,Duration}` → `track.WriteSample` | Required for the WebRTC path; feed it VP8/H264/etc. encoded frames. |
+| `github.com/pion/mediadevices/pkg/codec/vpx` | latest | libvpx (VP8/VP9) encoder wrapper | If encoding CDP frames → VP8 in Go for WebRTC. **cgo**, needs `libvpx-dev`. |
+| `github.com/pion/mediadevices/pkg/codec/openh264` | latest | H264 encoder | Alternative to VP8. **cgo**, but openh264 is bundled as a static binary (no system `apt install`). |
+| `github.com/kolesa-team/go-webp` | latest | Lossy+lossless WebP **encode** (libwebp binding) | WebP codec for the *binary-WS* path (Option B), if we want WebP over JPEG. **cgo**, needs `libwebp-dev`. |
+| `github.com/chai2010/webp` | latest | WebP encode, **bundles libwebp C source** | WebP encode without a system `libwebp-dev` — but still **cgo** (needs a C compiler; blocks `CGO_ENABLED=0`). |
+| `github.com/HugoSmits86/nativewebp` | latest | **Pure-Go** WebP encode | Only pure-Go WebP encoder. **VP8L lossless ONLY** — no lossy mode; poor fit for photographic browser frames (large output). Keeps `CGO_ENABLED=0` single-binary intact. |
+| `golang.org/x/image/webp` | latest | WebP **decode only** | NOT an encoder (see "What NOT to Use"). Server has no need to decode; listed to prevent a wrong turn. |
+
+### Development Tools
+
+| Tool | Purpose | Notes |
+| ---- | ------- | ----- |
+| `CGO_ENABLED` env | Controls single-binary build | Any WebP-lossy or libvpx/x264 path forces `CGO_ENABLED=1` + a C toolchain in the build image and breaks trivial cross-compile. Keep JPEG/PNG/pure-Go paths on `CGO_ENABLED=0`. |
+| `go build -tags nomicrophone` | Strip mediadevices audio cgo | Only relevant if pulling in `pion/mediadevices`; we don't need mic/camera drivers — use only its `pkg/codec/*` sub-packages. |
+
+## Installation
+
+```bash
+# Core — WebRTC path
+go get github.com/pion/webrtc/v4@v4.2.16          # brings pkg/media
+
+# coder/websocket already present (v1.8.15)
+
+# Encode pipeline — pick ONE strategy (see recommendations):
+# (A) WebRTC VP8  (cgo, needs libvpx-dev):
+go get github.com/pion/mediadevices/pkg/codec/vpx
+#     apt install libvpx-dev
+# (A') WebRTC H264 (cgo, static openh264, no apt):
+go get github.com/pion/mediadevices/pkg/codec/openh264
+# (B) WebP for binary-WS, lossy (cgo, bundled libwebp):
+go get github.com/chai2010/webp
+# (B') WebP pure-Go, lossless only (no cgo):
+go get github.com/HugoSmits86/nativewebp
+```
 
 ---
 
-## Supporting Libraries
+## Source-Verified Answers (per assignment question)
 
-- **github.com/go-rod/rod/lib/launcher** (bundled with rod `v0.116.2`) — per-session Chromium launch. Verified builder methods:
-  - `launcher.New()` → `*Launcher`
-  - `.Bin(path string)` — point at `/usr/bin/chromium` (or `/usr/bin/google-chrome` via config).
-  - `.UserDataDir(dir string)` — the **required** per-session `--user-data-dir=/tmp/ssbp/sessions/{id}/profile` (§8). Fresh dir per session ⇒ no shared cookies/localStorage/cache.
-  - `.Headless(enable bool)` — spec default is `headless: false`; pass `false` for headful, `true` for `--headless=new`.
-  - `.NoSandbox(enable bool)` — leave **off** by default (§8: "avoid disabling the sandbox unless required"); expose behind a dev flag for locked-down containers.
-  - `.Leakless(enable bool)` — keep **on**; guarantees Chromium is killed if the Go process dies (backs §6.3 cleanup guarantees).
-  - `.Set(flag flags.Flag, values ...string)` — arbitrary flags for the rest of §8 (`--no-first-run`, `--no-default-browser-check`, `--disable-dev-shm-usage`, `--window-size=1366,768`).
-  - `.Launch()` / `.MustLaunch()` → control-URL string, then `rod.New().ControlURL(u).MustConnect()`.
-- **github.com/go-rod/rod/lib/proto** (bundled) — the raw CDP surface. **Confirmed present** in `v0.116.2`:
-  - *Screencast (rendering, §9/§14.5):* `PageStartScreencast{Format, Quality, MaxWidth, MaxHeight, EveryNthFrame}`, event `PageScreencastFrame{Data, Metadata, SessionID}` (+ `PageScreencastFrameMetadata`), `PageScreencastFrameAck{SessionID}`, `PageStopScreencast{}`. There is **no** high-level rod wrapper for screencast — subscribe with `page.EachEvent(func(e *proto.PageScreencastFrame){…})` and you **must** ack every frame (`proto.PageScreencastFrameAck{SessionID: e.SessionID}.Call(page)`) or Chromium stops emitting.
-  - *Input (§12/§14.4):* `InputDispatchMouseEvent`, `InputDispatchKeyEvent`, `InputInsertText`, plus `InputDispatchWheelEvent` for §12.5 wheel. Use these raw calls (not `page.Mouse`/`page.Keyboard`) when you need exact client-canvas→viewport 1:1 coordinates (§14.4 coordinate rule).
-  - *Download (§5/§14.6):* `BrowserSetDownloadBehavior{Behavior, DownloadPath, BrowserContextID}` with enum `BrowserSetDownloadBehaviorBehaviorAllowAndName` = `"allowAndName"` (also `Deny`/`Allow`/`Default`). Events `BrowserDownloadWillBegin{GUID, URL, SuggestedFilename, FrameID}` and `BrowserDownloadProgress{GUID, TotalBytes, ReceivedBytes, State}` where `State ∈ {inProgress, completed, canceled}`. These are on the **Browser** domain (`browser.EachEvent`), *not* the Page domain (Page-level download events are absent in this CDP rev). With `allowAndName`, Chromium saves each file named by its GUID into `DownloadPath` — the Download Manager maps GUID→final path and derives §5 metadata (filename from `SuggestedFilename`, size from `ReceivedBytes`, URL from the event). For `BLOCK_ALL_DOWNLOADS` set `Behavior: "deny"`.
-  - *Viewport / resize (§9/§12.9):* `EmulationSetDeviceMetricsOverride{Width, Height, DeviceScaleFactor, Mobile}` — driven via the high-level helper `page.SetViewport(*proto.EmulationSetDeviceMetricsOverride)`.
-- **rod high-level `*rod.Page` helpers** (bundled) — confirmed: `Navigate(url)`, `NavigateBack()`, `NavigateForward()`, `Reload()` (§12.10 back/forward/reload), `SetViewport(...)`, `InsertText(text)` (§12.8), and `page.Mouse` (`MoveTo`/`Down`/`Up`/`Scroll`/`Click`) / `page.Keyboard` (`Press`/`Release`/`Type`). Use these for convenience where 1:1 coordinate fidelity is not required; drop to `proto` for input where it is.
-- **github.com/coder/websocket/wsjson** (bundled with coder/websocket) — `wsjson.Read`/`wsjson.Write` for the JSON control messages (§11 Option A, §12/§13). Binary JPEG frames go through `Conn.Write(ctx, websocket.MessageBinary, jpeg)` (§11 Option B).
-- **github.com/ysmood/leakless** `v0.9.0` — transitive via rod; the process-cleanup engine behind `.Leakless(true)`. No direct import needed; called out because it is load-bearing for §6.3/§9-step-9 cleanup reliability.
-- **stdlib only** for the rest of the components: `net/http` (§14.1 routing + WS upgrade handoff), `os`/`os.RemoveAll` (§8 profile dir create/delete), `net`/`net/netip` (§15 private-IP/CIDR blocking — parse target host, test against the §15 CIDR set with `netip.Prefix.Contains`), `crypto/rand` (ULID entropy source), `context`, `sync/atomic` (the `Session.Closed atomic.Bool` in §14.2), `time` (§7 timeouts).
+### 1. WebRTC in Go — `pion/webrtc`  [HIGH]
+
+- **Version:** `v4.2.16` is the current stable release (pkg.go.dev + GitHub releases feed, published 2026-06-28, MIT).
+  Import path is versioned: `github.com/pion/webrtc/v4`.
+- **One-way server→browser video track — exact API** (from `examples/play-from-disk/main.go`, verbatim):
+  ```go
+  pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{
+      ICEServers: []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}},
+  })
+  videoTrack, _ := webrtc.NewTrackLocalStaticSample(
+      webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8}, "video", "pion")
+  rtpSender, _ := pc.AddTrack(videoTrack)          // returns *RTPSender; drain its Read() for RTCP
+  // per frame:
+  videoTrack.WriteSample(media.Sample{Data: frame, Duration: dur})
+  ```
+- **`TrackLocalStaticSample` vs `TrackLocalStaticRTP`** (from `track_local_static.go`):
+  - `TrackLocalStaticSample` accepts a `media.Sample` (encoded frame + duration) and **packetizes it for you** — on `Bind` it builds an `rtp.Packetizer` via `payloaderForCodec(codec)`, and `WriteSample` calls `packetizer.Packetize(sample.Data, ticks)`. **Use this** — you hand it whole encoded VP8/H264 frames.
+  - `TrackLocalStaticRTP` accepts pre-formed `*rtp.Packet` (`WriteRTP`) — lower level; only needed if you packetize yourself. Not recommended here.
+- **`media.Sample`** (from `pkg/media/media.go`): `struct{ Data []byte; Timestamp time.Time; Duration time.Duration; PacketTimestamp uint32; PrevDroppedPackets uint16; Metadata any; RTPHeaders []*rtp.Header }`. In practice set `Data` + `Duration`.
+- **SDP offer/answer + ICE:** standard pion `PeerConnection` methods — `CreateOffer`/`CreateAnswer`, `SetLocalDescription`, `SetRemoteDescription` (`webrtc.SessionDescription`), `OnICECandidate(func(*webrtc.ICECandidate))`, `AddICECandidate(webrtc.ICECandidateInit)`. Since browser is the offerer and we the answerer (or vice versa), **tunnel `SessionDescription` and `ICECandidate` JSON as control messages over the existing WS** (`internal/server/websocket.go`) — no separate signaling server. Trickle ICE works by relaying `OnICECandidate` payloads both ways; or gather-complete then send one SDP if you prefer non-trickle.
+- **`pion/mediadevices`:** it is a MediaDevices (`getUserMedia`/screen-capture) abstraction — **its capture side is OUT OF SCOPE** (our frames come from CDP, not a camera/screen driver). What IS useful: its `pkg/codec/{vpx,openh264,x264,svtav1}` cgo encoder wrappers, which are the realistic Go VP8/H264 encoders. You can use those encoder packages *without* the device drivers.
+
+### 2. Feeding CDP frames into a pion track  [HIGH]
+
+A pion video track needs an RTP-packetizable codec payload (VP8/VP9/H264/AV1). CDP gives us JPEG stills. Options:
+
+- **(a) Encode JPEG → VP8/H264 in Go.** Decode JPEG (`image/jpeg`, stdlib) → `image.Image` → encode with a codec lib:
+  - VP8/VP9 via `pion/mediadevices/pkg/codec/vpx` — **cgo, `apt install libvpx-dev`**.
+  - H264 via `pion/mediadevices/pkg/codec/openh264` — **cgo, but openh264 ships as a bundled static binary** (no system package). Best "cgo but self-contained" option.
+  - x264 (`pkg/codec/x264`) — cgo, needs `libx264-dev`.
+  - AV1 (`svtav1`) — cgo, needs `libsvtav1enc-dev`.
+  - **All real WebRTC video encoders are cgo.** There is no production-grade pure-Go VP8/H264 encoder. This is the central build-cost of the WebRTC path.
+- **(b) Can Chromium/CDP emit VP8/H264 directly?** **NO.** `Page.startScreencast` `format` parameter **allowed values are `jpeg`, `png` ONLY** (CDP `tot` Page domain, method `Page.startScreencast`; `quality` applies to jpeg only). There is **no CDP API that emits an encoded VP8/H264/AV1 stream** — WebRTC inside the page is not exposed as a server-consumable encoded track over CDP. (Note: `Page.captureScreenshot` additionally allows `webp`, but that is single-shot, not the screencast stream.) So the encode MUST happen in Go.
+
+**Recommendation for WebRTC path:** CDP `jpeg` screencast → `image/jpeg` decode → **VP8 encode via `mediadevices/pkg/codec/vpx`** (VP8 has the widest, simplest browser interop and best pion support) → `media.Sample` → `TrackLocalStaticSample.WriteSample`. Accept `CGO_ENABLED=1` for the build that enables WebRTC; keep a `CGO_ENABLED=0` build that ships WS-only if a pure-Go binary is required. openh264 is the fallback codec if a static-linked cgo binary is preferred over an apt dependency.
+
+### 3. WebP encoding in Go  [HIGH]
+
+- **`golang.org/x/image/webp` is DECODE-ONLY** — confirmed by source: the package contains only `decode.go`/`webp.go` wrapping `vp8`/`vp8l` decoders; there is **no `Encode` function**. (pkg.go.dev lists only `Decode`/`DecodeConfig`.)
+- **Encode options:**
+  | Lib | cgo? | System dep | Lossy? | Notes |
+  |-----|------|-----------|--------|-------|
+  | `chai2010/webp` | **yes** | none (bundles libwebp C src) | yes | Needs a C compiler at build (`GCC`/`MinGW`); blocks `CGO_ENABLED=0`. |
+  | `kolesa-team/go-webp` | **yes** | `libwebp-dev` | yes | Cleaner API (`encoder.NewLossyEncoderOptions`), but dynamic-links system libwebp. |
+  | `HugoSmits86/nativewebp` | **no (pure Go)** | none | **NO — VP8L lossless only** | Keeps single static binary + cross-compile; but lossless WebP of photographic browser frames is large & slower to produce than lossy JPEG at the same visual quality. |
+- **cgo / single-binary tradeoff (explicit):** GlassGate ships as one Go binary. Any *lossy* WebP encoder is **cgo** → the build needs a C toolchain, `CGO_ENABLED=0` no longer works, and cross-compilation (e.g. build-on-amd64-for-arm64) needs a cross C toolchain. The only pure-Go option (`nativewebp`) is **lossless-only**, which negates WebP's usual bandwidth win for screen frames.
+
+**Recommendation for the binary-WS (Option B) codec:** **Ship JPEG as the default Option-B codec** (stdlib `image/jpeg`, zero cgo, already the format CDP emits — no re-encode needed, just re-frame as binary). Treat WebP as an **optional, build-tag-gated** enhancement: if a lossy WebP win is desired, use `kolesa-team/go-webp` (cleanest API) behind a `//go:build webp_cgo` tag so the default binary stays `CGO_ENABLED=0`. Do **not** adopt `nativewebp` for frame streaming — lossless is the wrong tradeoff for photographic content. Net: WebP is not worth breaking the pure-Go build for Option B; JPEG binary frames are the pragmatic default, and the real quality/bandwidth leap is WebRTC/VP8, not WebP.
+
+### 4. `coder/websocket` v1.8.15 binary API  [HIGH]
+
+- **Send binary (Option B):** `func (c *Conn) Write(ctx context.Context, typ MessageType, p []byte) error` with `typ = websocket.MessageBinary` (`MessageBinary` is the 2nd `MessageType` const in `conn.go`; `MessageText` is 1st). Single-frame write; honors the project's existing single-writer discipline. For streaming a message use `Conn.Writer(ctx, MessageBinary) (io.WriteCloser, ...)`. **`wsjson.Write` is JSON-only** (text) — keep it for control/signaling messages (SDP/ICE), use raw `Write`+`MessageBinary` for frames.
+- **Read limit for large frames:** `func (c *Conn) SetReadLimit(n int64)`. **Default is `32768` bytes** (`defaultReadLimit`); a large frame or a big inbound control message will hit `ErrMessageTooBig` and close with `StatusMessageTooBig`. Since the server mostly *sends* frames, the limit matters for **inbound** messages (input events, SDP/ICE — SDP can exceed 32 KiB with many candidates). Raise it (e.g. `SetReadLimit(1<<20)`) or `SetReadLimit(-1)` to disable. Set this on the session's `Conn` at accept time.
+
+### 5. Client-side APIs  [HIGH — standard web platform]
+
+- **WebRTC:** `RTCPeerConnection` — `pc.setRemoteDescription(offer)` / `pc.createAnswer()` / `pc.setLocalDescription(answer)`, `pc.onicecandidate = e => sendOverWS(e.candidate)`, `pc.addIceCandidate(cand)`, `pc.ontrack = e => videoEl.srcObject = e.streams[0]`. Server track is rendered by attaching the inbound `MediaStream` to a `<video>` element (not the `<canvas>` — WebRTC decodes in the browser natively). Exchange SDP/ICE as JSON over the existing WS control channel.
+- **Binary WS frame decode (Option B):** on `ws.onmessage` with `event.data` an `ArrayBuffer`/`Blob` → `createImageBitmap(new Blob([data], {type:'image/jpeg'}))` → `ctx.drawImage(bitmap, 0, 0)` onto the existing `<canvas>` (`web/client.js`). `createImageBitmap` decodes off the main thread and is faster than the current base64→`Image`→`drawImage` path; set `ws.binaryType = 'arraybuffer'` to avoid the Blob hop. This reuses the current canvas draw integration point.
 
 ---
 
-## Development Tools
+## Integration Points (respect, don't rewrite)
 
-- **`go test`** (stdlib) — unit tests for URL normalization (§15), CIDR blocking, config precedence (YAML vs flag), ULID formatting. No test framework needed; table tests suffice for a POC.
-- **`go vet`** (stdlib) — baseline correctness (struct-tag typos in the YAML config decode, printf mistakes in slog).
-- **golangci-lint** `v2.12.2` — meta-linter (latest release as of 2026-07-05; note the **v2 config schema**, which differs from v1 `.golangci.yml`). Recommended enabled set for this POC: `govet`, `staticcheck`, `errcheck`, `ineffassign`, `unused`. Run manually — per the batch's no-overhead rule, not wired into every build.
-- **Chromium** `149.0.7827.196` — already installed at `/usr/bin/chromium` (and `/usr/bin/google-chrome`). CDP surface at this rev matches the `proto` calls above (confirmed against the pinned rod tag).
-- **Headful display on a headless host (MEDIUM confidence — operational):** SPEC §17 defaults `headless: false`. A headful Chromium needs an X display. This host currently reports `DISPLAY=:0` and has `Xvfb`/`xvfb-run` installed (`/usr/bin/Xvfb`, `/usr/bin/xvfb-run`), so headful works here today. For a portable/CI/truly-headless deployment, either (a) launch under `xvfb-run -a` (a real X server, keeps Chromium behaviorally "headful"), or (b) set `headless: true` so rod's launcher passes `--headless=new` (Chromium 149 supports the new headless mode, which does drive CDP screencast). **Recommendation:** default to `--headless=new` for the POC on servers (simplest, no X dependency) and keep `xvfb-run` documented as the fallback when a page misbehaves only in headless. Do not rely on `DISPLAY=:0` being present in other environments.
-- **No CGO** — rod, coder/websocket, yaml.v3, and ulid are all pure Go; `CGO_ENABLED=0` static builds work, easing later containerization (§22).
-
----
+| File | v2.0 role |
+| ---- | --------- |
+| `internal/stream/screencast.go` | CDP screencast loop — add a branch that hands decoded frames to the VP8 encoder (WebRTC) or re-frames JPEG bytes as binary (Option B), instead of base64-in-JSON. |
+| `internal/server/websocket.go` | Single-writer WS — add `MessageBinary` frame writes + SDP/ICE control-message tunneling; call `SetReadLimit` for large inbound SDP. |
+| `web/client.js` | Add negotiation: try WebRTC (`RTCPeerConnection` + `<video>`), fall back to binary-WS (`createImageBitmap`→canvas). |
+| `internal/session/*` | Hold per-session `*webrtc.PeerConnection` + track, or the WS transport, keyed to lifecycle. |
+| `internal/config/config.go` | Flags: enable-webrtc, STUN/TURN URLs, Option-B codec (jpeg default), read-limit. |
+| `web/embed.go` | Embed updated client assets. |
 
 ## Alternatives Considered
 
-| Choice | Alternative | Verdict |
-|---|---|---|
-| CDP client | **chromedp** `v0.15.1` (actively maintained, 2026-03) | Rejected only because spec prescribes rod, and rod fits better here: chainable API, `EachEvent` streaming that maps cleanly onto screencast, and bundled leakless supervision. chromedp uses a context/Action-list model and separate `cdproto` bindings — equally capable, but a larger adaptation for the streaming/input loop. Not deprecated; a legitimate second choice. |
-| WebSocket | **gorilla/websocket** `v1.5.3` | Rejected as default. Mature and popular, but it **panics on concurrent writes** (`"concurrent write to websocket connection"` — confirmed in `conn.go`), forcing you to hand-build a single-writer mutex/goroutine. Its API is deadline-based rather than context-based, so it composes less cleanly with session-scoped `context`. Fine if you already funnel all writes through one goroutine (which GlassGate should anyway for frame backpressure), but coder/websocket gives that safety for free. |
-| WebSocket | **stdlib `golang.org/x/net/websocket` / `net/http` alone** | Rejected. `x/net/websocket` is effectively frozen and lacks a good binary-message + context API; Go stdlib has no first-class WebSocket server. Not worth hand-rolling RFC 6455 for a POC. |
-| Config | **spf13/viper** `v1.21.0` | Rejected for the POC. Viper is powerful (env, remote, live-reload, many formats) but pulls a large dependency tree and solves problems §17 does not have. `yaml.v3` + `flag` is ~40 lines and matches the exact "file + a few overrides" requirement. Revisit viper (or **knadh/koanf/v2** `v2.3.5`, a lighter modular alternative) only if config grows env/remote sources. |
-| ID generation | **google/uuid (UUIDv7)** or **rs/xid** | Rejected. Both are reasonable sortable-ID libraries, but the spec literally shows ULIDs (`s_01J…`/`dl_01J…` — the `01J` is a ULID/UUIDv7-era Crockford-base32 timestamp prefix). `oklog/ulid/v2` yields exactly that textual form; UUIDv7 would render as hex-dashed, not `01J…`. |
-| Logging | **rs/zerolog / uber/zap** | Rejected for the POC. Faster, but §16's handful of events don't need max-throughput logging; `log/slog` (stdlib) already emits the required JSON records. Keeps the dependency list minimal. |
+| Recommended | Alternative | When to Use Alternative |
+| ----------- | ----------- | ----------------------- |
+| pion VP8 (`mediadevices/pkg/codec/vpx`) | openh264 (`mediadevices/pkg/codec/openh264`) | Prefer a self-contained cgo binary (bundled static openh264) over an `apt install libvpx-dev` dependency. |
+| pion VP8 | AV1 (`svtav1`) / VP9 | Only if bandwidth-critical and CPU budget high; slower encode, heavier cgo. VP8 is the safe default. |
+| JPEG binary (Option B default) | `kolesa-team/go-webp` (lossy, build-tag) | Bandwidth-constrained deployments where a C toolchain in the build image is acceptable. |
+| JPEG binary | `nativewebp` (pure Go) | Only if you specifically need WebP *and* must keep `CGO_ENABLED=0` *and* can tolerate lossless-only (large) frames — rarely worth it. |
+| SDP/ICE over existing WS | Dedicated signaling endpoint | Not needed; reusing the WS control channel is simpler and already authenticated per-session. |
 
----
+## What NOT to Use / Add
 
-## What NOT to Use
+| Avoid | Why | Use Instead |
+| ----- | --- | ----------- |
+| `golang.org/x/image/webp` for encoding | **Decode-only** — has no `Encode` | `kolesa-team/go-webp` (cgo) or `nativewebp` (pure-Go lossless) |
+| Expecting CDP to emit VP8/H264 | `Page.startScreencast` format is **jpeg/png only**; no CDP encoded-video API | Encode in Go from the JPEG stills |
+| `pion/mediadevices` capture side (camera/screen/mic drivers) | Out of scope — frames come from CDP, not device drivers; pulls cgo mic deps | Import only `pkg/codec/*` sub-packages (add `-tags nomicrophone` if it sneaks in) |
+| `nativewebp` for photographic frame streaming | VP8L **lossless only** → large files, negates WebP bandwidth benefit | JPEG (default) or lossy WebP via cgo if truly needed |
+| Removing the base64-JSON path prematurely | v1.0 "Option A" is the safe legacy floor | Add binary/WebRTC as coexisting; negotiate, keep fallback |
+| A separate WebSocket lib for binary | `coder/websocket` already does `MessageBinary` | Reuse existing `coder/websocket` v1.8.15 |
+| `wsjson` for video frames | JSON/text only; base64 bloat is the very thing we're removing | `Conn.Write(ctx, websocket.MessageBinary, p)` |
+| `RTCPeerConnection` DataChannel for the video | Reinvents RTP/pacing/congestion control WebRTC media tracks already give you | Use a media track (`ontrack` → `<video>`) |
 
-- **Do NOT use persistent Chrome user profiles / a shared `--user-data-dir`.** Spec §8 mandates an ephemeral per-session profile that is deleted on close. Reusing a profile leaks cookies/localStorage/cache across anonymous sessions and breaks the isolation premise.
-- **Do NOT disable the Chromium sandbox by default** (`--no-sandbox` / `.NoSandbox(true)`). §8 says avoid it unless the environment forces it. Gate it behind an explicit dev flag; a disabled sandbox on a server that runs untrusted sites widens the blast radius (§4 already notes the server isn't yet isolated).
-- **Do NOT depend on Page-domain download events** (`Page.downloadWillBegin`/`Page.downloadProgress`). They are deprecated/absent in this CDP rev — GlassGate's rod tag exposes only the **Browser**-domain `BrowserDownloadWillBegin`/`BrowserDownloadProgress`. Wiring to Page-level download events would silently never fire.
-- **Do NOT skip the screencast frame ack.** Omitting `PageScreencastFrameAck` is the classic CDP screencast stall: Chromium throttles/stops emitting frames until outstanding frames are acknowledged. This is a protocol requirement, not an optimization.
-- **Do NOT write to a `gorilla/websocket` connection from multiple goroutines** without your own serialization — it panics. (With coder/websocket the library serializes, but you still want a single writer goroutine for §14.5 frame-drop backpressure.)
-- **Do NOT reach for viper/cobra/zap/a web framework** (gin/echo/fiber). The POC's routing (§14.1) is six routes on `net/http.ServeMux`; heavyweight frameworks add dependencies and cognitive load for zero POC benefit.
-- **Do NOT block the frame path on WebSocket writes.** Push latest-frame-only through a size-1 channel / drop-if-busy (§14.5 backpressure rule) rather than buffering every screencast frame — "prefer responsiveness over perfect delivery."
-- **Do NOT auto-forward downloads to the client.** Enforced by design, not a library choice, but the download stack (`allowAndName` + Browser events) must land files in the §8 quarantine dir and emit metadata only (§5).
+## Stack Patterns by Variant
 
----
+**If deployment MUST be a single static `CGO_ENABLED=0` binary:**
+- WebRTC codec: not available (all Go video encoders are cgo) → ship **WS-only** (Option A JSON + Option B JPEG-binary). Skip WebRTC/WebP-lossy in this build.
+- Because: no pure-Go lossy encoder exists for VP8/H264/lossy-WebP.
+
+**If a C toolchain in the build image is acceptable (recommended for the perf milestone):**
+- WebRTC path: CDP jpeg → `image/jpeg` decode → **VP8 (`vpx`)** → `TrackLocalStaticSample.WriteSample`; STUN configured, ICE/SDP tunneled over WS.
+- Option B fallback: JPEG binary frames (no re-encode), `createImageBitmap`→canvas.
+- Because: WebRTC/VP8 is the real latency+bandwidth win; JPEG-binary is the cheap always-on fallback.
 
 ## Version Compatibility
 
-- **Go 1.26.0 ↔ all deps:** compatible. `go-rod/rod` declares `go 1.21`, `coder/websocket` `go 1.23`, `oklog/ulid/v2` `go 1.15`, `yaml.v3` no floor of concern — all well under 1.26. `log/slog` (needs ≥1.21) and `net/http` method+wildcard routing (needs ≥1.22) are satisfied by 1.26.
-- **Dependency weight:** minimal. `coder/websocket v1.8.15` has an **empty require block (zero external deps)**. `oklog/ulid/v2`'s only require (`pborman/getopt`) is used solely by its CLI tool, not the importable library. `go-rod/rod` pulls only the `ysmood/*` support modules (`fetchup`, `goob`, `got`, `gotrace`, `gson`, `leakless`, `gop`). Total third-party footprint for the whole gateway is small.
-- **coder/websocket import path:** the package was renamed from `nhooyr.io/websocket` to `github.com/coder/websocket` (at v1.8.11); use the `github.com/coder/websocket` path for all current versions including `v1.8.15`. Old tutorials referencing `nhooyr.io/websocket` describe the same library.
-- **golangci-lint v2:** config uses the **v2 schema** (`version: "2"` in `.golangci.yml`); do not copy a v1 config. Tool version is independent of the module graph (installed binary), so it won't affect `go.mod`.
-- **Chromium ↔ rod:** rod's `proto` package is generated from a specific CDP revision; the locally installed Chromium `149.0.7827.196` exposes all the calls used here (verified structurally). If you later bump Chromium far ahead of rod, prefer bumping rod in lockstep so `proto` stays in sync.
-- **Rod cadence caveat:** `v0.116.2` is the latest tag but dates to 2024-07; rod tags slowly. It is current and stable for this CDP surface — pin it in `go.mod`, and re-run `go list -m -u github.com/go-rod/rod` before a later hardening pass in case a newer tag lands.
-
----
+| Package | Compatible With | Notes |
+| ------- | --------------- | ----- |
+| `pion/webrtc/v4` v4.2.16 | Go 1.26 | Pure-Go core; only the *encoder* sub-libs (mediadevices/vpx…) add cgo. |
+| `coder/websocket` v1.8.15 | Go 1.26 (already in go.mod) | `MessageBinary` + `SetReadLimit` present and stable. |
+| `mediadevices/pkg/codec/vpx` | libvpx (system) | `CGO_ENABLED=1`; pkg-config must find `vpx.pc`. |
+| `go-rod/rod` v0.116.2 | Chromium CDP `tot` | `startScreencast` jpeg/png confirmed against current protocol. |
 
 ## Sources
 
-All version lookups: Go module proxy `https://proxy.golang.org/<module>/@latest` and `/@v/list`, retrieved 2026-07-05.
+- https://pkg.go.dev/github.com/pion/webrtc/v4 — version v4.2.16, published 2026-06-28 [HIGH]
+- https://github.com/pion/webrtc/releases (atom) — latest tag v4.2.16 [HIGH]
+- https://raw.githubusercontent.com/pion/webrtc/master/track_local_static.go — TrackLocalStaticSample/RTP, WriteSample, packetizer [HIGH]
+- https://raw.githubusercontent.com/pion/webrtc/master/pkg/media/media.go — media.Sample struct [HIGH]
+- https://raw.githubusercontent.com/pion/webrtc/master/examples/play-from-disk/main.go — NewPeerConnection/NewTrackLocalStaticSample/AddTrack/WriteSample [HIGH]
+- https://raw.githubusercontent.com/pion/mediadevices/master/README.md — codec list, all cgo; openh264 bundled-static; vpx needs libvpx-dev; nomicrophone tag [HIGH]
+- https://chromedevtools.github.io/devtools-protocol/tot/Page/ — Page.startScreencast format allowed values jpeg/png only; captureScreenshot allows webp [HIGH]
+- https://raw.githubusercontent.com/golang/image/master/webp/decode.go — x/image/webp is decode-only (no encoder) [HIGH]
+- https://raw.githubusercontent.com/kolesa-team/go-webp/master/README.md — cgo, libwebp-dev, lossy encode API [HIGH]
+- https://raw.githubusercontent.com/chai2010/webp/master/README.md — cgo, bundles libwebp, needs GCC [HIGH]
+- https://raw.githubusercontent.com/HugoSmits86/nativewebp/master/README.md — pure-Go, VP8L lossless only [HIGH]
+- https://raw.githubusercontent.com/coder/websocket/master/conn.go — MessageBinary/MessageText const, Write [HIGH]
+- https://raw.githubusercontent.com/coder/websocket/master/write.go — Conn.Write / Conn.Writer [HIGH]
+- https://raw.githubusercontent.com/coder/websocket/master/read.go — SetReadLimit, default 32768, -1 disables [HIGH]
+- MDN RTCPeerConnection / createImageBitmap — standard web platform APIs [HIGH]
 
-| Claim | Source | Confidence |
-|---|---|---|
-| go-rod/rod latest = `v0.116.2` (2024-07-12); `@v/list` tail confirms it is the newest tag | `proxy.golang.org/github.com/go-rod/rod/@latest`, `/@v/list`; https://github.com/go-rod/rod | HIGH |
-| rod `proto` screencast/input/download/emulation symbols exist as named | source at tag: `raw.githubusercontent.com/go-rod/rod/v0.116.2/lib/proto/{page,input,browser,emulation}.go` (grep-confirmed `PageStartScreencast`, `PageScreencastFrame`, `PageScreencastFrameAck`, `PageStopScreencast`, `InputDispatchMouseEvent`, `InputDispatchKeyEvent`, `InputInsertText`, `BrowserSetDownloadBehavior`+`…AllowAndName`, `BrowserDownloadWillBegin`, `BrowserDownloadProgress`, `EmulationSetDeviceMetricsOverride`) | HIGH |
-| download events are on Browser domain (Page-domain absent) | grep of `lib/proto/page.go` at v0.116.2 shows no `PageDownloadWillBegin/Progress`; `lib/proto/browser.go` defines the `Browser*` events with `ProtoEvent()` = `"Browser.downloadWillBegin"`/`"Browser.downloadProgress"` | HIGH |
-| launcher builder methods (`New`,`Bin`,`Headless`,`NoSandbox`,`Leakless`,`UserDataDir`,`Set`,`Launch`,`MustLaunch`) | `raw.githubusercontent.com/go-rod/rod/v0.116.2/lib/launcher/launcher.go` (grep-confirmed signatures) | HIGH |
-| rod high-level helpers (`Navigate`,`NavigateBack`,`NavigateForward`,`Reload`,`SetViewport`,`InsertText`,`Mouse.*`,`Keyboard.*`) | `raw.githubusercontent.com/go-rod/rod/v0.116.2/{page.go,input.go}` | HIGH |
-| coder/websocket latest = `v1.8.15` (2026-06-15); zero external deps | `proxy.golang.org/github.com/coder/websocket/@latest`; `raw.githubusercontent.com/coder/websocket/v1.8.15/go.mod` (empty require) | HIGH |
-| coder/websocket serializes writers ("only one writer can be open at a time, multiple calls block") | `raw.githubusercontent.com/coder/websocket/v1.8.15/write.go` (`Writer` doc comment); README "Concurrent writes" | HIGH |
-| coder/websocket renamed from nhooyr.io/websocket | https://github.com/coder/websocket README/migration notes | HIGH |
-| gorilla/websocket latest = `v1.5.3`; panics on concurrent writes | `proxy.golang.org/github.com/gorilla/websocket/@latest`; `raw.githubusercontent.com/gorilla/websocket/v1.5.3/conn.go` (`panic("concurrent write to websocket connection")`) | HIGH |
-| oklog/ulid/v2 latest = `v2.1.1`; declares `go 1.15` | `proxy.golang.org/github.com/oklog/ulid/v2/@latest`, `/@v/list`; `raw.githubusercontent.com/oklog/ulid/v2.1.1/go.mod` | HIGH |
-| gopkg.in/yaml.v3 latest = `v3.0.1` | `proxy.golang.org/gopkg.in/yaml.v3/@latest` | HIGH |
-| spf13/viper latest = `v1.21.0`; knadh/koanf/v2 = `v2.3.5` | `proxy.golang.org/github.com/spf13/viper/@latest`, `…/knadh/koanf/v2/@latest` | HIGH |
-| chromedp latest = `v0.15.1` (actively maintained) | `proxy.golang.org/github.com/chromedp/chromedp/@latest` | HIGH |
-| golangci-lint latest = `v2.12.2` | `api.github.com/repos/golangci/golangci-lint/releases/latest` (`tag_name`) | HIGH |
-| Chromium installed = `149.0.7827.196`; Xvfb present (`/usr/bin/Xvfb`,`xvfb-run`); `DISPLAY=:0` on this host | local `chromium --version`, `which Xvfb xvfb-run`, `$DISPLAY` | HIGH |
-| `log/slog` in stdlib since Go 1.21; `net/http` method+wildcard routing since Go 1.22 | https://pkg.go.dev/log/slog ; Go 1.22 release notes (routing) | HIGH |
-| rod go.mod floor `go 1.21`, deps limited to `ysmood/*` | `raw.githubusercontent.com/go-rod/rod/v0.116.2/go.mod` | HIGH |
-| Chromium 149 supports `--headless=new` | Chromium new-headless mode (default since ~M132); confirmed rev 149 present locally | MEDIUM |
+---
+*Stack research for: Go server-side browser gateway — v2.0 streaming/WebRTC*
+*Researched: 2026-07-05*

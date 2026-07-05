@@ -1,9 +1,9 @@
 ---
 gsd_state_version: 1.0
 status: planning
-stopped_at: Project initialization complete — ROADMAP + STATE written, ready for Phase 1 planning.
-last_updated: "2026-07-05T13:09:46.402Z"
-last_activity: "2026-07-05 - Phase 6 (Downloads) complete: quarantine + block verified, no-auto-forward confirmed"
+stopped_at: Milestone v2.0 opened — PROJECT.md/STATE.md/MILESTONES.md written, defining requirements next.
+last_updated: "2026-07-05T20:05:00.000Z"
+last_activity: "2026-07-05 - Milestone v2.0 (Streaming Performance & WebRTC) started"
 progress:
   total_phases: 0
   completed_phases: 0
@@ -19,62 +19,50 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone close (v1.0 POC)
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (defining requirements)
 
 ## Current Position
 
-Phase: 7 of 7 (all complete + verified)
-Plan: 0 of 0 — all phases done
-Status: Milestone close (security review + docs + audit)
-Last activity: 2026-07-05 - Phase 7 (Cleanup Reliability & Hardening) complete: sweeper/grace/orphan-sweep/leak-audit verified
+Phase: Not started (defining requirements)
+Plan: -
+Status: Defining requirements
+Last activity: 2026-07-05 - Milestone v2.0 started
 
-Total Phases: 7
-Completed Phases: 7
+Total Phases: 0 (v2.0 roadmap pending)
+Completed Phases: 0
 
-Progress: [██████████] 100% (7/7 phases)
+Progress: [░░░░░░░░░░] 0% — v2.0 not yet roadmapped
 
-## Performance Metrics
+## Shipped Milestones
 
-**Velocity:**
-
-- Total plans completed: 0 (of 18 planned across 7 phases)
-- Average duration: -
-- Total execution time: -
-
-**By Phase:**
-
-| Phase | Plans | Total | Avg/Plan |
-| ----- | ----- | ----- | -------- |
-| -     | -     | -     | -        |
-
-**Recent Trend:**
-
-- Last 5 plans: -
-- Trend: -
-
-*Updated after each plan completion*
+- **v1.0 POC** — SHIPPED 2026-07-05, phases 1–7, all 28 v1 requirements verified, security `pass_with_debt`. See `MILESTONES.md`.
 
 ## Accumulated Context
 
 ### Decisions
 
-Decisions are logged in PROJECT.md Key Decisions table. Recent decisions affecting current work:
+Decisions are logged in PROJECT.md Key Decisions table. Affecting current (v2.0) work:
 
-- Init: Stack locked (verified) — Go 1.26 + Rod v0.116.2 + coder/websocket v1.8.15 + yaml.v3 + oklog/ulid/v2; stdlib flag + slog. See research/STACK.md.
-- Init: Naming — binary/dirs/config keep spec codename `ssbp`; module + user-facing strings are `GlassGate`.
-- Init: SSRF must be enforced in the browser request path (Rod hijack/proxy), not a Go dialer guard — highest design risk, gated at Phase 3.
+- v1.0: Stack locked — Go 1.26 + Rod v0.116.2 + coder/websocket v1.8.15 + yaml.v3 + oklog/ulid/v2; stdlib flag + slog.
+- v1.0: Rendering = CDP screencast → JPEG (quality 60–75, FPS cap, latest-wins backpressure); wire format = Option A (JSON + base64) over a single-writer WS.
+- v1.0: SSRF enforced in the browser request path (Rod hijack); rebinding TOCTOU is accepted debt (SPEC §22).
+- **v2.0 LOCKED:** WebRTC **coexists** with the WS/screencast path — WebRTC primary when negotiated, WS binary (Option B) is the always-available fallback. Client negotiates path; server supports both.
+- **v2.0 LOCKED:** Measure-first — every perf change ships with a baseline→after comparison on the same metrics.
+- **v2.0 LOCKED (2026-07-05, user):** cgo is acceptable — the VP8/H264 encoder (libvpx/openh264) and WebP (libwebp) cgo deps are NOT a deploy blocker. Codec choice is a pure encode-CPU-vs-bandwidth/quality tradeoff; no pure-Go-static-binary constraint.
+- v2.0 (research-verified): pion/webrtc v4.2.16 is transport-only (ships no encoder); CDP `startScreencast` emits jpeg/png only → WebRTC = server-side JPEG→VP8 transcode. Bridge is GO on correctness; the only real gate is per-session CPU. See `research/SUMMARY.md`.
 
 ### Pending Todos
 
 None yet.
 
-### Blockers/Concerns
+### Blockers/Concerns (v2.0)
 
-- Phase 3 (SSRF): needs a spike to choose + prove the browser-path enforcement mechanism (Rod HijackRequests/Fetch vs `--proxy-server` vs netns) covering DNS-rebinding, redirects, and sub-resources.
-- Phase 2 (deploy): confirm headless-vs-Xvfb strategy on the actual host (`--headless=new` default).
+- **WebRTC per-session CPU budget (the one real gate — UNMEASURED):** the JPEG→I420→VP8 transcode is per-frame CPU the v1.0 passthrough never paid. Resolved by the Phase 8 instrumentation harness + a Phase 11 CPU-cost feasibility spike gate BEFORE the full WebRTC build. On single-host hardware the win may only materialize on a real (non-localhost) network — validate bandwidth with `tc netem`.
+- **Invariant preservation:** the transport rework touches the single-writer WS (`internal/server/websocket.go`) and the frame loop (`internal/stream/screencast.go`), and adds per-session PeerConnection/encoder/RTCP-reader goroutines; the single-writer, no-client-DOM-HTML, download-quarantine, and SSRF invariants — plus `SetReadLimit(1<<20)` (commit 17dbe0c) — must be re-verified, not assumed. Dedicated Phase 12.
+- **pion gotchas (plan-time):** `WriteSample` silently no-ops before negotiation; keyframes need RTCP PLI handling (drain `rtpSender.Read`). See `research/PITFALLS.md`.
 
 ## Session Continuity
 
 Last session: 2026-07-05
-Stopped at: Project initialization complete — ROADMAP + STATE written, ready for Phase 1 planning.
+Stopped at: Milestone v2.0 opened — defining requirements next.
 Resume file: None
