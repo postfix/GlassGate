@@ -188,15 +188,15 @@ gate_result:
   record_author: architect
   accountable_owner: architect
   id: G-v2.0-roadmap-redteam
-  kind: roadmap_review
+  kind: design_gate
   gates_subject: roadmap-v2.0
   evaluator: anvil-roadmap-red-team
-  verdict: needs_changes_folded
+  verdict: pass
   status: accepted
   method:
     - "independent adversarial pre-mortem of the phases 8-12 draft"
-    - "2 BLOCKER + 11 MAJOR + 5 MINOR findings, all folded"
-  pass_with_debt_details: "B1 WebRTC latency measurability + B2 enforced CPU cap folded into RTC-05/RTC-03; M1 split WebRTC into phases 11/12/13 (gate/server-loopback/signaling+client); baseline gaps (decode CPU, tc netem, moving baseline) folded into PERF-01/03/05 + per-phase comparison-reference discipline; framing + caps-negotiation seam specified in XPORT-04/05; static-page keepalive + RTCP verification in RTC-02; cgo build-tag fallback in CODEC-03/INV-01"
+    - "2 BLOCKER + 11 MAJOR + 5 MINOR findings, all folded before approval"
+    - "B1 WebRTC latency measurability -> RTC-05; B2 enforced CPU cap -> RTC-03; M1 WebRTC split into phases 11/12/13; baseline gaps (decode CPU, tc netem, moving baseline) -> PERF-01/03/05; framing+caps seam -> XPORT-04/05; static-page keepalive+RTCP -> RTC-02; cgo build-tag fallback -> CODEC-03/INV-01"
   evidence_refs:
     - agent://RoadmapRedTeam
 ```
