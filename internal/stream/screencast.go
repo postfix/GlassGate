@@ -43,8 +43,13 @@ const nativeFPS = 60
 // no manual (double) encoding. The client renders it via
 // "data:image/jpeg;base64," + data.
 type frameMessage struct {
-	Type   string `json:"type"`
-	Seq    uint64 `json:"seq"`
+	Type string `json:"type"`
+	Seq  uint64 `json:"seq"`
+	// TS is the server wall-clock stamp (Unix milliseconds) at frame build. With
+	// Seq it forms the transport-agnostic latency-hook metadata (PERF-04): the
+	// client echoes both into window.__ggMetrics, and a future WebRTC path can
+	// carry the same seq/ts pair without a wire-format change.
+	TS     int64  `json:"ts"`
 	Format string `json:"format"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
@@ -143,8 +148,11 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			h = int(e.Metadata.DeviceHeight)
 		}
 		msg := frameMessage{
-			Type:   "frame",
-			Seq:    seq.Add(1),
+			Type: "frame",
+			Seq:  seq.Add(1),
+			// Wall-clock stamp (Unix ms) for the PERF-04 latency hook. This is a
+			// plain metadata field, not part of the marshal-timing window below.
+			TS:     time.Now().UnixMilli(),
 			Format: "jpeg",
 			Width:  w,
 			Height: h,

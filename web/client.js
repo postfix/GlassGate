@@ -53,6 +53,30 @@
   ctx.fillStyle = "#1e1e1e";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+  // --- Passive latency hook (Phase 8, PERF-04) ------------------------------
+  // A bounded in-page ring the perf harness reads OUT-OF-BAND via
+  // page.Eval("() => window.__ggMetrics"). Per frame it records the server
+  // stamp (msg.ts) plus the client arrival + rendered performance.now()
+  // readings, so the decode+draw proxy (rendered - arrival) and glass-to-glass
+  // latency (rendered - serverTS, once the harness aligns clocks) are
+  // recoverable. It adds NO WebSocket traffic and injects no DOM markup
+  // (UI-01): read-only telemetry. Capped so a long session never grows it
+  // without bound (oldest dropped first).
+  const GG_METRICS_CAP = 2000;
+  const ggMetrics = [];
+  window.__ggMetrics = ggMetrics;
+  function recordFrameTiming(seq, serverTS, arrival, rendered) {
+    ggMetrics.push({
+      seq: seq,
+      serverTS: serverTS,
+      arrival: arrival,
+      rendered: rendered,
+    });
+    if (ggMetrics.length > GG_METRICS_CAP) {
+      ggMetrics.shift(); // drop oldest
+    }
+  }
+
   // --- WebSocket ------------------------------------------------------------
   const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const wsURL = `${wsProto}//${window.location.host}/ws/${sessionId}`;
@@ -76,6 +100,9 @@
   ws.addEventListener("error", () => setStatus("connection error"));
 
   ws.addEventListener("message", (ev) => {
+    // Stamp arrival as early as possible (before parse/decode) so the decode
+    // proxy measures client work only, not transport (Phase 8 latency hook).
+    const arrival = performance.now();
     // All frames this phase are JSON text (SPEC §11 Option A). Binary transport
     // is a v2 concern; ignore any non-string message defensively.
     if (typeof ev.data !== "string") {
@@ -87,16 +114,16 @@
     } catch {
       return;
     }
-    handleMessage(msg);
+    handleMessage(msg, arrival);
   });
 
-  function handleMessage(msg) {
+  function handleMessage(msg, arrival) {
     switch (msg.type) {
       case "status":
         setStatus(`status: ${msg.state}`);
         break;
       case "frame":
-        drawFrame(msg);
+        drawFrame(msg, arrival);
         break;
       case "download_captured":
         renderDownload(msg);
@@ -119,7 +146,7 @@
   // server viewport matches the display resolution (after the initial resize),
   // the frame is 1:1 and crisp. Frames arriving out of order are dropped.
   let lastSeq = -1;
-  function drawFrame(msg) {
+  function drawFrame(msg, arrival) {
     if (typeof msg.seq === "number" && msg.seq <= lastSeq) {
       return; // stale frame; a newer one already rendered
     }
@@ -138,11 +165,23 @@
     }
     const img = new Image();
     img.onload = () => {
-      // Draw the frame scaled to fill the entire canvas backing store. This
-      // covers the case where the server viewport hasn't matched the display
-      // resolution yet (small frame → stretched to fill, slightly blurry) and
-      // the normal case (1:1 when they match, crisp).
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      // Draw inside a rAF so 'rendered' tracks the browser's paint cadence; the
+      // frame still draws every time (behavior unchanged, just paint-aligned).
+      // decodeMs = rendered - arrival is the client decode+draw proxy (PERF-03).
+      requestAnimationFrame(() => {
+        // Draw the frame scaled to fill the entire canvas backing store. This
+        // covers the case where the server viewport hasn't matched the display
+        // resolution yet (small frame → stretched to fill, slightly blurry) and
+        // the normal case (1:1 when they match, crisp).
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const rendered = performance.now();
+        recordFrameTiming(
+          typeof msg.seq === "number" ? msg.seq : -1,
+          typeof msg.ts === "number" ? msg.ts : 0,
+          arrival,
+          rendered,
+        );
+      });
     };
     img.src = "data:image/jpeg;base64," + msg.data;
   }
