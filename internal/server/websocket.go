@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
@@ -104,20 +105,58 @@ func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session
 	}
 }
 
-// readLoop is the single reader. Phase 1 logs and ignores inbound control
-// messages (input dispatch is a later phase); it never writes the connection.
-// It blocks on the connection context so an idle-but-alive client is kept
-// connected — a dead peer is detected by the pump's ping failing, which cancels
-// the context and unblocks this Read.
+// controlMessage is the decoded envelope for the SPEC §12 client→server control
+// messages this phase dispatches: navigate{url}, back, forward, reload, stop, and
+// close_session (§12.1/§12.10). Input-event fields (mouse/keyboard/resize) arrive
+// in later phases; unknown types are logged and ignored.
+type controlMessage struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+// readLoop is the single reader. It decodes each inbound control message and
+// dispatches navigation/history commands to the session (which drives the page
+// and emits url/title/status/navigation_error via the write pump). It never
+// writes the connection. A dead peer is detected by the pump's ping failing,
+// which cancels the context and unblocks this Read.
+//
+// Navigation commands run in their own goroutine so a slow navigation cannot
+// block the read loop from processing a subsequent stop/close_session. session
+// methods are safe to call concurrently and no-op after Close.
 func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.Session) {
 	for {
 		typ, data, err := c.Read(ctx)
 		if err != nil {
 			return
 		}
-		s.log.Debug("ws message received",
-			slog.String("session_id", sess.ID),
-			slog.String("msg_type", typ.String()),
-			slog.Int("bytes", len(data)))
+		if typ != websocket.MessageText {
+			continue
+		}
+		var msg controlMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			s.log.Debug("ws control decode failed",
+				slog.String("session_id", sess.ID),
+				slog.String("err", err.Error()))
+			continue
+		}
+		switch msg.Type {
+		case "navigate":
+			go sess.Navigate(msg.URL)
+		case "back":
+			go sess.Back()
+		case "forward":
+			go sess.Forward()
+		case "reload":
+			go sess.Reload()
+		case "stop":
+			go sess.Stop()
+		case "close_session":
+			applog.Event(s.log, "session_close_requested", slog.String("session_id", sess.ID))
+			return
+		default:
+			s.log.Debug("ws control ignored",
+				slog.String("session_id", sess.ID),
+				slog.String("msg_type", msg.Type))
+		}
 	}
 }

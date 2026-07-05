@@ -35,7 +35,8 @@ type Launched struct {
 	ProfileDir  string
 	DownloadDir string
 
-	stop func() error
+	guard *rod.HijackRouter
+	stop  func() error
 }
 
 // Launch starts a fresh isolated Chromium for one session. It creates profileDir
@@ -115,6 +116,17 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 		return nil, fmt.Errorf("set viewport: %w", err)
 	}
 
+	// Install the SSRF request guard on the page before any navigation, so EVERY
+	// request the browser makes — top-level, sub-resource, redirect — is gated by
+	// the SPEC §15 host policy in Chromium's own request path (decision D3-ssrf).
+	// onBlock only logs here (the browser layer holds no session/WS handle); the
+	// client-facing navigation_error is surfaced by the session pre-check.
+	guard := InstallGuard(page, cfg.Security.AllowPrivateTargets, func(reqURL, reason string) {
+		log.Warn("ssrf request blocked",
+			slog.String("url", reqURL),
+			slog.String("reason", reason))
+	})
+
 	launched := &Launched{
 		Browser:     b,
 		Page:        page,
@@ -122,13 +134,17 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 		PID:         l.PID(),
 		ProfileDir:  profileDir,
 		DownloadDir: downloadDir,
+		guard:       guard,
 	}
 	launched.stop = func() error {
-		// Ordered teardown (SPEC §6.3 / Pitfall 1): close the page and browser
-		// gracefully, then force-kill the process group and wait for exit. Deleting
-		// the ephemeral dirs is the caller's job, done AFTER Stop returns so the
-		// process is confirmed dead before its profile is removed.
+		// Ordered teardown (SPEC §6.3 / Pitfall 1): stop the hijack router, close
+		// the page and browser gracefully, then force-kill the process group and
+		// wait for exit. Deleting the ephemeral dirs is the caller's job, done
+		// AFTER Stop returns so the process is confirmed dead before removal.
 		var errs []error
+		if guard != nil {
+			_ = guard.Stop()
+		}
 		if e := page.Close(); e != nil {
 			errs = append(errs, e)
 		}

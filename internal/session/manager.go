@@ -88,6 +88,7 @@ func (m *Manager) Create() (*Session, error) {
 	s.Browser = launched.Browser
 	s.Page = launched.Page
 	s.launched = launched
+	s.AllowPrivateTargets = m.cfg.Security.AllowPrivateTargets
 
 	// Register and arm the absolute-timeout timer atomically under the lock: the
 	// session becomes visible in the registry at the same instant s.timer is set,

@@ -7,6 +7,7 @@ package session
 
 import (
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,10 @@ type Session struct {
 	LastActivityAt time.Time
 	ExpiresAt      time.Time
 
+	// mu guards LastActivityAt, which navigation-command goroutines update
+	// concurrently via Touch (SPEC §14.2 last-activity tracking).
+	mu sync.Mutex
+
 	Width       int
 	Height      int
 	DeviceScale float64
@@ -39,6 +44,10 @@ type Session struct {
 	DownloadDir string
 	Browser     *rod.Browser
 	Page        *rod.Page
+
+	// AllowPrivateTargets mirrors cfg.Security.AllowPrivateTargets so the
+	// session's navigation pre-check matches the hijack guard's policy (SPEC §15).
+	AllowPrivateTargets bool
 
 	// Closed guards idempotent teardown: exactly one caller flips it false->true
 	// via CompareAndSwap and performs cleanup (SPEC §6.3, §14.2).
