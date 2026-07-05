@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
-status: planning
-stopped_at: Milestone v2.0 roadmap created (7 phases, 8–14) and approved — ready for Phase 8 planning.
-last_updated: "2026-07-05T20:40:00.000Z"
-last_activity: "2026-07-05 - v2.0 ROADMAP approved (phases 8–14; red-team folded)"
+status: executing
+stopped_at: Phase 8 complete + verified (PERF-01..05 PASS); Phase 9 next.
+last_updated: "2026-07-05T22:10:00.000Z"
+last_activity: "2026-07-05 - Phase 8 executed + VERIFY PASSED (metrics, latency hook, frozen baseline, corpus, CPU-ms helper, WebRTC budget)"
 progress:
   total_phases: 7
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 3
+  completed_plans: 3
+  percent: 14
 ---
 
 # Project State
@@ -19,23 +19,23 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (roadmap approved; next: Phase 8)
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phase 8 done; next: Phase 9 Binary Transport)
 
 ## Current Position
 
-Phase: 8 of 14 — Not started (next up)
+Phase: 9 of 14 — Not started (next up)
 Plan: -
-Status: Roadmap approved — ready to discuss/plan Phase 8
-Last activity: 2026-07-05 - v2.0 ROADMAP approved (phases 8–14)
+Status: Phase 8 complete + verified; autonomous run advancing to Phase 9
+Last activity: 2026-07-05 - Phase 8 VERIFY PASSED
 
 Total Phases (v2.0): 7 (phases 8–14)
-Completed Phases (v2.0): 0
+Completed Phases (v2.0): 1
 
-Progress: [░░░░░░░░░░] 0% (0/7 v2.0 phases)
+Progress: [█░░░░░░░░░] 14% (1/7 v2.0 phases)
 
 ## ▶ Next Up
 
-**Phase 8: Performance Instrumentation & Baseline** — build the measurement yardstick + WebRTC gate artifacts. Run `/anvil-discuss-phase 8` (or `/anvil-plan-phase 8`).
+**Phase 9: Binary Frame Transport (Option B)** — `stream.Sink` seam + binary WS frames + capability handshake; measured vs the frozen Phase-8 baseline. Advisory carried from Phase 8 (finding F8-client-decode-timer-floor): substantiate the XPORT-03 client-decode-CPU reduction with a floor-robust probe (aggregate over the run / cross-origin-isolated context), since per-frame `performance.now()` is at the ~0.1ms timer floor.
 
 ## Shipped Milestones
 

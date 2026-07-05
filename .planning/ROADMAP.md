@@ -29,7 +29,7 @@ status: active
 - [x] **Phase 5: Input (Mouse, Keyboard, Resize)** (v1.0, 2026-07-05)
 - [x] **Phase 6: Downloads** (v1.0, 2026-07-05)
 - [x] **Phase 7: Cleanup Reliability & Hardening** (v1.0, 2026-07-05)
-- [ ] **Phase 8: Performance Instrumentation & Baseline** - measure the current path; build the yardstick + the WebRTC gate artifacts
+- [x] **Phase 8: Performance Instrumentation & Baseline** (v2.0, 2026-07-05) - measured the current path; built the yardstick + the WebRTC gate artifacts
 - [ ] **Phase 9: Binary Frame Transport (Option B)** - pure-Go binary WS transport + `stream.Sink` seam + capability handshake; the permanent fallback
 - [ ] **Phase 10: Codec Tuning** - configurable codec/quality; measured JPEG-vs-WebP default; cgo behind a build tag
 - [ ] **Phase 11: WebRTC Feasibility Gate** - transcode-cost spike vs the Phase-8 budget; go/adjust + CPU ceiling + session cap
@@ -71,9 +71,9 @@ Full per-phase detail is in each `phases/0N-*/0N-CONTEXT.md` + git history; audi
 **Plans**: 3 plans
 
 Plans:
-- [ ] 08-01: `internal/metrics` per-stage instrumentation (timing, size, server marshal/base64 CPU, bandwidth, FPS/drop) + log/endpoint surface + config toggle
-- [ ] 08-02: client latency hook (seq echo, rAF) + frame-metadata latency fields + `tc netem`-aware harness + metric localhost-vs-network labeling
-- [ ] 08-03: fixed-workload runner + captured/committed baseline (p50/p95, variance gate) + JPEG-frame corpus + CPU-ms/frame helper + published gate budget
+- [x] 08-01: `internal/metrics` per-stage instrumentation (timing, size, server marshal/base64 CPU, bandwidth, FPS/drop) + log/endpoint surface + config toggle
+- [x] 08-02: client latency hook (seq echo, rAF) + frame-metadata latency fields + `tc netem`-aware harness + metric localhost-vs-network labeling
+- [x] 08-03: fixed-workload runner + captured/committed baseline (p50/p95, variance gate) + JPEG-frame corpus + CPU-ms/frame helper + published gate budget
 
 #### Phase 9: Binary Frame Transport (Option B)
 **Goal**: Frames ship as SPEC §11 Option B over the single-writer WS via a new `stream.Sink` seam and a forward-compatible capability handshake; the client decodes off-main-thread; measured bandwidth/CPU beats the frozen Phase-8 baseline; WS binary becomes the always-available fallback.
@@ -173,7 +173,7 @@ Plans:
 | 5. Input (Mouse, Keyboard, Resize) | v1.0 | 1/1 | Complete | 2026-07-05 |
 | 6. Downloads | v1.0 | 1/1 | Complete | 2026-07-05 |
 | 7. Cleanup Reliability & Hardening | v1.0 | 1/1 | Complete | 2026-07-05 |
-| 8. Performance Instrumentation & Baseline | v2.0 | 0/3 | Not started | - |
+| 8. Performance Instrumentation & Baseline | v2.0 | 3/3 | Complete | 2026-07-05 |
 | 9. Binary Frame Transport (Option B) | v2.0 | 0/3 | Not started | - |
 | 10. Codec Tuning | v2.0 | 0/2 | Not started | - |
 | 11. WebRTC Feasibility Gate | v2.0 | 0/1 | Not started | - |
