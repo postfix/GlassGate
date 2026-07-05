@@ -20,6 +20,7 @@ streaming:
   quality: 70
   max_fps: 15
   drop_frames_when_slow: true
+  transport: "auto"        # auto | ws-binary | ws-base64
 
 downloads:
   mode: "quarantine"

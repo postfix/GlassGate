@@ -154,7 +154,22 @@ func TestWebSocketStatus(t *testing.T) {
 	}
 	defer func() { _ = c.CloseNow() }()
 
-	// The first frame on connect must be the status message (SPEC §13.1).
+	// The connect preamble is caps then status (XPORT-05 / SPEC §13.1): the caps
+	// message is advertised first, the status message second.
+	// Drain the caps message (advertised before status; asserted in detail by
+	// TestCapsOnConnect).
+	typ0, capsRaw, err := c.Read(ctx)
+	if err != nil {
+		t.Fatalf("read caps: %v", err)
+	}
+	if typ0 != websocket.MessageText {
+		t.Errorf("caps message type = %v, want text", typ0)
+	}
+	var cm caps
+	if err := json.Unmarshal(capsRaw, &cm); err != nil || cm.Type != "caps" {
+		t.Fatalf("first connect message = %s, want a caps message (err=%v)", capsRaw, err)
+	}
+
 	typ, data, err := c.Read(ctx)
 	if err != nil {
 		t.Fatalf("read status: %v", err)

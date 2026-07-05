@@ -21,6 +21,20 @@ type statusMessage struct {
 	State string `json:"state"`
 }
 
+// caps is the SPEC §11 / XPORT-05 capability handshake control message the
+// server advertises on connect, BEFORE the status message. It tells the client
+// which wire formats this server offers so the client can pick one via a
+// select_transport message. It is deliberately forward-compatible: fields are
+// additive and the client ignores keys it does not recognize, so a later phase
+// can add webrtc:true / codec caps without a protocol bump. WebRTC is fixed
+// false this phase (XPORT-05 seam only).
+type caps struct {
+	Type   string `json:"type"`
+	Binary bool   `json:"binary"`
+	Base64 bool   `json:"base64"`
+	WebRTC bool   `json:"webrtc"`
+}
+
 // handleWS upgrades the connection for a known session and runs the two
 // per-connection goroutines: a read loop (this goroutine) and the single write
 // pump. On a client disconnect it arms the disconnect-grace window instead of
@@ -65,6 +79,25 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	applog.Event(s.log, "client_connected", slog.String("session_id", id))
+
+	// Advertise capabilities BEFORE the status message (XPORT-05, T1): the client
+	// learns which wire formats this server offers (binary + base64; webrtc:false
+	// this phase) and may select one via select_transport. Enqueued first so it
+	// is the very first frame the client sees on connect.
+	sess.Send(caps{Type: "caps", Binary: true, Base64: true, WebRTC: false})
+
+	// Resolve the active screencast Sink from the negotiated transport mode (T3),
+	// BEFORE stream.Start so its base64-fallback default never overrides a forced
+	// mode. ws-binary is forced from connect; auto and ws-base64 both start on
+	// base64 (the safe, always-working default) — auto upgrades to binary only
+	// when the client proves it can decode via select_transport (readLoop). On a
+	// reconnect this re-establishes the safe default so a new client re-negotiates
+	// from scratch. The atomic SetSink is race-safe against the frame producer.
+	if s.cfg.Streaming.Transport == "ws-binary" {
+		sess.SetSink(stream.NewWSBinarySink(sess))
+	} else {
+		sess.SetSink(stream.NewWSBase64Sink(sess))
+	}
 
 	// Enqueue the connect status BEFORE the pump starts, so it is the first
 	// frame the client receives (SPEC §13.1).
@@ -217,6 +250,11 @@ type controlMessage struct {
 	Width             int     `json:"width"`
 	Height            int     `json:"height"`
 	DeviceScaleFactor float64 `json:"device_scale_factor"`
+
+	// Transport selection (§11 / XPORT-05). Mode is the client's requested wire
+	// format on a select_transport message ("ws-binary" or "ws-base64"). An
+	// unrecognized value is tolerated (forward-compat) — see selectTransport.
+	Mode string `json:"mode"`
 }
 
 // readLoop is the single reader. It decodes each inbound control message and
@@ -291,10 +329,53 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 					slog.String("msg_type", msg.Type),
 					slog.String("err", err.Error()))
 			}
+		case "select_transport":
+			// Client wire-format selection (T3). Handled inline (like input):
+			// SetSink is an atomic, non-blocking store, and applying selects in
+			// arrival order keeps negotiation deterministic. It never writes the
+			// WS conn, so the single-writer invariant holds.
+			s.selectTransport(sess, msg.Mode)
 		default:
 			s.log.Debug("ws control ignored",
 				slog.String("session_id", sess.ID),
 				slog.String("msg_type", msg.Type))
 		}
+	}
+}
+
+// selectTransport applies a client's select_transport wire-format request (T3)
+// by swapping the session's active Sink through sess.SetSink — an atomic store,
+// so the swap is race-safe against the screencast producer that loads the Sink
+// per frame (acceptance #4). It honors the forward-compatible-handshake
+// discipline:
+//
+//   - A forced transport mode (config ws-base64 or ws-binary) pins the wire
+//     format at connect and IGNORES any select — the operator's choice wins.
+//   - In auto mode the server starts on base64 and upgrades to binary only on an
+//     explicit select_transport: ws-binary (the client proving it can decode),
+//     and honors a downgrade back to ws-base64.
+//   - An unrecognized mode is ignored (the session keeps its current Sink —
+//     base64 by default), so a future peer selecting a mode this server does not
+//     offer degrades to the working fallback instead of hard-failing; no protocol
+//     bump is needed to add modes later.
+func (s *Server) selectTransport(sess *session.Session, mode string) {
+	if s.cfg.Streaming.Transport != "auto" {
+		s.log.Debug("select_transport ignored (transport forced by config)",
+			slog.String("session_id", sess.ID),
+			slog.String("configured", s.cfg.Streaming.Transport),
+			slog.String("requested", mode))
+		return
+	}
+	switch mode {
+	case "ws-binary":
+		sess.SetSink(stream.NewWSBinarySink(sess))
+		s.log.Debug("transport switched to ws-binary", slog.String("session_id", sess.ID))
+	case "ws-base64":
+		sess.SetSink(stream.NewWSBase64Sink(sess))
+		s.log.Debug("transport switched to ws-base64", slog.String("session_id", sess.ID))
+	default:
+		s.log.Debug("select_transport unknown mode ignored (stays on current sink)",
+			slog.String("session_id", sess.ID),
+			slog.String("requested", mode))
 	}
 }

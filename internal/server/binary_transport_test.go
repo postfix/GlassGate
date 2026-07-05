@@ -62,8 +62,8 @@ func newBinaryTransportServer(t *testing.T) (*httptest.Server, *session.Manager)
 // dialAndDrainStatus dials the session's /ws endpoint, raises the client read
 // limit to 1 MiB (REQUIRED to receive >32 KiB binary frames past
 // coder/websocket's 32 KiB default — XPORT-04 / acceptance #5), and consumes the
-// single connect status text message (SPEC §13.1, the only message before the
-// caller's frames).
+// connect preamble — the caps message then the status message (XPORT-05 / SPEC
+// §13.1), the only messages before the caller's frames.
 func dialAndDrainStatus(t *testing.T, ctx context.Context, ts *httptest.Server, id string) *websocket.Conn {
 	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/" + id
@@ -72,12 +72,16 @@ func dialAndDrainStatus(t *testing.T, ctx context.Context, ts *httptest.Server, 
 		t.Fatalf("dial %s: %v", wsURL, err)
 	}
 	c.SetReadLimit(1 << 20)
-	typ, _, err := c.Read(ctx)
-	if err != nil {
-		t.Fatalf("read connect status: %v", err)
-	}
-	if typ != websocket.MessageText {
-		t.Fatalf("connect status type = %v, want text", typ)
+	// Connect preamble (XPORT-05 / SPEC §13.1): caps first, then status — both
+	// WebSocket text. Drain both so the caller starts on its own frames.
+	for _, want := range []string{"caps", "status"} {
+		typ, _, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("read connect %s: %v", want, err)
+		}
+		if typ != websocket.MessageText {
+			t.Fatalf("connect %s type = %v, want text", want, typ)
+		}
 	}
 	return c
 }

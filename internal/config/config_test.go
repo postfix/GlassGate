@@ -160,3 +160,55 @@ func TestMetricsYAMLEnables(t *testing.T) {
 		t.Error("Metrics.Enabled = false, want true from YAML")
 	}
 }
+
+func TestTransportDefaultAuto(t *testing.T) {
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatalf("Load(nil): %v", err)
+	}
+	if got := cfg.Streaming.Transport; got != "auto" {
+		t.Errorf("Transport = %q, want auto by default", got)
+	}
+}
+
+func TestTransportYAMLOverridesDefault(t *testing.T) {
+	path := writeConfig(t, "streaming:\n  transport: \"ws-binary\"\n")
+	cfg, err := Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Streaming.Transport; got != "ws-binary" {
+		t.Errorf("Transport = %q, want ws-binary (YAML override)", got)
+	}
+}
+
+func TestTransportFlagOverridesYAML(t *testing.T) {
+	path := writeConfig(t, "streaming:\n  transport: \"ws-base64\"\n")
+	cfg, err := Load([]string{"--config", path, "--transport", "ws-binary"})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Streaming.Transport; got != "ws-binary" {
+		t.Errorf("Transport = %q, want ws-binary (flag beats YAML)", got)
+	}
+}
+
+func TestValidTransportModesAccepted(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	for _, mode := range []string{"auto", "ws-binary", "ws-base64"} {
+		cfg, err := Load([]string{"--config", missing, "--transport", mode})
+		if err != nil {
+			t.Fatalf("Load(--transport %s): %v", mode, err)
+		}
+		if cfg.Streaming.Transport != mode {
+			t.Errorf("Transport = %q, want %q", cfg.Streaming.Transport, mode)
+		}
+	}
+}
+
+func TestInvalidTransportIsError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	if _, err := Load([]string{"--config", missing, "--transport", "ws-binry"}); err == nil {
+		t.Fatal("Load with invalid --transport: want error, got nil")
+	}
+}

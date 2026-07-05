@@ -81,6 +81,11 @@ type StreamingConfig struct {
 	Quality            int    `yaml:"quality"`
 	MaxFPS             int    `yaml:"max_fps"`
 	DropFramesWhenSlow bool   `yaml:"drop_frames_when_slow"`
+	// Transport selects the screencast wire format (XPORT-05): "auto" (start on
+	// ws-base64, upgrade to ws-binary when the client selects it), "ws-binary"
+	// (forced Option B from connect), or "ws-base64" (forced Option A / the
+	// working fallback). Validated at Load; an unknown value is a load error.
+	Transport string `yaml:"transport"`
 }
 
 // DownloadsConfig describes the download policy (consumed from a later phase).
@@ -130,6 +135,7 @@ func Defaults() Config {
 			Quality:            70,
 			MaxFPS:             15,
 			DropFramesWhenSlow: true,
+			Transport:          "auto",
 		},
 		Downloads: DownloadsConfig{
 			Mode:          "quarantine",
@@ -149,7 +155,7 @@ func Defaults() Config {
 // from Defaults(), overlays the YAML file at --config when that file exists, and
 // finally applies any flags that were explicitly set on the command line.
 //
-// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets, --start-url, --metrics.
+// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets, --start-url, --metrics, --transport.
 func Load(args []string) (Config, error) {
 	cfg := Defaults()
 
@@ -162,6 +168,7 @@ func Load(args []string) (Config, error) {
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 	metricsEnabled := fs.Bool("metrics", false, "enable per-session performance metrics (/debug/metrics endpoint + session-end summary log)")
+	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", or "ws-base64"`)
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -194,8 +201,21 @@ func Load(args []string) (Config, error) {
 			cfg.Server.StartURL = *startURL
 		case "metrics":
 			cfg.Metrics.Enabled = *metricsEnabled
+		case "transport":
+			cfg.Streaming.Transport = *transport
 		}
 	})
+
+	// Validate the transport mode after all overlays (default->YAML->flag).
+	// Unlike the wire-level caps handshake (deliberately liberal / forward-
+	// compatible), this operator-facing config surface fails loud on a typo
+	// rather than silently degrading — a mistyped --transport should not
+	// quietly fall back to auto.
+	switch cfg.Streaming.Transport {
+	case "auto", "ws-binary", "ws-base64":
+	default:
+		return Config{}, fmt.Errorf("invalid streaming.transport %q: want auto, ws-binary, or ws-base64", cfg.Streaming.Transport)
+	}
 
 	return cfg, nil
 }
