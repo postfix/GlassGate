@@ -76,6 +76,14 @@ type Session struct {
 	streamStop func()
 	streamMu   sync.Mutex
 
+	// downloadStop stops this session's Browser-domain download event
+	// subscription (Phase 6). The browser layer stores it via SetDownloadStop at
+	// Launch; Manager.Close invokes it before killing the browser so no download
+	// event is dispatched into a closing session. downloadMu guards the field
+	// against the SetDownloadStop / teardown race. Nil until Launch wires it.
+	downloadStop func()
+	downloadMu   sync.Mutex
+
 	// launched is the browser teardown handle (kills the process tree). timer is
 	// the absolute-timeout auto-close (Phase 2's only timer; the full idle/grace
 	// suite is Phase 7). Both are written once by Manager.Create before the session
@@ -174,6 +182,31 @@ func (s *Session) stopStream() {
 	stop := s.streamStop
 	s.streamStop = nil
 	s.streamMu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// SetDownloadStop records the Browser-domain download event subscription stop
+// function (Phase 6) so teardown can halt it before the browser is killed. The
+// browser layer calls it once in Launch; passing nil clears it. It is
+// mutex-guarded against the Manager.Close teardown that reads it. Mirrors
+// SetStreamStop.
+func (s *Session) SetDownloadStop(stop func()) {
+	s.downloadMu.Lock()
+	s.downloadStop = stop
+	s.downloadMu.Unlock()
+}
+
+// stopDownloads invokes and clears the recorded download subscription stop
+// function. It is nil-safe (no download subscription wired) and idempotent.
+// Manager.Close calls it before killing the browser so no download event is
+// dispatched into a closing session.
+func (s *Session) stopDownloads() {
+	s.downloadMu.Lock()
+	stop := s.downloadStop
+	s.downloadStop = nil
+	s.downloadMu.Unlock()
 	if stop != nil {
 		stop()
 	}

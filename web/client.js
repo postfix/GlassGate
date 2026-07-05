@@ -72,8 +72,14 @@
       case "frame":
         drawFrame(msg);
         break;
-      // url / title / navigation_error / download_* / browser_crashed are
-      // handled in later phases.
+      case "download_captured":
+        renderDownload(msg);
+        break;
+      case "download_blocked":
+        renderDownloadBlocked(msg);
+        break;
+      // url / title / navigation_error / browser_crashed are handled in later
+      // phases.
       default:
         break;
     }
@@ -105,6 +111,47 @@
     };
     // Image src is a data: URL of the decoded JPEG bytes — no HTML injection.
     img.src = "data:image/jpeg;base64," + msg.data;
+  }
+
+  // --- Download panel (Phase 6) ---------------------------------------------
+  // The server sends metadata-only download_captured / download_blocked events
+  // (SPEC §14.6). No file content ever arrives over WS; we render filename +
+  // status only, all via textContent (never innerHTML). #downloads is the panel
+  // declared in browser.html.
+  const downloadsEl = document.getElementById("downloads");
+
+  function downloadRow(downloadId) {
+    if (!downloadsEl) return null;
+    // Reuse an existing row for the same download_id (status transitions:
+    // downloading -> quarantined), else create one.
+    let row = downloadsEl.querySelector(`[data-did="${CSS.escape(downloadId)}"]`);
+    if (!row) {
+      row = document.createElement("div");
+      row.setAttribute("data-did", downloadId);
+      row.className = "download-row";
+      downloadsEl.appendChild(row);
+    }
+    return row;
+  }
+
+  function renderDownload(msg) {
+    if (!downloadsEl || typeof msg.download_id !== "string") return;
+    const row = downloadRow(msg.download_id);
+    if (!row) return;
+    // textContent only: no remote or derived HTML is injected.
+    const status = typeof msg.status === "string" ? msg.status : "downloading";
+    const name = typeof msg.filename === "string" ? msg.filename : "(unknown)";
+    row.textContent = `${name} — ${status}`;
+  }
+
+  function renderDownloadBlocked(msg) {
+    if (!downloadsEl) return;
+    const row = document.createElement("div");
+    row.className = "download-row download-blocked";
+    const url = typeof msg.url === "string" ? msg.url : "(unknown url)";
+    const reason = typeof msg.reason === "string" ? msg.reason : "blocked";
+    row.textContent = `blocked: ${url} (${reason})`;
+    downloadsEl.appendChild(row);
   }
 
   // --- Input capture (Phase 5) ----------------------------------------------

@@ -90,6 +90,15 @@ func (m *Manager) Create() (*Session, error) {
 	s.launched = launched
 	s.AllowPrivateTargets = m.cfg.Security.AllowPrivateTargets
 
+	// Wire the Browser-domain download interceptor (Phase 6): the Manager's
+	// Send field is the session's WS enqueue (single write pump, SPEC §14.5),
+	// and the download event subscription stop is recorded for teardown. Nil-
+	// safe: a launch that produced no DownloadMgr/downloadStop just skips.
+	if launched.DownloadMgr != nil {
+		launched.DownloadMgr.Send = s.Send
+	}
+	s.SetDownloadStop(launched.DownloadStop())
+
 	// Register and arm the absolute-timeout timer atomically under the lock: the
 	// session becomes visible in the registry at the same instant s.timer is set,
 	// so Close (which reads the timer under the same lock) never races the arm.
@@ -134,7 +143,6 @@ func (m *Manager) Close(id string) {
 	if !s.Closed.CompareAndSwap(false, true) {
 		return
 	}
-
 	// Cancel the absolute-timeout timer under the lock (paired with the arm in
 	// Create). Stop() on an already-fired timer is a harmless no-op.
 	m.mu.Lock()
@@ -147,6 +155,11 @@ func (m *Manager) Close(id string) {
 	// the browser, so no frame arrives after the page is torn down (Pitfall 2).
 	// Nil-safe/idempotent: a session whose WS never connected has no stream.
 	s.stopStream()
+
+	// Stop the Browser-domain download event subscription BEFORE killing the
+	// browser (Phase 6), so no download event is dispatched into a closing
+	// session. Nil-safe/idempotent: a session with no downloads wired is a no-op.
+	s.stopDownloads()
 
 	// Stop + kill the browser (waits for the process to exit). launched is nil
 	// only for a session that failed mid-construction, which Create never

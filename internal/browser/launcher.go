@@ -16,6 +16,7 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 
 	"github.com/postfix/GlassGate/internal/config"
+	"github.com/postfix/GlassGate/internal/download"
 )
 
 // dirPerm is the mode for the per-session dirs: owner-only. Profiles hold
@@ -35,8 +36,14 @@ type Launched struct {
 	ProfileDir  string
 	DownloadDir string
 
-	guard *rod.HijackRouter
-	stop  func() error
+	// DownloadMgr is the per-session download interceptor (Phase 6). It records
+	// Browser-domain download events and emits metadata-only WS events. The
+	// session layer wires its Send field to session.Session.Send after Launch.
+	DownloadMgr *download.Manager
+
+	guard        *rod.HijackRouter
+	downloadStop func()
+	stop         func() error
 }
 
 // Launch starts a fresh isolated Chromium for one session. It creates profileDir
@@ -64,7 +71,7 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 	l := launcher.New().
 		Bin(cfg.Browser.ChromiumPath).
 		UserDataDir(profileDir).
-		Headless(cfg.Browser.Headless).
+		HeadlessNew(cfg.Browser.Headless).
 		Leakless(true).
 		Set("no-first-run").
 		Set("no-default-browser-check").
@@ -127,14 +134,25 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 			slog.String("reason", reason))
 	})
 
+	// Wire Browser-domain download interception (Phase 6): set the download
+	// behavior (AllowAndName for quarantine, Deny for block) and subscribe
+	// Browser.DownloadWillBegin / Browser.DownloadProgress, forwarding to the
+	// per-session download.Manager. The Manager's Send field is wired by the
+	// session layer after Launch returns; wireDownloads only sets the CDP
+	// client. downloadStop is a no-op marker; the events stop when the browser
+	// closes in Stop below (Close calls SetDownloadStop before that).
+	downloadMgr, downloadStop := wireDownloads(b, cfg, downloadDir, log)
+
 	launched := &Launched{
-		Browser:     b,
-		Page:        page,
-		ControlURL:  u,
-		PID:         l.PID(),
-		ProfileDir:  profileDir,
-		DownloadDir: downloadDir,
-		guard:       guard,
+		Browser:      b,
+		Page:         page,
+		ControlURL:   u,
+		PID:          l.PID(),
+		ProfileDir:   profileDir,
+		DownloadDir:  downloadDir,
+		DownloadMgr:  downloadMgr,
+		guard:        guard,
+		downloadStop: downloadStop,
 	}
 	launched.stop = func() error {
 		// Ordered teardown (SPEC §6.3 / Pitfall 1): stop the hijack router, close
@@ -142,6 +160,9 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 		// wait for exit. Deleting the ephemeral dirs is the caller's job, done
 		// AFTER Stop returns so the process is confirmed dead before removal.
 		var errs []error
+		if downloadStop != nil {
+			downloadStop()
+		}
 		if guard != nil {
 			_ = guard.Stop()
 		}
@@ -170,4 +191,16 @@ func (l *Launched) Stop() error {
 		return nil
 	}
 	return l.stop()
+}
+
+// DownloadStop returns the Browser-domain download event subscription stop
+// function (Phase 6), or nil if none was wired. The session layer records it via
+// SetDownloadStop so Manager.Close can halt download events before killing the
+// browser. It is intended to be called once at Launch hand-off; the returned
+// func is nil-safe and idempotent.
+func (l *Launched) DownloadStop() func() {
+	if l == nil {
+		return nil
+	}
+	return l.downloadStop
 }
