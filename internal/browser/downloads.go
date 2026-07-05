@@ -44,6 +44,18 @@ func downloadBehavior(cfg config.Config, downloadDir string) proto.BrowserSetDow
 // via SetClient so oversize downloads can be canceled with BrowserCancelDownload.
 func wireDownloads(b *rod.Browser, cfg config.Config, downloadDir string, log *slog.Logger) (*download.Manager, func()) {
 	mgr := download.New(cfg, downloadDir, log)
+	// Set the Browser-domain download behavior BEFORE subscribing events and
+	// before any navigation: without this Call, Chromium keeps the default
+	// behavior and Browser.DownloadWillBegin/Progress never fire (the bug that
+	// stalled this phase). AllowAndName + DownloadPath for quarantine; Deny for
+	// block. EventsEnabled is set in downloadBehavior so events fire in both
+	// modes.
+	if err := downloadBehavior(cfg, downloadDir).Call(b); err != nil {
+		log.Warn("set download behavior", "err", err)
+	}
+	// Wire the CDP client so the manager can cancel oversize downloads via
+	// BrowserCancelDownload. The browser implements proto.Client.
+	mgr.SetClient(b)
 	wait := b.EachEvent(
 		func(e *proto.BrowserDownloadWillBegin) { mgr.HandleWillBegin(e) },
 		func(e *proto.BrowserDownloadProgress) { mgr.HandleProgress(e) },
