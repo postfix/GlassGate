@@ -1,11 +1,13 @@
 ---
 author: architect
 responsible: architect
-phase: init
-status: active
+emitted_at: 2026-07-05T09:47:11.000Z
+phase: null
+artifact_kind: project
 parent_artifacts:
   - SPEC.md
   - README.md
+status: locked
 ---
 
 # GlassGate

@@ -1,11 +1,13 @@
 ---
 author: architect
 responsible: architect
-phase: init
-status: active
+emitted_at: 2026-07-05T09:47:11.000Z
+phase: null
+artifact_kind: requirements
 parent_artifacts:
-  - PROJECT.md
+  - .planning/PROJECT.md
   - SPEC.md
+status: locked
 ---
 
 # Requirements: GlassGate (v1 POC)
@@ -87,8 +89,35 @@ All v1 requirements are hypotheses until the POC ships and the MVP criteria pass
 
 ## Traceability
 
-Requirement → phase mapping is filled by the roadmap (`.planning/ROADMAP.md`).
+Requirement → phase mapping (from `.planning/ROADMAP.md`). Every v1 requirement maps to exactly one phase.
 
 | REQ-ID | Phase |
 | ------ | ----- |
-| _(populated by roadmap)_ | |
+| SESS-01 | Phase 1 — Transport & Session Skeleton |
+| SESS-03 | Phase 1 — Transport & Session Skeleton |
+| UI-01 | Phase 1 — Transport & Session Skeleton |
+| CFG-01 | Phase 1 — Transport & Session Skeleton |
+| CFG-02 | Phase 1 — Transport & Session Skeleton |
+| OBS-01 | Phase 1 — Transport & Session Skeleton |
+| SESS-02 | Phase 2 — Per-Session Browser Lifecycle |
+| SESS-05 | Phase 2 — Per-Session Browser Lifecycle |
+| SESS-07 | Phase 2 — Per-Session Browser Lifecycle |
+| NAV-01 | Phase 3 — Navigation & SSRF Safety |
+| NAV-02 | Phase 3 — Navigation & SSRF Safety |
+| NAV-03 | Phase 3 — Navigation & SSRF Safety |
+| NAV-04 | Phase 3 — Navigation & SSRF Safety |
+| SEC-01 | Phase 3 — Navigation & SSRF Safety |
+| STREAM-01 | Phase 4 — Rendering Pipeline |
+| STREAM-02 | Phase 4 — Rendering Pipeline |
+| STREAM-03 | Phase 4 — Rendering Pipeline |
+| INPUT-01 | Phase 5 — Input (Mouse, Keyboard, Resize) |
+| INPUT-02 | Phase 5 — Input (Mouse, Keyboard, Resize) |
+| INPUT-03 | Phase 5 — Input (Mouse, Keyboard, Resize) |
+| INPUT-04 | Phase 5 — Input (Mouse, Keyboard, Resize) |
+| INPUT-05 | Phase 5 — Input (Mouse, Keyboard, Resize) |
+| INPUT-06 | Phase 5 — Input (Mouse, Keyboard, Resize) |
+| DL-01 | Phase 6 — Downloads |
+| DL-02 | Phase 6 — Downloads |
+| DL-03 | Phase 6 — Downloads |
+| SESS-04 | Phase 7 — Cleanup Reliability & Hardening |
+| SESS-06 | Phase 7 — Cleanup Reliability & Hardening |
