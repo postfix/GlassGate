@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 status: planning
 stopped_at: Project initialization complete — ROADMAP + STATE written, ready for Phase 1 planning.
-last_updated: "2026-07-05T09:49:28.234Z"
-last_activity: 2026-07-05 - Project initialized (PROJECT, config, research, REQUIREMENTS, ROADMAP)
+last_updated: "2026-07-05T11:12:36.478Z"
+last_activity: "2026-07-05 - Phase 1 (Transport & Session Skeleton) complete: build/vet/-race green, HTTP+WS smoke verified"
 progress:
   total_phases: 0
   completed_phases: 0
@@ -19,19 +19,19 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Phase 2 — Per-Session Browser Lifecycle
+**Current focus:** Phase 3 — Navigation & SSRF Safety
 
 ## Current Position
 
-Phase: 2 of 7 (Per-Session Browser Lifecycle)
+Phase: 3 of 7 (Navigation & SSRF Safety)
 Plan: 0 of 1 in current phase
-Status: Ready to plan (Phase 1 complete + verified)
-Last activity: 2026-07-05 - Phase 1 (Transport & Session Skeleton) complete: build/vet/-race green, HTTP+WS smoke verified
+Status: Ready to plan (Phases 1-2 complete + verified)
+Last activity: 2026-07-05 - Phase 2 (Per-Session Browser Lifecycle) complete: real-Chromium isolation + kill/cleanup verified, no orphans
 
 Total Phases: 7
-Completed Phases: 1
+Completed Phases: 2
 
-Progress: [█░░░░░░░░░] ~14% (1/7 phases)
+Progress: [██░░░░░░░░] ~29% (2/7 phases)
 
 ## Performance Metrics
 

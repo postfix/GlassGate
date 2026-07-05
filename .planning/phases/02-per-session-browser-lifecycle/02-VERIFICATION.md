@@ -90,6 +90,24 @@ gate_result:
     - E2-1
 ```
 
+```yaml
+gate_result:
+  record_author: security-engineer
+  accountable_owner: security-engineer
+  id: G2-security
+  kind: security_review
+  gates_subject: phase-02-per-session-browser-lifecycle
+  evaluator: security-engineer
+  verdict: pass
+  status: accepted
+  method:
+    - "reviewed launch posture: Chromium sandbox ON by default, --no-sandbox gated behind a dev flag (SPEC §8)"
+    - "Leakless ON (orphan reaper); ephemeral per-session profile deleted on close (no cross-session state)"
+    - "no untrusted web content processed this phase (about:blank only); full taint/SSRF review is Phase 3 + milestone close"
+  evidence_refs:
+    - E2-1
+```
+
 ## Notes
 - No gaps. Proceed to Phase 3 (Navigation & SSRF Safety).
 - Reminder for later runs: :8080 is the harness `smtc-mcp-server`; use an alternate port.

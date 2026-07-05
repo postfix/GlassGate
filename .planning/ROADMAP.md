@@ -38,7 +38,7 @@ are **GlassGate** (`github.com/postfix/GlassGate`).
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: Transport & Session Skeleton** - HTTP + WebSocket + session routing + thin-client shell, no browser yet (completed 2026-07-05)
-- [ ] **Phase 2: Per-Session Browser Lifecycle** - isolated Chromium per session, launched via Rod, killed + cleaned on timeout
+- [x] **Phase 2: Per-Session Browser Lifecycle** - isolated Chromium per session, launched via Rod, killed + cleaned on timeout (completed 2026-07-05)
 - [ ] **Phase 3: Navigation & SSRF Safety** - URL normalization, scheme allow-list, browser-path private-IP blocking, nav commands
 - [ ] **Phase 4: Rendering Pipeline** - CDP screencast → acked, FPS-capped, drop-latest JPEG frames drawn to canvas
 - [ ] **Phase 5: Input (Mouse, Keyboard, Resize)** - 1:1 coordinate mapping, text insertion, local-shortcut intercept, viewport resize
@@ -75,7 +75,7 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 02-01: `internal/browser` launcher (Rod + `launcher`, per-session profile/download dirs, viewport, Leakless on) + display strategy
+- [x] 02-01: `internal/browser` launcher (Rod + `launcher`, per-session profile/download dirs, viewport, Leakless on) + display strategy
 - [ ] 02-02: `internal/session` real `Create`→launch, `Close`→kill+`RemoveAll`, basic idle/absolute timer, `atomic.Bool` guard
 - [ ] 02-03: `/debug/sessions` + `/debug/kill/{id}` endpoints
 
@@ -162,7 +162,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Transport & Session Skeleton | 1/1 | Complete   | 2026-07-05 |
-| 2. Per-Session Browser Lifecycle | 0/3 | Not started | - |
+| 2. Per-Session Browser Lifecycle | 1/1 | Complete   | 2026-07-05 |
 | 3. Navigation & SSRF Safety | 0/3 | Not started | - |
 | 4. Rendering Pipeline | 0/2 | Not started | - |
 | 5. Input (Mouse, Keyboard, Resize) | 0/3 | Not started | - |
