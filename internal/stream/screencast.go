@@ -7,9 +7,10 @@
 //   - MANDATORY ack: Chromium will not emit frame N+1 until frame N is
 //     acknowledged, so every received Page.screencastFrame is acked FIRST, before
 //     anything else in the handler. Omitting it stalls the stream at ~1 frame.
-//   - Bounded, non-blocking delivery: frames are handed to the session's 1-slot
-//     latest-wins mailbox (session.SendFrame), so a slow socket only ever drops
-//     stale frames and never blocks the CDP event loop or OOMs the process.
+//   - Bounded, non-blocking delivery: frames are handed to the session's active
+//     Sink (Phase 9), which enqueues onto the 1-slot latest-wins mailbox
+//     (session.SendFrameEnvelope), so a slow socket only ever drops stale frames
+//     and never blocks the CDP event loop or OOMs the process.
 //
 // One goroutine per session owns the CDP event loop (page.EachEvent); the ack
 // and the mailbox swap both happen inside that single callback.
@@ -17,7 +18,6 @@ package stream
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -35,26 +35,6 @@ import (
 // is applied at the source by asking Chromium to emit only every n-th frame,
 // where n ≈ nativeFPS / MaxFPS.
 const nativeFPS = 60
-
-// frameMessage is the SPEC §11 Option A frame envelope sent as WebSocket text.
-// Data is typed []byte deliberately: rod already base64-DECODES the CDP wire
-// string into raw JPEG bytes when it unmarshals PageScreencastFrame, so encoding
-// this []byte field back to JSON re-emits it as the base64 the client expects —
-// no manual (double) encoding. The client renders it via
-// "data:image/jpeg;base64," + data.
-type frameMessage struct {
-	Type string `json:"type"`
-	Seq  uint64 `json:"seq"`
-	// TS is the server wall-clock stamp (Unix milliseconds) at frame build. With
-	// Seq it forms the transport-agnostic latency-hook metadata (PERF-04): the
-	// client echoes both into window.__ggMetrics, and a future WebRTC path can
-	// carry the same seq/ts pair without a wire-format change.
-	TS     int64  `json:"ts"`
-	Format string `json:"format"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	Data   []byte `json:"data"`
-}
 
 // everyNthFrame derives Chromium's EveryNthFrame throttle from the configured
 // MaxFPS: at ~60fps native, skipping to every n-th frame approximates the cap.
@@ -113,6 +93,13 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 		minInterval = time.Second / time.Duration(cfg.Streaming.MaxFPS)
 	}
 	var lastSend atomic.Int64 // unixNano of the last delivered frame
+	// Default the session's active Sink to Option A / base64 so the existing
+	// client renders unchanged (Phase 9 keeps base64 the default; 09-02 may set a
+	// WSBinarySink at connect before Start). Never overwrite a sink the server
+	// already installed.
+	if sess.Sink() == nil {
+		sess.SetSink(NewWSBase64Sink(sess))
+	}
 	wait := evPage.EachEvent(func(e *proto.PageScreencastFrame) {
 		// 1) ACK FIRST — mandatory. Without this Chromium stops emitting frames
 		//    after the first one (Pitfall 2). A failed ack means the page/session
@@ -139,39 +126,19 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			lastSend.Store(now)
 		}
 
-		// 3) Build the Option A frame envelope. The frame image is at device
-		//    resolution (no MaxWidth/MaxHeight downscale), so the device dims are
-		//    the canvas dims. Metadata is present for real frames; guard anyway.
+		// 3) Hand the frame to the session's active Sink (Phase 9 seam). The Sink
+		//    marshals the wire form (base64 "frame" text, or frame_meta + binary
+		//    JPEG), records the PERF-01 encode metric, and enqueues the resulting
+		//    latest-wins envelope — never blocking the CDP event loop (§14.5). It
+		//    is loaded per frame so a 09-02 transport swap stays race-safe. The
+		//    frame image is at device resolution, so device dims are the canvas
+		//    dims; metadata is present for real frames, guard anyway.
 		var w, h int
 		if e.Metadata != nil {
 			w = int(e.Metadata.DeviceWidth)
 			h = int(e.Metadata.DeviceHeight)
 		}
-		msg := frameMessage{
-			Type: "frame",
-			Seq:  seq.Add(1),
-			// Wall-clock stamp (Unix ms) for the PERF-04 latency hook. This is a
-			// plain metadata field, not part of the marshal-timing window below.
-			TS:     time.Now().UnixMilli(),
-			Format: "jpeg",
-			Width:  w,
-			Height: h,
-			Data:   e.Data,
-		}
-		// Time json.Marshal — the base64-encode CPU seam (PERF-01). time.Now uses
-		// the monotonic clock, so the delta is unaffected by wall-clock changes.
-		marshalStart := time.Now()
-		b, err := json.Marshal(msg)
-		marshalNS := time.Since(marshalStart).Nanoseconds()
-		if err != nil {
-			log.Warn("screencast frame marshal failed", slog.String("err", err.Error()))
-			return
-		}
-		// len(e.Data) is the raw JPEG; len(b) is the base64-inflated wire size.
-		sess.Metrics().RecordEncoded(len(e.Data), len(b), marshalNS)
-
-		// 4) Latest-wins hand-off — never blocks the CDP event loop (§14.5).
-		sess.SendFrame(b)
+		sess.Sink().SendFrame(seq.Add(1), time.Now().UnixMilli(), "jpeg", w, h, e.Data)
 	})
 	go wait()
 

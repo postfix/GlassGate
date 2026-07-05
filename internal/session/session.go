@@ -22,6 +22,29 @@ import (
 // is low this phase; the buffer only smooths brief writer stalls.
 const outBufferSize = 16
 
+// FrameEnvelope is one screencast frame as it travels the single-writer mailbox
+// (SPEC §11). Meta is the JSON control message written as WebSocket text; Payload
+// is the optional raw binary body written immediately after as MessageBinary. A
+// nil Payload means the frame is fully inline in Meta (Option A / base64), so the
+// writer emits only the text message; a non-nil Payload is the Option B binary
+// path (frame_meta text + JPEG binary). The pair is delivered — and dropped —
+// atomically (XPORT-04): a client never sees a Meta without its Payload.
+type FrameEnvelope struct {
+	Meta    []byte
+	Payload []byte
+}
+
+// FrameSink is the screencast frame consumer the stream source drives: one call
+// per produced frame that marshals the wire form and hands the resulting
+// FrameEnvelope to SendFrameEnvelope. The concrete implementations (WSBase64Sink,
+// WSBinarySink) live in internal/stream; the session stores the active one behind
+// this session-local interface because internal/stream imports internal/session,
+// so session must not name a stream type (no import cycle). Its method set is
+// self-contained (primitives + []byte), so the seam needs nothing from stream.
+type FrameSink interface {
+	SendFrame(seq uint64, ts int64, format string, w, h int, jpeg []byte)
+}
+
 // Session is the per-session unit of resource ownership (SPEC §14.2). It owns an
 // isolated Chromium (its own ephemeral profile) and the dirs deleted on Close.
 type Session struct {
@@ -64,12 +87,20 @@ type Session struct {
 
 	// frames is the 1-slot latest-wins screencast mailbox (Pitfall 2 / SPEC
 	// §14.5). Its capacity is 1: the screencast producer (internal/stream) never
-	// blocks on a slow socket — a new frame overwrites any undelivered one via
-	// SendFrame, so only the newest frame is ever kept. The same write pump that
-	// drains out also selects on this channel, preserving the single-writer
-	// discipline while frames never starve or drop control messages. It is never
-	// closed; the pump exits on context cancellation.
-	frames chan []byte
+	// blocks on a slow socket — a new frame envelope overwrites any undelivered
+	// one via SendFrameEnvelope, so only the newest is ever kept. The same write
+	// pump that drains out also selects on this channel, preserving the single-
+	// writer discipline while frames never starve or drop control messages. The
+	// {meta,payload} pair is dropped atomically. It is never closed; the pump
+	// exits on context cancellation.
+	frames chan FrameEnvelope
+
+	// sink is the active screencast Sink the stream source drives (Phase 9). An
+	// atomic pointer so the write-side default (WSBase64Sink) and any later per-
+	// connection swap (09-02 negotiation → WSBinarySink) are race-safe against
+	// the CDP screencast goroutine that loads it per frame. Nil until stream or
+	// server sets it; internal/stream defaults it to WSBase64Sink on Start.
+	sink atomic.Pointer[FrameSink]
 
 	// streamStop stops this session's CDP screencast (PageStopScreencast +
 	// unsubscribe). The server stores it via SetStreamStop when the screencast
@@ -122,7 +153,7 @@ func newSession() *Session {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Session{
 		out:     make(chan []byte, outBufferSize),
-		frames:  make(chan []byte, 1),
+		frames:  make(chan FrameEnvelope, 1),
 		ctx:     ctx,
 		cancel:  cancel,
 		metrics: metrics.New(false), // no-op until Manager.Create sets it from config
@@ -137,8 +168,8 @@ func (s *Session) Outbound() <-chan []byte {
 
 // Metrics returns the per-session performance recorder (Phase 8). It is never
 // nil — a session with metrics disabled holds a cost-free no-op recorder — so
-// callers on the hot path (screencast callback, write pump, SendFrame) record
-// unconditionally without a nil check.
+// callers on the hot path (screencast callback, write pump, SendFrameEnvelope)
+// record unconditionally without a nil check.
 func (s *Session) Metrics() metrics.Recorder { return s.metrics }
 
 // Send marshals v to JSON and enqueues it for the write pump. It is
@@ -168,20 +199,22 @@ func (s *Session) Send(v any) {
 	}
 }
 
-// SendFrame enqueues a pre-marshaled screencast frame for the write pump. It is
-// the latest-wins counterpart of Send on the capacity-1 frames channel: it never
-// blocks the screencast producer and never keeps a stale frame. If the slot is
-// full it drains the undelivered frame and enqueues the newest, so the channel
-// length stays ≤1 ("prefer responsiveness over perfect delivery", SPEC §14.5).
-// It is a no-op after Close. Enqueuing never touches the socket.
-func (s *Session) SendFrame(b []byte) {
+// SendFrameEnvelope enqueues a screencast frame envelope for the write pump. It
+// is the latest-wins counterpart of Send on the capacity-1 frames channel: it
+// never blocks the screencast producer and never keeps a stale frame. If the
+// slot is full it drains the undelivered envelope and enqueues the newest, so
+// the channel length stays ≤1 ("prefer responsiveness over perfect delivery",
+// SPEC §14.5). The {meta,payload} pair is dropped atomically (XPORT-04): a
+// dropped envelope is one PERF-02 drop and a client never sees a meta without
+// its payload. It is a no-op after Close. Enqueuing never touches the socket.
+func (s *Session) SendFrameEnvelope(env FrameEnvelope) {
 	if s.Closed.Load() {
 		return
 	}
 	select {
-	case s.frames <- b:
+	case s.frames <- env:
 	default:
-		// Slot full: drop the stale undelivered frame, then enqueue the newest.
+		// Slot full: drop the stale undelivered envelope, then enqueue the newest.
 		select {
 		case <-s.frames:
 			// A stale, undelivered frame was discarded — the PERF-02 drop.
@@ -189,7 +222,7 @@ func (s *Session) SendFrame(b []byte) {
 		default:
 		}
 		select {
-		case s.frames <- b:
+		case s.frames <- env:
 		default:
 		}
 	}
@@ -197,7 +230,26 @@ func (s *Session) SendFrame(b []byte) {
 
 // Frames returns the receive-only screencast frame mailbox. Exactly one
 // goroutine — the write pump in internal/server — may receive from it.
-func (s *Session) Frames() <-chan []byte { return s.frames }
+func (s *Session) Frames() <-chan FrameEnvelope { return s.frames }
+
+// Sink returns the active screencast Sink, or nil if none is set yet. The CDP
+// screencast goroutine loads it per frame; internal/stream defaults it to a
+// WSBase64Sink on Start, and 09-02 may swap in a WSBinarySink at connect. The
+// atomic load makes that swap race-safe against the producer.
+func (s *Session) Sink() FrameSink {
+	if p := s.sink.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// SetSink installs the active screencast Sink (Phase 9). internal/stream sets
+// the WSBase64Sink default on Start; the server (09-02) may set a WSBinarySink
+// per negotiated transport mode. The atomic store is race-safe against the
+// producer's per-frame Sink load.
+func (s *Session) SetSink(sink FrameSink) {
+	s.sink.Store(&sink)
+}
 
 // SetStreamStop records the screencast stop function so teardown can halt the
 // CDP stream before the browser is killed. The server calls it once when the

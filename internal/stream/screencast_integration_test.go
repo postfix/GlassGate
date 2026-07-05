@@ -57,7 +57,7 @@ func collectFrames(sess *session.Session, d time.Duration) (int, []byte) {
 		case f := <-sess.Frames():
 			count++
 			if first == nil {
-				first = f
+				first = f.Meta
 			}
 		case <-deadline:
 			return count, first

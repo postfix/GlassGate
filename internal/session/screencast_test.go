@@ -6,18 +6,18 @@ import (
 	"time"
 )
 
-// TestSendFrameLatestWinsNeverBlocks proves the §14.5 backpressure contract with
-// no browser: a producer hammering SendFrame while nothing drains the channel
-// never blocks, the channel length stays ≤1, and the single retained frame is the
-// newest one (latest-wins, stale frames dropped).
-func TestSendFrameLatestWinsNeverBlocks(t *testing.T) {
+// TestSendFrameEnvelopeLatestWinsNeverBlocks proves the §14.5 backpressure
+// contract with no browser: a producer hammering SendFrameEnvelope while nothing
+// drains the channel never blocks, the channel length stays ≤1, and the single
+// retained envelope is the newest one (latest-wins, stale frames dropped).
+func TestSendFrameEnvelopeLatestWinsNeverBlocks(t *testing.T) {
 	s := newSession()
 
 	const n = 1000
 	done := make(chan struct{})
 	go func() {
 		for i := range n {
-			s.SendFrame([]byte("frame-" + strconv.Itoa(i)))
+			s.SendFrameEnvelope(FrameEnvelope{Meta: []byte("frame-" + strconv.Itoa(i))})
 		}
 		close(done)
 	}()
@@ -25,7 +25,7 @@ func TestSendFrameLatestWinsNeverBlocks(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("SendFrame blocked: %d calls did not complete within 2s with no consumer", n)
+		t.Fatalf("SendFrameEnvelope blocked: %d calls did not complete within 2s with no consumer", n)
 	}
 
 	if got := len(s.frames); got > 1 {
@@ -35,22 +35,23 @@ func TestSendFrameLatestWinsNeverBlocks(t *testing.T) {
 	select {
 	case f := <-s.frames:
 		want := "frame-" + strconv.Itoa(n-1)
-		if string(f) != want {
-			t.Fatalf("retained frame = %q, want %q (latest-wins keeps the newest)", f, want)
+		if string(f.Meta) != want {
+			t.Fatalf("retained frame = %q, want %q (latest-wins keeps the newest)", f.Meta, want)
 		}
 	default:
 		t.Fatal("expected exactly one retained frame, got none")
 	}
 }
 
-// TestSendFrameNoOpAfterClose confirms SendFrame is inert once the session is
-// closed, so a late screencast frame cannot enqueue onto a torn-down session.
-func TestSendFrameNoOpAfterClose(t *testing.T) {
+// TestSendFrameEnvelopeNoOpAfterClose confirms SendFrameEnvelope is inert once
+// the session is closed, so a late screencast frame cannot enqueue onto a
+// torn-down session.
+func TestSendFrameEnvelopeNoOpAfterClose(t *testing.T) {
 	s := newSession()
 	s.Closed.Store(true)
-	s.SendFrame([]byte("x"))
+	s.SendFrameEnvelope(FrameEnvelope{Meta: []byte("x")})
 	if got := len(s.frames); got != 0 {
-		t.Fatalf("SendFrame enqueued after Close: len=%d, want 0", got)
+		t.Fatalf("SendFrameEnvelope enqueued after Close: len=%d, want 0", got)
 	}
 }
 

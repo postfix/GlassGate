@@ -123,9 +123,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 // c.Write or c.Ping on this connection (the Pitfall 3 single-writer discipline
 // and the §14.5 backpressure seam). It selects over three producers — the
 // control mailbox (session.Send), the latest-wins screencast frame mailbox
-// (session.SendFrame), and the ping ticker — and is still the single writer:
-// both control messages and frames go out as WebSocket text here. Frames use the
-// latest-wins channel, so a slow socket drops stale frames without ever blocking
+// (session.SendFrameEnvelope), and the ping ticker — and is still the single
+// writer: a frame's {meta,payload} pair goes out back-to-back in ONE select
+// case (MessageText meta, then MessageBinary payload when present), no write
+// interleaved. Frames use the latest-wins channel, so a slow socket drops stale
+// frames without ever blocking
 // or starving control. It exits on context cancellation or the first write/ping
 // error.
 func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session.Session) {
@@ -145,19 +147,33 @@ func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session
 			if err != nil {
 				return
 			}
-		case f := <-frames:
-			wctx, wcancel := context.WithTimeout(ctx, s.writeTimeout)
+		case env := <-frames:
+			// Single-writer dual-write (XPORT-04): the {meta,payload} pair goes
+			// out back-to-back within THIS one select case — MessageText meta then,
+			// if present, MessageBinary payload — no other write interleaved. The
+			// mailbox drops the pair atomically, so a client never sees a lone
+			// meta. Base64 mode leaves Payload nil → exactly one text write (the
+			// pre-Phase-9 behavior). Both writes are timed as one delivered frame.
 			writeStart := time.Now()
-			err := c.Write(wctx, websocket.MessageText, f)
-			sendNS := time.Since(writeStart).Nanoseconds()
-			wcancel()
+			mctx, mcancel := context.WithTimeout(ctx, s.writeTimeout)
+			err := c.Write(mctx, websocket.MessageText, env.Meta)
+			mcancel()
 			if err != nil {
 				return
 			}
-			// Delivered frame (PERF-01/02): recorded only on a successful write,
-			// so framesDelivered counts frames the client actually received. This
-			// pump stays the single writer — timing only, no new writer.
-			sess.Metrics().RecordSent(len(f), sendNS)
+			if env.Payload != nil {
+				bctx, bcancel := context.WithTimeout(ctx, s.writeTimeout)
+				err = c.Write(bctx, websocket.MessageBinary, env.Payload)
+				bcancel()
+				if err != nil {
+					return
+				}
+			}
+			sendNS := time.Since(writeStart).Nanoseconds()
+			// One delivered frame per pair (PERF-01/02): recorded only after both
+			// writes succeed, counting both writes' bytes for bandwidth. This pump
+			// stays the single writer — timing only, no new writer.
+			sess.Metrics().RecordSent(len(env.Meta)+len(env.Payload), sendNS)
 		case <-ticker.C:
 			pctx, pcancel := context.WithTimeout(ctx, s.pingTimeout)
 			err := c.Ping(pctx)

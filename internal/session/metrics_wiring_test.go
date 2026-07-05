@@ -66,14 +66,15 @@ func TestCreateWiresNopRecorderWhenDisabled(t *testing.T) {
 	}
 }
 
-// TestSendFrameDrainCountsDrop proves the SendFrame latest-wins drain seam feeds
-// RecordDropped: enqueuing two frames without a consumer discards the first.
-func TestSendFrameDrainCountsDrop(t *testing.T) {
+// TestSendFrameEnvelopeDrainCountsDrop proves the SendFrameEnvelope latest-wins
+// drain seam feeds RecordDropped: enqueuing two frames without a consumer
+// discards the first.
+func TestSendFrameEnvelopeDrainCountsDrop(t *testing.T) {
 	m := metricsManager(t, true)
 	s := mustCreate(t, m)
 
-	s.SendFrame([]byte("frame-1")) // slot empty -> enqueued
-	s.SendFrame([]byte("frame-2")) // slot full  -> drains frame-1 (a drop), enqueues frame-2
+	s.SendFrameEnvelope(FrameEnvelope{Meta: []byte("frame-1")}) // slot empty -> enqueued
+	s.SendFrameEnvelope(FrameEnvelope{Meta: []byte("frame-2")}) // slot full  -> drains frame-1 (a drop), enqueues frame-2
 
 	if got := len(s.Frames()); got != 1 {
 		t.Fatalf("frames len = %d, want 1 (latest-wins)", got)
@@ -83,12 +84,12 @@ func TestSendFrameDrainCountsDrop(t *testing.T) {
 	}
 }
 
-// TestSendFrameNoDropWhenSlotFree proves a drain-free enqueue counts no drop.
-func TestSendFrameNoDropWhenSlotFree(t *testing.T) {
+// TestSendFrameEnvelopeNoDropWhenSlotFree proves a drain-free enqueue counts no drop.
+func TestSendFrameEnvelopeNoDropWhenSlotFree(t *testing.T) {
 	m := metricsManager(t, true)
 	s := mustCreate(t, m)
 
-	s.SendFrame([]byte("only")) // slot empty -> enqueued, nothing drained
+	s.SendFrameEnvelope(FrameEnvelope{Meta: []byte("only")}) // slot empty -> enqueued, nothing drained
 	if got := s.Metrics().Snapshot().Counts.FramesDropped; got != 0 {
 		t.Errorf("FramesDropped = %d, want 0", got)
 	}
