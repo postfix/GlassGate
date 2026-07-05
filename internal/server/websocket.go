@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/postfix/GlassGate/internal/input"
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/session"
 	"github.com/postfix/GlassGate/internal/stream"
@@ -130,12 +131,37 @@ func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session
 }
 
 // controlMessage is the decoded envelope for the SPEC §12 client→server control
-// messages this phase dispatches: navigate{url}, back, forward, reload, stop, and
-// close_session (§12.1/§12.10). Input-event fields (mouse/keyboard/resize) arrive
-// in later phases; unknown types are logged and ignored.
+// messages this phase dispatches: navigation commands (navigate/back/forward/
+// reload/stop/close_session, §12.1/§12.10) and Phase 5 input events
+// (mouse_move/mouse_down/mouse_up/wheel/key_down/key_up/insert_text/resize,
+// §12.2-§12.5). Unknown types are logged and ignored.
 type controlMessage struct {
 	Type string `json:"type"`
 	URL  string `json:"url"`
+
+	// Mouse (§12.2). X/Y are CSS pixels in the remote viewport.
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+	Button     string  `json:"button"`
+	ClickCount int     `json:"click_count"`
+
+	// Wheel (§12.2). CSS-pixel deltas.
+	DeltaX float64 `json:"delta_x"`
+	DeltaY float64 `json:"delta_y"`
+
+	// Keyboard (§12.3/§12.4). Key is the DOM key, Code the DOM code.
+	Key   string `json:"key"`
+	Code  string `json:"code"`
+	Ctrl  bool   `json:"ctrl"`
+	Alt   bool   `json:"alt"`
+	Shift bool   `json:"shift"`
+	Meta  bool   `json:"meta"`
+	Text  string `json:"text"`
+
+	// Resize (§12.5). DeviceScaleFactor is pinned to 1 by the dispatcher.
+	Width             int     `json:"width"`
+	Height            int     `json:"height"`
+	DeviceScaleFactor float64 `json:"device_scale_factor"`
 }
 
 // readLoop is the single reader. It decodes each inbound control message and
@@ -177,6 +203,38 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 		case "close_session":
 			applog.Event(s.log, "session_close_requested", slog.String("session_id", sess.ID))
 			return
+		case "mouse_move", "mouse_down", "mouse_up", "wheel",
+			"key_down", "key_up", "insert_text", "resize":
+			// Phase 5 input (§12.2-§12.5). Dispatch in this goroutine: each
+			// CDP call is fast and synchronous relative to the read loop, and
+			// ordering must be preserved (a mouse_up must follow its
+			// mouse_down in arrival order). Input never writes the WS conn,
+			// so the single-writer invariant holds. sess.Input is a no-op
+			// after Close and nil-safe on a missing page.
+			ev := input.Event{
+				Type:       msg.Type,
+				X:          msg.X,
+				Y:          msg.Y,
+				Button:     msg.Button,
+				ClickCount: msg.ClickCount,
+				DeltaX:     msg.DeltaX,
+				DeltaY:     msg.DeltaY,
+				Key:        msg.Key,
+				Code:       msg.Code,
+				Ctrl:       msg.Ctrl,
+				Alt:        msg.Alt,
+				Shift:      msg.Shift,
+				Meta:       msg.Meta,
+				Text:       msg.Text,
+				Width:      msg.Width,
+				Height:     msg.Height,
+			}
+			if err := sess.Input(ev); err != nil {
+				s.log.Debug("ws input dispatch failed",
+					slog.String("session_id", sess.ID),
+					slog.String("msg_type", msg.Type),
+					slog.String("err", err.Error()))
+			}
 		default:
 			s.log.Debug("ws control ignored",
 				slog.String("session_id", sess.ID),

@@ -107,8 +107,162 @@
     img.src = "data:image/jpeg;base64," + msg.data;
   }
 
-  // --- Input capture (stub) -------------------------------------------------
-  // Mouse/keyboard/wheel/resize capture is intentionally NOT wired in Phase 1.
-  // Later phases attach listeners here and send JSON input events with
-  // client-side coordinate scaling to preserve the 1:1 viewport mapping.
+  // --- Input capture (Phase 5) ----------------------------------------------
+  // Mouse/keyboard/wheel/resize are captured on the canvas/document and sent as
+  // SPEC §12 JSON control messages with client-side coordinate scaling so the
+  // dispatched CSS pixels map 1:1 to the remote viewport. The canvas backing
+  // store may be larger or smaller than its CSS box (HiDPI, responsive layout),
+  // so a mouse coord is scaled by bitmapSize/cssSize before being sent. No
+  // remote HTML is ever injected — only the typed key/char and numeric coords.
+
+  // send marshals and sends a control message. Drops silently before open or
+  // after close (ws.readyState !== OPEN).
+  function send(obj) {
+    if (ws.readyState === 1) {
+      // 1 === WebSocket.OPEN
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  // canvasScale converts a CSS-pixel event coordinate (relative to the canvas
+  // bounding box) to the remote viewport's bitmap coordinate space. The remote
+  // viewport matches the canvas backing store (canvas.width/height), which is
+  // resized to the frame size on draw, so this keeps the 1:1 mapping even when
+  // the canvas is CSS-scaled.
+  function canvasScale() {
+    const rect = canvas.getBoundingClientRect();
+    const sx = rect.width > 0 ? canvas.width / rect.width : 1;
+    const sy = rect.height > 0 ? canvas.height / rect.height : 1;
+    return { sx, sy, rect };
+  }
+
+  // toViewport maps a mouse event's clientX/Y to remote-viewport CSS pixels.
+  function toViewport(e) {
+    const { sx, sy, rect } = canvasScale();
+    return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
+  }
+
+  function buttonName(e) {
+    if (e.button === 1) return "middle";
+    if (e.button === 2) return "right";
+    return "left";
+  }
+
+  // Mouse move/down/up: send viewport coords + button. We preventDefault on
+  // down/up so the host page never sees a native context-menu or drag, but we
+  // do NOT swallow wheel (allow native scroll on the client? no — forward it).
+  canvas.addEventListener("mousemove", (e) => {
+    const p = toViewport(e);
+    send({ type: "mouse_move", x: p.x, y: p.y });
+  });
+  canvas.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const p = toViewport(e);
+    send({
+      type: "mouse_down",
+      x: p.x,
+      y: p.y,
+      button: buttonName(e),
+      click_count: e.detail || 1,
+    });
+  });
+  canvas.addEventListener("mouseup", (e) => {
+    e.preventDefault();
+    const p = toViewport(e);
+    send({
+      type: "mouse_up",
+      x: p.x,
+      y: p.y,
+      button: buttonName(e),
+      click_count: e.detail || 1,
+    });
+  });
+  // Wheel: forward CSS-pixel deltas. preventDefault so the host page does not
+  // scroll the document while the remote page scrolls.
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const p = toViewport(e);
+    send({
+      type: "wheel",
+      x: p.x,
+      y: p.y,
+      delta_x: e.deltaX,
+      delta_y: e.deltaY,
+    });
+  });
+  // Suppress the host context menu over the canvas (right-click is forwarded).
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // Keyboard: keydown/keyup on the document. The canvas cannot receive
+  // keyboard focus by default, so we listen on document and forward every key
+  // to the remote page. EXCEPT Ctrl+L: that is the local "focus URL bar"
+  // shortcut (SPEC §12.3). We intercept it: preventDefault + focus the local
+  // URL bar and do NOT forward. The urlbar element is fetched lazily so the
+  // page works whether or not a URL bar exists.
+  const urlbar = document.getElementById("urlbar");
+
+  function keyMods(e) {
+    return {
+      ctrl: !!e.ctrlKey,
+      alt: !!e.altKey,
+      shift: !!e.shiftKey,
+      meta: !!e.metaKey,
+    };
+  }
+
+  document.addEventListener("keydown", (e) => {
+    // Ctrl+L: local URL-bar focus. Not forwarded.
+    if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
+      e.preventDefault();
+      if (urlbar) {
+        urlbar.focus();
+        if (typeof urlbar.select === "function") urlbar.select();
+      }
+      return;
+    }
+    const mods = keyMods(e);
+    send({
+      type: "key_down",
+      key: e.key,
+      code: e.code,
+      ctrl: mods.ctrl,
+      alt: mods.alt,
+      shift: mods.shift,
+      meta: mods.meta,
+    });
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
+      e.preventDefault();
+      return;
+    }
+    const mods = keyMods(e);
+    send({
+      type: "key_up",
+      key: e.key,
+      code: e.code,
+      ctrl: mods.ctrl,
+      alt: mods.alt,
+      shift: mods.shift,
+      meta: mods.meta,
+    });
+  });
+
+  // Resize: a ResizeObserver on the canvas reports the CSS box size. We send
+  // the bitmap-equivalent size (canvas.width/height) so the remote viewport
+  // matches what the user sees. device_scale_factor is pinned to 1 by the
+  // server dispatcher for the 1:1 coordinate contract.
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => {
+      if (canvas.width > 0 && canvas.height > 0) {
+        send({
+          type: "resize",
+          width: canvas.width,
+          height: canvas.height,
+          device_scale_factor: 1,
+        });
+      }
+    });
+    ro.observe(canvas);
+  }
 })();
