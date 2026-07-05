@@ -59,6 +59,23 @@ type Session struct {
 	// closed; the pump exits on context cancellation.
 	out chan []byte
 
+	// frames is the 1-slot latest-wins screencast mailbox (Pitfall 2 / SPEC
+	// §14.5). Its capacity is 1: the screencast producer (internal/stream) never
+	// blocks on a slow socket — a new frame overwrites any undelivered one via
+	// SendFrame, so only the newest frame is ever kept. The same write pump that
+	// drains out also selects on this channel, preserving the single-writer
+	// discipline while frames never starve or drop control messages. It is never
+	// closed; the pump exits on context cancellation.
+	frames chan []byte
+
+	// streamStop stops this session's CDP screencast (PageStopScreencast +
+	// unsubscribe). The server stores it via SetStreamStop when the screencast
+	// starts on WS connect; Manager.Close invokes it (before killing the browser)
+	// so no frame arrives after the page is torn down. streamMu guards the field
+	// against the SetStreamStop / teardown race. Nil until a screencast starts.
+	streamStop func()
+	streamMu   sync.Mutex
+
 	// launched is the browser teardown handle (kills the process tree). timer is
 	// the absolute-timeout auto-close (Phase 2's only timer; the full idle/grace
 	// suite is Phase 7). Both are written once by Manager.Create before the session
@@ -67,10 +84,13 @@ type Session struct {
 	timer    *time.Timer
 }
 
-// newSession allocates a Session with its outbound mailbox. Only the Manager
-// constructs sessions.
+// newSession allocates a Session with its outbound mailbox and 1-slot screencast
+// frame mailbox. Only the Manager constructs sessions.
 func newSession() *Session {
-	return &Session{out: make(chan []byte, outBufferSize)}
+	return &Session{
+		out:    make(chan []byte, outBufferSize),
+		frames: make(chan []byte, 1),
+	}
 }
 
 // Outbound returns the receive-only outbound mailbox. Exactly one goroutine —
@@ -103,5 +123,58 @@ func (s *Session) Send(v any) {
 		case s.out <- data:
 		default:
 		}
+	}
+}
+
+// SendFrame enqueues a pre-marshaled screencast frame for the write pump. It is
+// the latest-wins counterpart of Send on the capacity-1 frames channel: it never
+// blocks the screencast producer and never keeps a stale frame. If the slot is
+// full it drains the undelivered frame and enqueues the newest, so the channel
+// length stays ≤1 ("prefer responsiveness over perfect delivery", SPEC §14.5).
+// It is a no-op after Close. Enqueuing never touches the socket.
+func (s *Session) SendFrame(b []byte) {
+	if s.Closed.Load() {
+		return
+	}
+	select {
+	case s.frames <- b:
+	default:
+		// Slot full: drop the stale undelivered frame, then enqueue the newest.
+		select {
+		case <-s.frames:
+		default:
+		}
+		select {
+		case s.frames <- b:
+		default:
+		}
+	}
+}
+
+// Frames returns the receive-only screencast frame mailbox. Exactly one
+// goroutine — the write pump in internal/server — may receive from it.
+func (s *Session) Frames() <-chan []byte { return s.frames }
+
+// SetStreamStop records the screencast stop function so teardown can halt the
+// CDP stream before the browser is killed. The server calls it once when the
+// screencast starts on WS connect; passing nil clears it. It is mutex-guarded
+// against the Manager.Close teardown that reads it.
+func (s *Session) SetStreamStop(stop func()) {
+	s.streamMu.Lock()
+	s.streamStop = stop
+	s.streamMu.Unlock()
+}
+
+// stopStream invokes and clears the recorded screencast stop function. It is
+// nil-safe (no screencast started) and idempotent (a subsequent call is a
+// no-op). Manager.Close calls it before killing the browser process tree so no
+// frame arrives after the page is torn down (Pitfall 2).
+func (s *Session) stopStream() {
+	s.streamMu.Lock()
+	stop := s.streamStop
+	s.streamStop = nil
+	s.streamMu.Unlock()
+	if stop != nil {
+		stop()
 	}
 }

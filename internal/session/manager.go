@@ -143,6 +143,11 @@ func (m *Manager) Close(id string) {
 	}
 	m.mu.Unlock()
 
+	// Stop the CDP screencast (PageStopScreencast + unsubscribe) BEFORE killing
+	// the browser, so no frame arrives after the page is torn down (Pitfall 2).
+	// Nil-safe/idempotent: a session whose WS never connected has no stream.
+	s.stopStream()
+
 	// Stop + kill the browser (waits for the process to exit). launched is nil
 	// only for a session that failed mid-construction, which Create never
 	// registers; guarded anyway.

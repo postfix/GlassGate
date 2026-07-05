@@ -11,6 +11,7 @@ import (
 
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/session"
+	"github.com/postfix/GlassGate/internal/stream"
 )
 
 // statusMessage is the SPEC §13.1 status control message pushed on connect.
@@ -60,6 +61,17 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		s.writePump(ctx, c, sess)
 	}()
 
+	// Start the CDP screencast now that a client is watching. Frames flow to the
+	// session's latest-wins mailbox, which the pump above drains alongside control
+	// messages (single writer preserved). The stop func is stored on the session
+	// and invoked by Manager.Close before the browser is killed (Pitfall 2). A
+	// start failure is logged but non-fatal: control/navigation still work.
+	if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+		s.log.Error("screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
+	} else {
+		sess.SetStreamStop(stop)
+	}
+
 	// Read loop owns reading; it returns when the client closes or errors.
 	s.readLoop(ctx, c, sess)
 
@@ -75,14 +87,19 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 // writePump is the single-writer goroutine — the ONLY code that ever calls
 // c.Write or c.Ping on this connection (the Pitfall 3 single-writer discipline
-// and the §14.5 backpressure seam). Every producer enqueues via session.Send;
-// this pump drains the mailbox and emits keepalive pings. It exits on context
-// cancellation or the first write/ping error.
+// and the §14.5 backpressure seam). It selects over three producers — the
+// control mailbox (session.Send), the latest-wins screencast frame mailbox
+// (session.SendFrame), and the ping ticker — and is still the single writer:
+// both control messages and frames go out as WebSocket text here. Frames use the
+// latest-wins channel, so a slow socket drops stale frames without ever blocking
+// or starving control. It exits on context cancellation or the first write/ping
+// error.
 func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session.Session) {
 	ticker := time.NewTicker(s.pingInterval)
 	defer ticker.Stop()
 
 	out := sess.Outbound()
+	frames := sess.Frames()
 	for {
 		select {
 		case <-ctx.Done():
@@ -90,6 +107,13 @@ func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session
 		case data := <-out:
 			wctx, wcancel := context.WithTimeout(ctx, s.writeTimeout)
 			err := c.Write(wctx, websocket.MessageText, data)
+			wcancel()
+			if err != nil {
+				return
+			}
+		case f := <-frames:
+			wctx, wcancel := context.WithTimeout(ctx, s.writeTimeout)
+			err := c.Write(wctx, websocket.MessageText, f)
 			wcancel()
 			if err != nil {
 				return
