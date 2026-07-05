@@ -71,6 +71,11 @@ type RunConfig struct {
 	Netem        Profile       // link-shaping profile (degrades gracefully off-root)
 	Logger       *slog.Logger  // server/manager logger (nil -> discard)
 	Out          io.Writer     // progress + netem notices (nil -> discard)
+	// Transport pins the screencast wire format for this capture (XPORT-05):
+	// "" leaves the config default ("auto": base64 for the Go WS probe, and the
+	// browser probe negotiates binary), "ws-binary" forces Option B, "ws-base64"
+	// forces Option A. The compare command forces the two modes to measure them.
+	Transport string
 }
 
 // RunResult is one run's captured metrics. Rate metrics (FPS/drop/bandwidth) are
@@ -89,6 +94,19 @@ type RunResult struct {
 	WireSizeBytes metrics.Percentile
 
 	Client ClientLatency
+
+	// Client-side transport negotiation + the F8 floor-robust decode aggregate,
+	// read out-of-band from the browser (window.__ggTransport / __ggDecodeAgg).
+	// ClientTransport is the wire format the client SELECTED ("ws-binary" proves
+	// the caps handshake). DecodeAggMs = total createImageBitmap decode wall-time
+	// / frame count — the floor-robust client-decode metric (F8) the per-frame
+	// performance.now() proxy cannot resolve. ClientSample keeps a few post-
+	// warmup __ggMetrics entries as a concrete latency/negotiation sample.
+	ClientTransport string
+	DecodeTotalMs   float64
+	DecodeFrames    int
+	DecodeAggMs     float64
+	ClientSample    []FrameTiming
 
 	EncodeMS cpumsframe.Percentile // current base64 encode cost/frame on this run's corpus
 
@@ -128,6 +146,9 @@ func baselineConfig(rc RunConfig, workloadURL, rootDir string) config.Config {
 	cfg.Sessions.IdleTimeout = config.Duration(30 * time.Minute)
 	cfg.Sessions.AbsoluteTimeout = config.Duration(30 * time.Minute)
 	cfg.Sessions.DisconnectGrace = config.Duration(30 * time.Minute)
+	if rc.Transport != "" {
+		cfg.Streaming.Transport = rc.Transport
+	}
 	return cfg
 }
 
@@ -238,28 +259,59 @@ func captureServer(ts *httptest.Server, mgr *session.Manager, res *RunResult, rc
 		t0        time.Time
 		snap0     metrics.Snapshot
 		frames    int
+		// Option B pairing: a frame_meta text message stashes the pending
+		// dimensions; the raw-JPEG MessageBinary that the single writer sends
+		// immediately after is paired with it (mirrors web/client.js).
+		pendingW, pendingH int
+		awaitingBinary     bool
 	)
 	for {
-		_, data, err := c.Read(ctx)
+		typ, data, err := c.Read(ctx)
 		if err != nil {
 			return fmt.Errorf("ws read (after %d frames): %w", frames, err)
 		}
-		var f wsFrame
-		if err := json.Unmarshal(data, &f); err != nil {
-			continue // non-frame control message (status/url/title); ignore
-		}
-		if f.Type != "frame" || len(f.Data) == 0 {
+		var (
+			jpeg   []byte
+			fw, fh int
+		)
+		switch typ {
+		case websocket.MessageText:
+			var f wsFrame
+			if err := json.Unmarshal(data, &f); err != nil {
+				continue // non-JSON; ignore
+			}
+			switch f.Type {
+			case "frame": // Option A: base64 JPEG inline (json base64-DECODED into Data)
+				if len(f.Data) == 0 {
+					continue
+				}
+				jpeg, fw, fh = f.Data, f.Width, f.Height
+			case "frame_meta": // Option B: the raw-JPEG binary body follows next
+				pendingW, pendingH = f.Width, f.Height
+				awaitingBinary = true
+				continue
+			default:
+				continue // caps/status/url/title/etc. control messages
+			}
+		case websocket.MessageBinary:
+			if !awaitingBinary || len(data) == 0 {
+				continue // orphan binary without its frame_meta; ignore
+			}
+			awaitingBinary = false
+			jpeg, fw, fh = data, pendingW, pendingH
+		default:
 			continue
 		}
+		// One complete frame: Option A "frame" OR the Option B meta+binary pair.
 		if !firstSeen {
 			firstSeen = true
 			t0 = time.Now()
 			snap0, _ = scrapeMetrics(ts.URL, id) // steady-state start counters
-			res.SampleWidth, res.SampleHeight = f.Width, f.Height
+			res.SampleWidth, res.SampleHeight = fw, fh
 		}
 		frames++
 		if len(res.Corpus) < rc.CorpusCap {
-			res.Corpus = append(res.Corpus, f.Data)
+			res.Corpus = append(res.Corpus, jpeg)
 		}
 		if time.Since(t0) >= rc.Duration {
 			break
@@ -350,6 +402,37 @@ func captureClient(ts *httptest.Server, mgr *session.Manager, cfg config.Config,
 		TrimFraction:  rc.WarmupTrim,
 		ClockOffsetMS: -timeOrigin,
 	})
+
+	// Transport negotiation + the F8 floor-robust decode aggregate, read
+	// out-of-band (window.__ggTransport / window.__ggDecodeAgg): proves the caps
+	// handshake and yields a client-decode-CPU number that survives the ~0.1ms
+	// per-frame performance.now() floor (F8) — total createImageBitmap decode
+	// wall-time / frame count. Absent on the base64 path (count 0) — harmless.
+	if tRes, err := page.Timeout(10 * time.Second).Eval(`() => window.__ggTransport || ""`); err == nil {
+		res.ClientTransport = tRes.Value.Str()
+	}
+	if aggRes, err := page.Timeout(10 * time.Second).Eval(`() => JSON.stringify(window.__ggDecodeAgg || {totalMs:0,count:0})`); err == nil {
+		var agg struct {
+			TotalMs float64 `json:"totalMs"`
+			Count   int     `json:"count"`
+		}
+		if json.Unmarshal([]byte(aggRes.Value.Str()), &agg) == nil {
+			res.DecodeTotalMs = agg.TotalMs
+			res.DecodeFrames = agg.Count
+			if agg.Count > 0 {
+				res.DecodeAggMs = agg.TotalMs / float64(agg.Count)
+			}
+		}
+	}
+	// Keep a few post-warmup __ggMetrics entries as a concrete latency sample.
+	if n := len(entries); n > 0 {
+		start := n / 10 // skip ~10% warm-up
+		sample := entries[start:]
+		if len(sample) > 5 {
+			sample = sample[:5]
+		}
+		res.ClientSample = append(res.ClientSample, sample...)
+	}
 	return nil
 }
 

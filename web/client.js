@@ -77,6 +77,25 @@
     }
   }
 
+  // --- Binary-decode CPU aggregate (Phase 9, F8 floor-robust) --------------
+  // The __ggMetrics per-frame decode timings sit at the ~0.1ms performance.now()
+  // resolution floor (finding F8). For the ws-binary path we ALSO keep a running
+  // sum of createImageBitmap decode wall-time + a frame count, so the harness can
+  // report a FLOOR-ROBUST aggregate (totalMs / count): averaging many quantized
+  // samples recovers a sub-floor mean. Two scalars — never grows unbounded. Read
+  // out-of-band like __ggMetrics; injects no DOM (UI-01).
+  const ggDecodeAgg = { totalMs: 0, count: 0 };
+  window.__ggDecodeAgg = ggDecodeAgg;
+  function recordDecode(ms) {
+    ggDecodeAgg.totalMs += ms;
+    ggDecodeAgg.count += 1;
+  }
+  // The wire format this client negotiated (read out-of-band by the harness to
+  // prove the caps handshake): null until caps arrives, then "ws-binary" (this
+  // client can decode off the main thread) or "ws-base64" (the fallback).
+  // UI-01-safe: read-only telemetry, no DOM injection.
+  window.__ggTransport = null;
+
   // --- WebSocket ------------------------------------------------------------
   const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const wsURL = `${wsProto}//${window.location.host}/ws/${sessionId}`;
@@ -103,22 +122,36 @@
     // Stamp arrival as early as possible (before parse/decode) so the decode
     // proxy measures client work only, not transport (Phase 8 latency hook).
     const arrival = performance.now();
-    // All frames this phase are JSON text (SPEC §11 Option A). Binary transport
-    // is a v2 concern; ignore any non-string message defensively.
-    if (typeof ev.data !== "string") {
+    // Two wire formats coexist (XPORT-05): JSON text messages (SPEC §11 Option A
+    // base64 frames + the caps/frame_meta controls) and raw-JPEG MessageBinary
+    // payloads (Option B). Route by data type; a binary body pairs with the
+    // frame_meta text message that immediately preceded it on the single writer.
+    if (typeof ev.data === "string") {
+      let msg;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+      handleMessage(msg, arrival);
       return;
     }
-    let msg;
-    try {
-      msg = JSON.parse(ev.data);
-    } catch {
+    if (ev.data instanceof ArrayBuffer) {
+      handleBinaryFrame(ev.data);
       return;
     }
-    handleMessage(msg, arrival);
+    // Any other binary kind (Blob) is unexpected (binaryType="arraybuffer");
+    // ignore defensively rather than mis-decode.
   });
 
   function handleMessage(msg, arrival) {
     switch (msg.type) {
+      case "caps":
+        handleCaps(msg);
+        break;
+      case "frame_meta":
+        stashFrameMeta(msg, arrival);
+        break;
       case "status":
         setStatus(`status: ${msg.state}`);
         break;
@@ -184,6 +217,87 @@
       });
     };
     img.src = "data:image/jpeg;base64," + msg.data;
+  }
+
+  // --- Capability handshake + binary decode (Phase 9, T1/T2 / XPORT-05) -----
+  // handleCaps reacts to the server's connect-time caps control message
+  // ({type:"caps", binary, base64, webrtc, ...}). We select the binary wire
+  // format ONLY when the server offers it AND this browser can decode off the
+  // main thread (createImageBitmap) — otherwise we stay on the base64 "frame"
+  // path (no select needed). Forward-compatible per the handshake discipline:
+  // unknown caps keys (webrtc, future codecs) are ignored, never a hard-fail.
+  function handleCaps(msg) {
+    if (msg.binary === true && typeof createImageBitmap === "function") {
+      window.__ggTransport = "ws-binary";
+      send({ type: "select_transport", mode: "ws-binary" });
+    } else {
+      // Stay on base64 (Option A). No select_transport sent: the server's auto
+      // default already serves base64, and a forced ws-base64 server ignores it.
+      window.__ggTransport = "ws-base64";
+    }
+  }
+
+  // pendingMeta holds the most recent Option B frame_meta (seq/ts/width/height +
+  // arrival); the raw-JPEG MessageBinary payload the single-writer pump sends
+  // immediately after is paired with it in handleBinaryFrame. Only the latest is
+  // kept — a binary body always pairs with the meta that just preceded it (WS
+  // preserves message order).
+  let pendingMeta = null;
+  function stashFrameMeta(msg, arrival) {
+    pendingMeta = {
+      seq: typeof msg.seq === "number" ? msg.seq : -1,
+      ts: typeof msg.ts === "number" ? msg.ts : 0,
+      width: typeof msg.width === "number" ? msg.width : 0,
+      height: typeof msg.height === "number" ? msg.height : 0,
+      arrival: arrival,
+    };
+  }
+
+  // handleBinaryFrame decodes the raw-JPEG MessageBinary payload paired with the
+  // frame_meta that preceded it. Decode is OFF the main thread via
+  // createImageBitmap(Blob) (UI-01: image decode, never innerHTML); the decoded
+  // bitmap is painted in a rAF like the base64 path. It feeds the SAME
+  // __ggMetrics latency hook (seq/serverTS/arrival/rendered) so latency stays
+  // measurable across the wire change (PERF-04), shares the stale-seq drop +
+  // grow-only canvas resize with the base64 path, and accumulates decode
+  // wall-time for the F8 floor-robust aggregate.
+  function handleBinaryFrame(buf) {
+    const meta = pendingMeta;
+    pendingMeta = null;
+    if (!meta) {
+      return; // orphan binary with no preceding frame_meta; drop defensively
+    }
+    if (meta.seq >= 0 && meta.seq <= lastSeq) {
+      return; // stale frame; a newer one already rendered (shared cursor)
+    }
+    if (meta.seq >= 0) {
+      lastSeq = meta.seq;
+    }
+    if (meta.width > 0 && meta.height > 0) {
+      if (meta.width > canvas.width || meta.height > canvas.height) {
+        canvas.width = meta.width;
+        canvas.height = meta.height;
+      }
+    }
+    const decodeStart = performance.now();
+    createImageBitmap(new Blob([buf], { type: "image/jpeg" })).then(
+      (bitmap) => {
+        // Off-main-thread decode done: record its wall-time for the floor-robust
+        // aggregate (F8), then paint in a rAF so 'rendered' tracks paint cadence.
+        recordDecode(performance.now() - decodeStart);
+        requestAnimationFrame(() => {
+          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          const rendered = performance.now();
+          if (typeof bitmap.close === "function") {
+            bitmap.close(); // release the decoded bitmap promptly
+          }
+          recordFrameTiming(meta.seq, meta.ts, meta.arrival, rendered);
+        });
+      },
+      () => {
+        // Decode failed (corrupt/partial JPEG): drop this frame, keep streaming.
+      },
+    );
   }
 
   // --- Download panel (Phase 6) ---------------------------------------------

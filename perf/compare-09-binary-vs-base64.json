@@ -1,0 +1,160 @@
+{
+  "schema": "glassgate.compare/1",
+  "comparedAt": "2026-07-05T22:42:05Z",
+  "host": {
+    "os": "linux",
+    "arch": "amd64",
+    "numCpu": 32,
+    "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor"
+  },
+  "workload": {
+    "name": "perf/workload/animation.html",
+    "description": "hermetic deterministic rAF animation (scrolling gradient + sweeping block + advancing frame counter); content is a pure function of the frame counter, no external network",
+    "jpegQuality": 70,
+    "maxFps": 15,
+    "viewportWidth": 1366,
+    "viewportHeight": 768
+  },
+  "baselineRef": "perf/baseline-08-base64.json",
+  "baselineCapturedAt": "2026-07-05T21:18:27Z",
+  "runsPerMode": 3,
+  "durationSeconds": 8,
+  "wireBytesPerFrame": {
+    "unit": "bytes",
+    "binary": 16562.166666666668,
+    "base64Frozen": 22146,
+    "base64Live": 22092.666666666668,
+    "binaryRuns": [
+      16590,
+      16568,
+      16528.5
+    ],
+    "base64LiveRuns": [
+      22092,
+      22082,
+      22104
+    ]
+  },
+  "rawJpegBytes": {
+    "unit": "bytes",
+    "binary": 16471.166666666668,
+    "base64Frozen": 16535.666666666668,
+    "base64Live": 16496.333333333332,
+    "binaryRuns": [
+      16499,
+      16477,
+      16437.5
+    ],
+    "base64LiveRuns": [
+      16495,
+      16489,
+      16505
+    ]
+  },
+  "serverMarshalMs": {
+    "unit": "ms",
+    "binary": 0.0035733333333333333,
+    "base64Frozen": 0.024372,
+    "base64Live": 0.023762833333333334,
+    "binaryRuns": [
+      0.0034565,
+      0.003707,
+      0.0035565
+    ],
+    "base64LiveRuns": [
+      0.023344,
+      0.0235085,
+      0.024436
+    ]
+  },
+  "serverSendMs": {
+    "unit": "ms",
+    "binary": 0.056275,
+    "base64Frozen": 0.04092966666666667,
+    "base64Live": 0.048884333333333335,
+    "binaryRuns": [
+      0.048911,
+      0.059541,
+      0.060373
+    ],
+    "base64LiveRuns": [
+      0.048971,
+      0.04837,
+      0.049312
+    ]
+  },
+  "byteReduction": {
+    "wireReductionPctVsFrozen": 25.213733104548595,
+    "wireReductionPctVsLive": 25.03319351821117,
+    "base64OverheadPctVsFrozen": 33.714389220411974,
+    "base64OverheadPctVsLive": 33.3923701609089,
+    "explanation": "base64 expands 3 payload bytes to 4 wire chars (~+33% over the payload). Option B sends the raw JPEG as a MessageBinary body + a tiny frame_meta, so the wire drops to ~0.75x the base64 wire (≈25% fewer bytes), i.e. the ~33% base64 overhead (overhead measured as a fraction of the binary/payload wire) is removed."
+  },
+  "clientDecode": {
+    "binaryFloorRobustAggMs": 2.1201863351815975,
+    "binaryDecodeFramesTotal": 322,
+    "binaryTotalDecodeMs": 682.6999999284744,
+    "binaryFloorRobustAggMsRuns": [
+      1.9672897190691154,
+      2.2813084097666163,
+      2.1120370383615845
+    ],
+    "binaryPerFrameP50Ms": 2.5,
+    "base64FrozenPerFrameP50Ms": 0.4666666587193807,
+    "base64LivePerFrameP50Ms": 0.5333333214124044,
+    "note": "F8: per-frame decode (rendered-arrival) sits at the ~0.1ms performance.now() floor, so binaryFloorRobustAggMs (total createImageBitmap decode wall-time / frame count over the run) is the primary, floor-robust client-decode number. createImageBitmap decodes OFF the main thread, so this is decode latency, not blocking main-thread CPU."
+  },
+  "negotiation": {
+    "autoClientSelectedTransport": "ws-binary",
+    "autoBinaryFramesDecoded": 107,
+    "base64ForcedClientSelectedTransport": "ws-binary",
+    "base64ForcedBinaryFramesDecoded": 0,
+    "base64ForcedDeliveredFps": 13.055185052554497,
+    "binaryForcedClientSelectedTransport": "ws-binary",
+    "binaryClientMetricsSample": [
+      {
+        "seq": 11,
+        "serverTS": 1783291195694,
+        "arrival": 910.6000000238419,
+        "rendered": 912.5
+      },
+      {
+        "seq": 12,
+        "serverTS": 1783291195776,
+        "arrival": 992.6000000238419,
+        "rendered": 994.3999999761581
+      },
+      {
+        "seq": 13,
+        "serverTS": 1783291195845,
+        "arrival": 1061.699999988079,
+        "rendered": 1063.5
+      },
+      {
+        "seq": 14,
+        "serverTS": 1783291195927,
+        "arrival": 1144.1000000238419,
+        "rendered": 1146
+      },
+      {
+        "seq": 15,
+        "serverTS": 1783291196010,
+        "arrival": 1226.6000000238419,
+        "rendered": 1229.199999988079
+      }
+    ],
+    "note": "auto: the browser sends select_transport ws-binary on caps and decodes binary frames (autoClientSelectedTransport=ws-binary, autoBinaryFramesDecoded\u003e0). ws-base64 forced: the client still REQUESTS ws-binary (base64ForcedClientSelectedTransport=ws-binary) but the server IGNORES it (operator override), so 0 binary frames are decoded and base64 still renders (base64ForcedDeliveredFps\u003e0) — the Option-A fallback is intact."
+  },
+  "assertions": {
+    "byteReductionOK": true,
+    "serverMarshalDropOK": true,
+    "negotiationOK": true,
+    "detail": "byteReduction: base64 overhead vs frozen = 33.7% (want ~33%, gate 28-40%) and wire reduction = 25.2% (want ~25%, gate \u003e=20%); serverMarshal: binary 0.0036ms \u003c base64Frozen 0.0244ms = true; negotiation: auto selected \"ws-binary\" + 107 binary frames decoded; base64-forced delivered 13.1 fps."
+  },
+  "notes": [
+    "ws-binary (SPEC §11 Option B) vs the FROZEN Phase-8 base64 baseline (baselineRef), same hermetic workload.",
+    "Binary/base64-live metrics are the mean of per-run p50s from REAL captures (Go WS server-side probe + headless-Chromium client probe); base64Frozen is cited from the frozen baseline.",
+    "Client decode CPU is reported floor-robustly per finding F8 (aggregate decode ms / frame count).",
+    "Bandwidth/link metrics are omitted: UNSHAPED loopback is not link capacity (see the frozen baseline caveat)."
+  ]
+}
