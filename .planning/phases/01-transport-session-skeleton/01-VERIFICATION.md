@@ -42,13 +42,61 @@ engineer's word. All checks re-run against the code on disk.
 ## Records
 
 ```yaml
+evidence:
+  record_author: qa
+  accountable_owner: qa
+  evidence_producer: go test
+  commissioned_by: qa
+  id: E1-1
+  subject_ref: phase-01-transport-session-skeleton
+  kind: test
+  issuance:
+    kind: peer_authored
+  warrant:
+    kind: test_pass
+    scope:
+      - internal/config
+      - internal/server
+      - internal/session
+    rationale: "go test ./... -race clean (3 pkg ok); HTTP + WS smoke green"
+  freshness:
+    status: fresh
+    checked_against: HEAD
+```
+
+```yaml
 gate_result:
-  gate: phase-1-verification
-  phase: "01"
+  record_author: architect
+  accountable_owner: engineer
+  id: G1-review
+  kind: implementation_gate
+  gates_subject: phase-01-transport-session-skeleton
+  evaluator: anvil-code-reviewer
+  verdict: pass
+  status: accepted
+  method:
+    - "in-band review of websocket.go single-writer pump + teardown ordering"
+    - "in-band review of session mailbox (drop-oldest backpressure, no send-on-closed)"
+  evidence_refs:
+    - E1-1
+```
+
+```yaml
+gate_result:
+  record_author: qa
+  accountable_owner: qa
+  id: G1-verify
+  kind: phase_verification
+  gates_subject: phase-01-transport-session-skeleton
   evaluator: qa
   verdict: pass
-  basis: "go build/vet/test -race clean; HTTP + WS smoke green; single-writer invariant confirmed"
-  requirements: [SESS-01, SESS-03, UI-01, CFG-01, CFG-02, OBS-01]
+  status: accepted
+  method:
+    - "go build/vet/test -race clean"
+    - "HTTP smoke: /session/new JSON+303, /browser serves+404, structured logs"
+    - "single-writer invariant confirmed"
+  evidence_refs:
+    - E1-1
 ```
 
 ## Notes

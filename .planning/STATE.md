@@ -19,19 +19,19 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Phase 1 — Transport & Session Skeleton
+**Current focus:** Phase 2 — Per-Session Browser Lifecycle
 
 ## Current Position
 
-Phase: 1 of 7 (Transport & Session Skeleton)
-Plan: 0 of 3 in current phase
-Status: Ready to plan
-Last activity: 2026-07-05 - Project initialized (PROJECT, config, research, REQUIREMENTS, ROADMAP)
+Phase: 2 of 7 (Per-Session Browser Lifecycle)
+Plan: 0 of 1 in current phase
+Status: Ready to plan (Phase 1 complete + verified)
+Last activity: 2026-07-05 - Phase 1 (Transport & Session Skeleton) complete: build/vet/-race green, HTTP+WS smoke verified
 
 Total Phases: 7
-Completed Phases: 0
+Completed Phases: 1
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] ~14% (1/7 phases)
 
 ## Performance Metrics
 
