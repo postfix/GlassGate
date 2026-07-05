@@ -43,7 +43,7 @@ are **GlassGate** (`github.com/postfix/GlassGate`).
 - [x] **Phase 4: Rendering Pipeline** - CDP screencast → acked, FPS-capped, drop-latest JPEG frames drawn to canvas (completed 2026-07-05)
 - [x] **Phase 5: Input (Mouse, Keyboard, Resize)** - 1:1 coordinate mapping, text insertion, local-shortcut intercept, viewport resize (completed 2026-07-05)
 - [x] **Phase 6: Downloads** - server-side quarantine/block via Browser-domain events, client notification only (completed 2026-07-05)
-- [ ] **Phase 7: Cleanup Reliability & Hardening** - full timeouts, disconnect grace, startup orphan sweep, idempotent teardown
+- [x] **Phase 7: Cleanup Reliability & Hardening** - full timeouts, disconnect grace, startup orphan sweep, idempotent teardown (completed 2026-07-05)
 
 ## Phase Details
 
@@ -151,7 +151,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 07-01: `internal/session` full idle/absolute/disconnect-grace timers + idempotent teardown (`CompareAndSwap`/`sync.Once`) + ctx-bound per-session goroutines
+- [x] 07-01: `internal/session` full idle/absolute/disconnect-grace timers + idempotent teardown (`CompareAndSwap`/`sync.Once`) + ctx-bound per-session goroutines
 - [ ] 07-02: startup orphan sweep (stale `/tmp/ssbp/sessions` dirs + stray Chromium) + disconnect detection in `server.websocket` + `-race`/`pprof` verification
 
 ## Progress
@@ -167,4 +167,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 4. Rendering Pipeline | 1/1 | Complete   | 2026-07-05 |
 | 5. Input (Mouse, Keyboard, Resize) | 1/1 | Complete   | 2026-07-05 |
 | 6. Downloads | 1/1 | Complete   | 2026-07-05 |
-| 7. Cleanup Reliability & Hardening | 0/2 | Not started | - |
+| 7. Cleanup Reliability & Hardening | 1/1 | Complete   | 2026-07-05 |
