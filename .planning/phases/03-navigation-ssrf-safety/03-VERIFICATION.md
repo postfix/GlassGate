@@ -113,6 +113,38 @@ gate_result:
     - E3-1
 ```
 
+```yaml
+gate_result:
+  record_author: architect
+  accountable_owner: architect
+  id: G3-design
+  kind: design_gate
+  gates_subject: phase-03-navigation-ssrf-safety
+  evaluator: anvil-design-options
+  verdict: pass
+  status: accepted
+  method:
+    - "SSRF-mechanism fork resolved to Rod HijackRequests (decision D3-ssrf in 03-CONTEXT.md) with rejected alternatives (--proxy-server, netns) analyzed against POC constraints"
+  evidence_refs:
+    - E3-1
+```
+
+```yaml
+gate_result:
+  record_author: qa
+  accountable_owner: qa
+  id: G3-adversarial
+  kind: implementation_gate
+  gates_subject: phase-03-navigation-ssrf-safety
+  evaluator: anvil-adversarial-tester
+  verdict: pass
+  status: accepted
+  method:
+    - "hard-bar adversarial suite vs real headless Chromium: loopback/metadata/hostname/redirect blocked by default; allowed only with --allow-private-targets"
+  evidence_refs:
+    - E3-1
+```
+
 ## Notes
 - HARD BAR met: the SSRF guard is proven adversarially, not asserted. One accepted, documented residual (rebinding TOCTOU) tracked as security debt to milestone-close/future.
 - Proceed to Phase 4 (Rendering Pipeline).

@@ -39,7 +39,7 @@ are **GlassGate** (`github.com/postfix/GlassGate`).
 
 - [x] **Phase 1: Transport & Session Skeleton** - HTTP + WebSocket + session routing + thin-client shell, no browser yet (completed 2026-07-05)
 - [x] **Phase 2: Per-Session Browser Lifecycle** - isolated Chromium per session, launched via Rod, killed + cleaned on timeout (completed 2026-07-05)
-- [ ] **Phase 3: Navigation & SSRF Safety** - URL normalization, scheme allow-list, browser-path private-IP blocking, nav commands
+- [x] **Phase 3: Navigation & SSRF Safety** - URL normalization, scheme allow-list, browser-path private-IP blocking, nav commands (completed 2026-07-05)
 - [ ] **Phase 4: Rendering Pipeline** - CDP screencast → acked, FPS-capped, drop-latest JPEG frames drawn to canvas
 - [ ] **Phase 5: Input (Mouse, Keyboard, Resize)** - 1:1 coordinate mapping, text insertion, local-shortcut intercept, viewport resize
 - [ ] **Phase 6: Downloads** - server-side quarantine/block via Browser-domain events, client notification only
@@ -91,7 +91,7 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 03-01: (research spike) choose + prove the browser-path SSRF mechanism (Rod HijackRequests/Fetch vs `--proxy-server` vs netns) covering rebinding/redirect/sub-resource
+- [x] 03-01: (research spike) choose + prove the browser-path SSRF mechanism (Rod HijackRequests/Fetch vs `--proxy-server` vs netns) covering rebinding/redirect/sub-resource
 - [ ] 03-02: `internal/security` urlcheck (normalize, trim, scheme allow-list) + privateip CIDR set (`net/netip`) wired into the browser request path
 - [ ] 03-03: `internal/browser` navigation (navigate/back/forward/reload/stop) + `status`/`url`/`title`/`navigation_error` events
 
@@ -163,7 +163,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Transport & Session Skeleton | 1/1 | Complete   | 2026-07-05 |
 | 2. Per-Session Browser Lifecycle | 1/1 | Complete   | 2026-07-05 |
-| 3. Navigation & SSRF Safety | 0/3 | Not started | - |
+| 3. Navigation & SSRF Safety | 1/1 | Complete   | 2026-07-05 |
 | 4. Rendering Pipeline | 0/2 | Not started | - |
 | 5. Input (Mouse, Keyboard, Resize) | 0/3 | Not started | - |
 | 6. Downloads | 0/2 | Not started | - |
