@@ -59,6 +59,9 @@ type BrowserConfig struct {
 	DefaultHeight      int     `yaml:"default_height"`
 	DefaultDeviceScale float64 `yaml:"default_device_scale"`
 	Headless           bool    `yaml:"headless"`
+	// NoSandbox disables the Chromium sandbox. Off by default (SPEC §8: keep the
+	// sandbox on); enable only via the --no-sandbox dev flag on locked-down hosts.
+	NoSandbox bool `yaml:"no_sandbox"`
 }
 
 // SessionsConfig holds the session root directory and lifecycle timeouts.
@@ -102,6 +105,7 @@ func Defaults() Config {
 			DefaultHeight:      768,
 			DefaultDeviceScale: 1,
 			Headless:           false,
+			NoSandbox:          false,
 		},
 		Sessions: SessionsConfig{
 			RootDir:         "/tmp/ssbp/sessions",
@@ -130,7 +134,7 @@ func Defaults() Config {
 // from Defaults(), overlays the YAML file at --config when that file exists, and
 // finally applies any flags that were explicitly set on the command line.
 //
-// Flags: --config, --listen, --chromium, --headless, --allow-private-targets.
+// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets.
 func Load(args []string) (Config, error) {
 	cfg := Defaults()
 
@@ -140,6 +144,7 @@ func Load(args []string) (Config, error) {
 	chromium := fs.String("chromium", "", "path to the Chromium binary")
 	headless := fs.Bool("headless", false, "run Chromium headless")
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
+	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -166,6 +171,8 @@ func Load(args []string) (Config, error) {
 			cfg.Browser.Headless = *headless
 		case "allow-private-targets":
 			cfg.Security.AllowPrivateTargets = *allowPrivate
+		case "no-sandbox":
+			cfg.Browser.NoSandbox = *noSandbox
 		}
 	})
 

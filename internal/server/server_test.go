@@ -13,14 +13,22 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/postfix/GlassGate/internal/browser"
 	"github.com/postfix/GlassGate/internal/config"
 	"github.com/postfix/GlassGate/internal/session"
 )
+
+// fakeLaunched stands in for a real Chromium so transport tests never spawn a
+// browser. It reports the dirs it was asked for and nothing else.
+func fakeLaunch(_ config.Config, profileDir, downloadDir string, _ *slog.Logger) (*browser.Launched, error) {
+	return &browser.Launched{ProfileDir: profileDir, DownloadDir: downloadDir}, nil
+}
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	mgr := session.New(config.Defaults(), logger)
+	mgr.SetLauncher(fakeLaunch)
 	srv := New(config.Defaults(), mgr, logger)
 	// Shorten WS timing so the ping path is exercised within the test window.
 	srv.pingInterval = 20 * time.Millisecond
@@ -180,4 +188,82 @@ func TestWebSocketStatus(t *testing.T) {
 
 	_ = c.Close(websocket.StatusNormalClosure, "done")
 	<-readErr
+}
+
+func TestDebugSessionsLists(t *testing.T) {
+	ts := newTestServer(t)
+	id := mintSession(t, ts)
+
+	resp, err := http.Get(ts.URL + "/debug/sessions")
+	if err != nil {
+		t.Fatalf("GET /debug/sessions: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var list []struct {
+		ID         string `json:"id"`
+		ProfileDir string `json:"profile_dir"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(list) != 1 || list[0].ID != id {
+		t.Fatalf("debug sessions = %+v, want one entry with id %q", list, id)
+	}
+	if !strings.HasSuffix(list[0].ProfileDir, id+"/profile") {
+		t.Errorf("profile_dir = %q, want a path ending in %q/profile", list[0].ProfileDir, id)
+	}
+}
+
+func TestDebugKillKnownThen404(t *testing.T) {
+	ts := newTestServer(t)
+	id := mintSession(t, ts)
+
+	resp, err := http.Post(ts.URL+"/debug/kill/"+id, "", nil)
+	if err != nil {
+		t.Fatalf("POST /debug/kill: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var body map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["status"] != "killed" {
+		t.Errorf("status = %q, want killed", body["status"])
+	}
+
+	// The session is gone: listing is empty and a second kill is 404.
+	if list, err := http.Get(ts.URL + "/debug/sessions"); err == nil {
+		defer list.Body.Close()
+		var got []struct{}
+		_ = json.NewDecoder(list.Body).Decode(&got)
+		if len(got) != 0 {
+			t.Errorf("debug sessions = %d entries after kill, want 0", len(got))
+		}
+	}
+	resp2, err := http.Post(ts.URL+"/debug/kill/"+id, "", nil)
+	if err != nil {
+		t.Fatalf("second POST /debug/kill: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("second kill status = %d, want 404", resp2.StatusCode)
+	}
+}
+
+func TestDebugKillUnknownIs404(t *testing.T) {
+	ts := newTestServer(t)
+	resp, err := http.Post(ts.URL+"/debug/kill/s_does_not_exist", "", nil)
+	if err != nil {
+		t.Fatalf("POST /debug/kill: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
+	}
 }

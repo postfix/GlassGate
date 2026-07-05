@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/postfix/GlassGate/web"
 )
@@ -15,9 +16,9 @@ type sessionNewResponse struct {
 	BrowserURL string `json:"browser_url"`
 }
 
-// routes registers the Phase 1 route set on the mux using Go 1.22 method +
-// wildcard patterns. The /debug/* endpoints arrive in Phase 2 with real
-// sessions to list and kill.
+// routes registers the route set on the mux using Go 1.22 method + wildcard
+// patterns. Phase 2 adds the /debug/* endpoints (SESS-07) backed by real
+// sessions.
 func (s *Server) routes() {
 	// Static assets (client.js, style.css) from the embedded web FS.
 	static := http.FileServer(http.FS(web.FS))
@@ -27,6 +28,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /session/new", s.handleSessionNew)
 	s.mux.HandleFunc("GET /browser/{session_id}", s.handleBrowser)
 	s.mux.HandleFunc("GET /ws/{session_id}", s.handleWS)
+	s.mux.HandleFunc("GET /debug/sessions", s.handleDebugSessions)
+	s.mux.HandleFunc("POST /debug/kill/{session_id}", s.handleDebugKill)
 }
 
 // handleIndex serves the landing page.
@@ -34,10 +37,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, _ *http.Request) {
 	s.serveAsset(w, "index.html", "text/html; charset=utf-8")
 }
 
-// handleSessionNew mints a session and either redirects to /browser/{id} (303)
-// or returns JSON when the client accepts application/json.
+// handleSessionNew mints a session (launching its Chromium) and either redirects
+// to /browser/{id} (303) or returns JSON when the client accepts
+// application/json. A launch failure returns 500.
 func (s *Server) handleSessionNew(w http.ResponseWriter, r *http.Request) {
-	sess := s.mgr.Create()
+	sess, err := s.mgr.Create()
+	if err != nil {
+		s.log.Error("session create failed", "err", err)
+		http.Error(w, "failed to create session", http.StatusInternalServerError)
+		return
+	}
 	browserURL := "/browser/" + sess.ID
 
 	if strings.Contains(r.Header.Get("Accept"), "application/json") {
@@ -74,5 +83,50 @@ func (s *Server) serveAsset(w http.ResponseWriter, name, contentType string) {
 	w.Header().Set("Content-Type", contentType)
 	if _, err := w.Write(data); err != nil {
 		s.log.Error("write asset failed", "asset", name, "err", err)
+	}
+}
+
+// debugSession is the JSON shape returned by GET /debug/sessions (SESS-07).
+type debugSession struct {
+	ID         string    `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	ProfileDir string    `json:"profile_dir"`
+}
+
+// handleDebugSessions lists the live sessions as JSON (SESS-07): id, timestamps,
+// and profile dir for each.
+func (s *Server) handleDebugSessions(w http.ResponseWriter, _ *http.Request) {
+	sessions := s.mgr.List()
+	out := make([]debugSession, 0, len(sessions))
+	for _, sess := range sessions {
+		out = append(out, debugSession{
+			ID:         sess.ID,
+			CreatedAt:  sess.CreatedAt,
+			ExpiresAt:  sess.ExpiresAt,
+			ProfileDir: sess.ProfileDir,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(out); err != nil {
+		s.log.Error("encode debug sessions failed", "err", err)
+	}
+}
+
+// handleDebugKill force-closes one session (SESS-07): 200 {status:"killed"} if it
+// existed, else 404. Close is idempotent, so a concurrent teardown is harmless.
+func (s *Server) handleDebugKill(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("session_id")
+	if _, ok := s.mgr.Get(id); !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.mgr.Close(id)
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]string{
+		"status":     "killed",
+		"session_id": id,
+	}); err != nil {
+		s.log.Error("encode debug kill response failed", "err", err)
 	}
 }
