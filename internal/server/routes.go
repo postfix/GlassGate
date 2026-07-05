@@ -32,9 +32,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /debug/kill/{session_id}", s.handleDebugKill)
 }
 
-// handleIndex serves the landing page.
-func (s *Server) handleIndex(w http.ResponseWriter, _ *http.Request) {
-	s.serveAsset(w, "index.html", "text/html; charset=utf-8")
+// handleIndex is the kiosk entry point (SPEC §2): GET / creates a new session
+// and redirects straight to /browser/{id} — no menu, no landing page. The site
+// is fixed by --start-url (default https://www.bbc.com) and opens on launch.
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	s.handleSessionNew(w, r)
 }
 
 // handleSessionNew mints a session (launching its Chromium) and either redirects

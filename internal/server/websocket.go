@@ -47,6 +47,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = c.CloseNow() }()
+	// Allow large messages: a 1366×768 JPEG frame (base64-encoded as JSON) can
+	// be 100-300 KB, well above coder/websocket's 32 KB default read limit.
+	// Without this, the client's Read fails on the first frame and the
+	// connection desyncs. 1 MB is ample for POC frames + control messages.
+	c.SetReadLimit(1 << 20) // 1 MB
 
 	// Reconnect handling (Phase 7): a client connecting within the disconnect-
 	// grace window clears the grace deadline and resumes the session. The

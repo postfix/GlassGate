@@ -47,9 +47,11 @@ type Config struct {
 	Security  SecurityConfig  `yaml:"security"`
 }
 
-// ServerConfig is the HTTP listener configuration.
+// ServerConfig is the HTTP listener configuration + the kiosk start URL (SPEC §2:
+// "kiosk mode that opens the defined by cmd flag site").
 type ServerConfig struct {
 	ListenAddr string `yaml:"listen_addr"`
+	StartURL   string `yaml:"start_url"`
 }
 
 // BrowserConfig describes the per-session Chromium (consumed from Phase 2).
@@ -98,6 +100,7 @@ func Defaults() Config {
 	return Config{
 		Server: ServerConfig{
 			ListenAddr: "127.0.0.1:8080",
+			StartURL:   "https://www.bbc.com",
 		},
 		Browser: BrowserConfig{
 			ChromiumPath:       "/usr/bin/chromium",
@@ -143,6 +146,7 @@ func Load(args []string) (Config, error) {
 	listen := fs.String("listen", "", "HTTP listen address (host:port)")
 	chromium := fs.String("chromium", "", "path to the Chromium binary")
 	headless := fs.Bool("headless", false, "run Chromium headless")
+	startURL := fs.String("start-url", "", "URL to open on session start (kiosk mode, default https://www.bbc.com)")
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 
@@ -173,6 +177,8 @@ func Load(args []string) (Config, error) {
 			cfg.Security.AllowPrivateTargets = *allowPrivate
 		case "no-sandbox":
 			cfg.Browser.NoSandbox = *noSandbox
+		case "start-url":
+			cfg.Server.StartURL = *startURL
 		}
 	})
 

@@ -107,7 +107,7 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 		return nil, fmt.Errorf("connect chromium: %w", err)
 	}
 
-	page, err := b.Page(proto.TargetCreateTarget{URL: "about:blank"})
+	page, err := b.Page(proto.TargetCreateTarget{URL: cfg.Server.StartURL})
 	if err != nil {
 		_ = b.Close()
 		stopLauncher()

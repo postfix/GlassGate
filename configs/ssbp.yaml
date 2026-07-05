@@ -1,5 +1,6 @@
 server:
   listen_addr: "127.0.0.1:8080"
+  start_url: "https://www.bbc.com"
 
 browser:
   chromium_path: "/usr/bin/chromium"
