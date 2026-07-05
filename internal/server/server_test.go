@@ -27,9 +27,12 @@ func fakeLaunch(_ config.Config, profileDir, downloadDir string, _ *slog.Logger)
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	mgr := session.New(config.Defaults(), logger)
+	cfg := config.Defaults()
+	cfg.Sessions.RootDir = t.TempDir()
+	mgr := session.New(cfg, logger)
 	mgr.SetLauncher(fakeLaunch)
-	srv := New(config.Defaults(), mgr, logger)
+	t.Cleanup(mgr.Shutdown)
+	srv := New(cfg, mgr, logger)
 	// Shorten WS timing so the ping path is exercised within the test window.
 	srv.pingInterval = 20 * time.Millisecond
 	srv.pingTimeout = time.Second

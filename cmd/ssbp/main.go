@@ -65,6 +65,8 @@ func run(args []string) error {
 		logger.Info("GlassGate shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
+		// Stop the session sweeper goroutine so it does not leak past exit.
+		mgr.Shutdown()
 		return httpServer.Shutdown(shutdownCtx)
 	}
 }

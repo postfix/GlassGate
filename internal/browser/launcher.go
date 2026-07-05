@@ -193,6 +193,12 @@ func (l *Launched) Stop() error {
 	return l.stop()
 }
 
+// SetStop installs a custom teardown function (test seam). It is intended only
+// for fakes that stand in for a real Chromium so tests can assert the "process"
+// was killed without spawning one. Production code never calls it; browser.Launch
+// sets stop internally. fn may be nil to make Stop a no-op.
+func (l *Launched) SetStop(fn func() error) { l.stop = fn }
+
 // DownloadStop returns the Browser-domain download event subscription stop
 // function (Phase 6), or nil if none was wired. The session layer records it via
 // SetDownloadStop so Manager.Close can halt download events before killing the

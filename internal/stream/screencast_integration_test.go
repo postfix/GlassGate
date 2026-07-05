@@ -87,6 +87,7 @@ func TestScreencastAckKeepsStreamAlive(t *testing.T) {
 		for _, s := range m.List() {
 			m.Close(s.ID)
 		}
+		m.Shutdown()
 	})
 
 	sess, err := m.Create()

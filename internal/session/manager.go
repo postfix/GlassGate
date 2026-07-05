@@ -1,12 +1,14 @@
 package session
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -22,26 +24,57 @@ import (
 // lifecycle without a real Chromium.
 type LaunchFunc func(cfg config.Config, profileDir, downloadDir string, log *slog.Logger) (*browser.Launched, error)
 
+// defaultSweepInterval is the cadence at which the Manager's sweeper goroutine
+// reaps idle/absolute/grace-expired sessions (Phase 7). It is overridable per
+// Manager via the sweepInterval field so tests can run with short timeouts.
+const defaultSweepInterval = 5 * time.Second
+
 // Manager is the session registry: a map[string]*Session guarded by an RWMutex.
 // It is the only component allowed to create or destroy sessions, and the only
-// caller of the browser launcher.
+// caller of the browser launcher. A single sweeper goroutine (started in New,
+// stopped on Shutdown) reaps sessions whose idle, absolute, or disconnect-grace
+// timeout has expired.
 type Manager struct {
 	mu       sync.RWMutex
 	sessions map[string]*Session
 	cfg      config.Config
 	log      *slog.Logger
 	launch   LaunchFunc
+	// sweepIntervalNanos is the cadence of the sweeper goroutine (Phase 7) in
+	// nanoseconds, stored atomically so SetSweepInterval can change it
+	// concurrently with the sweeper's read. Tests shorten it to exercise
+	// timeout expiry with short timeouts.
+	sweepIntervalNanos atomic.Int64
+
+	// sweepCtx/sweepCancel bound the sweeper goroutine's lifetime. Shutdown
+	// cancels it; the goroutine exits on the next tick. sweepReset is pulsed
+	// by SetSweepInterval to wake the sweeper immediately so a new interval
+	// takes effect without waiting for the old timer. sweepDone is closed
+	// when the goroutine exits so Shutdown can join it.
+	sweepCtx    context.Context
+	sweepCancel context.CancelFunc
+	sweepReset  chan struct{}
+	sweepDone   chan struct{}
 }
 
 // New builds an empty session manager whose sessions launch a real Chromium via
-// browser.Launch.
+// browser.Launch. It starts the sweeper goroutine (Phase 7) and runs a startup
+// orphan sweep of the sessions root, removing any stale session dirs left by a
+// crashed previous run.
 func New(cfg config.Config, logger *slog.Logger) *Manager {
-	return &Manager{
+	m := &Manager{
 		sessions: make(map[string]*Session),
 		cfg:      cfg,
 		log:      logger,
 		launch:   browser.Launch,
 	}
+	m.sweepIntervalNanos.Store(int64(defaultSweepInterval))
+	m.sweepCtx, m.sweepCancel = context.WithCancel(context.Background())
+	m.sweepReset = make(chan struct{}, 1)
+	m.sweepDone = make(chan struct{})
+	go m.sweep()
+	m.StartupSweep()
+	return m
 }
 
 // SetLauncher overrides the browser-launch function (the ARCHITECTURE §2.6 seam).
@@ -49,13 +82,97 @@ func New(cfg config.Config, logger *slog.Logger) *Manager {
 // a real Chromium; production leaves the browser.Launch default from New.
 func (m *Manager) SetLauncher(fn LaunchFunc) { m.launch = fn }
 
+// SetSweepInterval overrides the sweeper cadence (Phase 7). The sweeper re-reads
+// it each iteration and is woken immediately, so a change takes effect on the
+// next tick — tests call it to shorten the cadence and exercise timeout expiry
+// with short timeouts. Call it before creating sessions whose expiry you want
+// to observe within the test window.
+func (m *Manager) SetSweepInterval(d time.Duration) {
+	m.sweepIntervalNanos.Store(int64(d))
+	// Wake the sweeper so the new interval takes effect immediately instead
+	// of after the old timer elapses. Non-blocking: the channel has a 1-slot
+	// buffer, so a pulse is coalesced if the sweeper has not yet drained it.
+	select {
+	case m.sweepReset <- struct{}{}:
+	default:
+	}
+}
+
+// Shutdown stops the sweeper goroutine (Phase 7). It is idempotent. Call it on
+// server shutdown so the goroutine does not leak. It does NOT close live
+// sessions — the caller is responsible for that (or for letting their timeouts
+// fire, which cannot happen after the sweeper stops).
+func (m *Manager) Shutdown() {
+	m.sweepCancel()
+	<-m.sweepDone
+}
+
+// StartupSweep removes stale session dirs from the sessions root that do not
+// match any live session id (Phase 7). Chromium processes from a crashed server
+// are reaped by Leakless; this sweep handles the lingering dirs. It ONLY sweeps
+// the configured sessions root, never anything else. Logs orphan_sweep with the
+// count of removed dirs.
+func (m *Manager) StartupSweep() {
+	root := m.cfg.Sessions.RootDir
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		// Missing root is not an error: no sessions to sweep, and Launch will
+		// MkdirAll the per-session dirs when a session is created.
+		return
+	}
+	live := make(map[string]struct{})
+	m.mu.RLock()
+	for id := range m.sessions {
+		live[id] = struct{}{}
+	}
+	m.mu.RUnlock()
+
+	var removed int
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() {
+			continue
+		}
+		if _, ok := live[name]; ok {
+			continue
+		}
+		// Only remove dirs that look like session dirs (s_ prefix) so we never
+		// sweep unrelated entries a user may have placed in the root.
+		if !isSessionID(name) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+			m.log.Warn("orphan sweep remove failed",
+				slog.String("dir", name),
+				slog.String("err", err.Error()))
+			continue
+		}
+		removed++
+	}
+	if removed > 0 {
+		applog.Event(m.log, "orphan_sweep", slog.Int("removed", removed))
+	}
+}
+
+// isSessionID reports whether name looks like a session dir id (s_<26 ULID>).
+// It is the guard that keeps StartupSweep from removing unrelated entries.
+func isSessionID(name string) bool {
+	const prefix = "s_"
+	if len(name) != len(prefix)+26 || name[:len(prefix)] != prefix {
+		return false
+	}
+	_, err := ulid.Parse(name[len(prefix):])
+	return err == nil
+}
+
 // Create mints a new session with an "s_"-prefixed ULID, launches an isolated
 // Chromium under {RootDir}/{id} (own profile + download dirs), registers the
-// session, arms the absolute-timeout auto-close, and logs session_created +
-// browser_started. If the launch fails it removes any partial dirs, logs
-// browser_launch_failed, and returns the error WITHOUT registering a half-session
-// (SPEC §14.2 / PITFALLS Pitfall 1). crypto/rand is the ULID entropy source and
-// is safe for concurrent use.
+// session, and logs session_created + browser_started. Idle/absolute/grace
+// timeouts are enforced by the sweeper goroutine (Phase 7), not a per-session
+// timer. If the launch fails it removes any partial dirs, logs
+// browser_launch_failed, and returns the error WITHOUT registering a
+// half-session (SPEC §14.2 / PITFALLS Pitfall 1). crypto/rand is the ULID
+// entropy source and is safe for concurrent use.
 func (m *Manager) Create() (*Session, error) {
 	now := time.Now()
 	id := "s_" + ulid.MustNew(ulid.Timestamp(now), rand.Reader).String()
@@ -99,15 +216,12 @@ func (m *Manager) Create() (*Session, error) {
 	}
 	s.SetDownloadStop(launched.DownloadStop())
 
-	// Register and arm the absolute-timeout timer atomically under the lock: the
-	// session becomes visible in the registry at the same instant s.timer is set,
-	// so Close (which reads the timer under the same lock) never races the arm.
-	// The timer is basic here; the full idle/grace suite is Phase 7.
+	// Register atomically under the lock: the session becomes visible in the
+	// registry at the same instant its fields are fully set, so the sweeper
+	// and Close never observe a half-built session. No per-session timer is
+	// armed here — the sweeper goroutine reaps idle/absolute/grace expiry.
 	m.mu.Lock()
 	m.sessions[id] = s
-	if d := time.Duration(m.cfg.Sessions.AbsoluteTimeout); d > 0 {
-		s.timer = time.AfterFunc(d, func() { m.Close(id) })
-	}
 	m.mu.Unlock()
 
 	applog.Event(m.log, "session_created", slog.String("session_id", id))
@@ -130,9 +244,10 @@ func (m *Manager) Get(id string) (*Session, bool) {
 // Close tears a session down idempotently (SESS-05). Only the caller that flips
 // Closed false->true proceeds; racing disconnect / timeout / explicit-close paths
 // converge on a single teardown. Order (SPEC §6.3 / PITFALLS Pitfall 1): cancel
-// the timer, stop+kill the browser process tree (waits for exit), delete the
-// ephemeral dirs AFTER the process is dead, deregister, and log browser_killed +
-// profile_deleted + session_closed. Every step is nil-safe.
+// the per-session context (stopping every per-session goroutine), stop+kill the
+// browser process tree (waits for exit), delete the ephemeral dirs AFTER the
+// process is dead, deregister, and log browser_killed + profile_deleted +
+// session_closed. Every step is nil-safe.
 func (m *Manager) Close(id string) {
 	m.mu.RLock()
 	s, ok := m.sessions[id]
@@ -143,13 +258,14 @@ func (m *Manager) Close(id string) {
 	if !s.Closed.CompareAndSwap(false, true) {
 		return
 	}
-	// Cancel the absolute-timeout timer under the lock (paired with the arm in
-	// Create). Stop() on an already-fired timer is a harmless no-op.
-	m.mu.Lock()
-	if s.timer != nil {
-		s.timer.Stop()
+	// Cancel the per-session lifecycle context (Phase 7). This stops every
+	// per-session goroutine bound to it: the WS read loop, write pump,
+	// screencast EachEvent, download EachEvent, and the guard router. nil-safe:
+	// a session whose context was never set (only a partially-built session,
+	// which is never registered) is skipped.
+	if s.cancel != nil {
+		s.cancel()
 	}
-	m.mu.Unlock()
 
 	// Stop the CDP screencast (PageStopScreencast + unsubscribe) BEFORE killing
 	// the browser, so no frame arrives after the page is torn down (Pitfall 2).
@@ -196,4 +312,74 @@ func (m *Manager) List() []*Session {
 		out = append(out, s)
 	}
 	return out
+}
+
+// sweep is the single reaper goroutine (Phase 7). Every sweepInterval it scans
+// the live sessions and closes any whose idle, absolute, or disconnect-grace
+// timeout has expired. It exits when sweepCtx is canceled (Shutdown). It reads
+// the session snapshot under the lock then closes outside it (Close takes the
+// lock itself), so a slow teardown never blocks the registry. The interval is
+// re-read each iteration from sweepIntervalNanos; SetSweepInterval pulses
+// sweepReset so a change takes effect immediately (tests shorten it to
+// exercise timeout expiry).
+func (m *Manager) sweep() {
+	defer close(m.sweepDone)
+	for {
+		interval := time.Duration(m.sweepIntervalNanos.Load())
+		if interval <= 0 {
+			interval = defaultSweepInterval
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-m.sweepCtx.Done():
+			timer.Stop()
+			return
+		case <-m.sweepReset:
+			// Drain any stale timer and loop to re-read the new interval.
+			if !timer.Stop() {
+				<-timer.C
+			}
+		case <-timer.C:
+			m.sweepOnce()
+		}
+	}
+}
+
+// sweepOnce performs one sweep pass: snapshot the live sessions and close any
+// whose idle, absolute, or grace timeout has expired.
+func (m *Manager) sweepOnce() {
+	now := time.Now()
+	snapshot := m.List()
+	idle := time.Duration(m.cfg.Sessions.IdleTimeout)
+	abs := time.Duration(m.cfg.Sessions.AbsoluteTimeout)
+	for _, s := range snapshot {
+		if s.Closed.Load() {
+			continue
+		}
+		// Idle expiry: now - LastActivityAt > IdleTimeout.
+		if idle > 0 {
+			last := s.LastActivity()
+			if now.Sub(last) > idle {
+				applog.Event(m.log, "session_idle_timeout",
+					slog.String("session_id", s.ID))
+				m.Close(s.ID)
+				continue
+			}
+		}
+		// Absolute expiry: now - CreatedAt > AbsoluteTimeout.
+		if abs > 0 {
+			if now.Sub(s.CreatedAt) > abs {
+				applog.Event(m.log, "session_absolute_timeout",
+					slog.String("session_id", s.ID))
+				m.Close(s.ID)
+				continue
+			}
+		}
+		// Grace expiry: graceDeadline != 0 && now > graceDeadline.
+		if gd := s.GraceDeadline(); !gd.IsZero() && now.After(gd) {
+			applog.Event(m.log, "session_grace_timeout",
+				slog.String("session_id", s.ID))
+			m.Close(s.ID)
+		}
+	}
 }

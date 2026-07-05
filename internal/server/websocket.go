@@ -23,11 +23,16 @@ type statusMessage struct {
 
 // handleWS upgrades the connection for a known session and runs the two
 // per-connection goroutines: a read loop (this goroutine) and the single write
-// pump. On disconnect it closes the session.
+// pump. On a client disconnect it arms the disconnect-grace window instead of
+// immediately closing the session — the sweeper reaps the session if no client
+// reconnects within DisconnectGrace (Phase 7). A reconnect within the grace
+// window clears the grace deadline and resumes the session.
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
 	sess, ok := s.mgr.Get(id)
-	if !ok {
+	if !ok || sess.Closed.Load() {
+		// Reject: the session is gone or already closing. Close deregisters on
+		// teardown, so a missing session is the normal "closed/gone" case.
 		http.NotFound(w, r)
 		return
 	}
@@ -43,10 +48,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = c.CloseNow() }()
 
-	// A per-connection context. It is deliberately NOT derived from
-	// r.Context(), which is invalid to use after a hijacked WebSocket upgrade.
-	// Canceling it stops the write pump and unblocks the read loop.
-	ctx, cancel := context.WithCancel(context.Background())
+	// Reconnect handling (Phase 7): a client connecting within the disconnect-
+	// grace window clears the grace deadline and resumes the session. The
+	// per-connection goroutines are bound to the session's lifecycle context
+	// (sess.Context()), NOT a fresh context.Background(), so Manager.Close
+	// cancels them all at teardown. The per-connection cancel here only ends
+	// THIS connection's read/write goroutines on disconnect; the session
+	// context outlives it until Close (or the sweeper) tears the session down.
+	sess.ClearGraceDeadline()
+	ctx, cancel := context.WithCancel(sess.Context())
 	defer cancel()
 
 	applog.Event(s.log, "client_connected", slog.String("session_id", id))
@@ -77,13 +87,21 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	s.readLoop(ctx, c, sess)
 
 	// Teardown: stop the pump and wait for it to exit (guaranteeing no in-flight
-	// write) before the graceful close, then close the session.
+	// write) before the graceful close. We do NOT call mgr.Close here — instead
+	// we arm the disconnect-grace window (Phase 7): if no client reconnects
+	// within DisconnectGrace the sweeper closes the session; a reconnect in
+	// that window clears the deadline and resumes.
 	cancel()
 	<-pumpDone
 	_ = c.Close(websocket.StatusNormalClosure, "session closed")
 
 	applog.Event(s.log, "client_disconnected", slog.String("session_id", id))
-	s.mgr.Close(id)
+	if grace := time.Duration(s.cfg.Sessions.DisconnectGrace); grace > 0 {
+		sess.SetGraceDeadline(time.Now().Add(grace))
+	} else {
+		// No grace configured: close immediately (legacy Phase 2 behavior).
+		s.mgr.Close(id)
+	}
 }
 
 // writePump is the single-writer goroutine — the ONLY code that ever calls

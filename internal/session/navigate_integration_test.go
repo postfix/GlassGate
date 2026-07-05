@@ -39,6 +39,7 @@ func newSessionForNav(t *testing.T, cfg config.Config) (*Manager, *Session) {
 		for _, s := range m.List() {
 			m.Close(s.ID)
 		}
+		m.Shutdown()
 	})
 	s, err := m.Create()
 	if err != nil {

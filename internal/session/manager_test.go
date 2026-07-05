@@ -25,10 +25,14 @@ func fakeLauncher(_ config.Config, profileDir, downloadDir string, _ *slog.Logge
 	return &browser.Launched{ProfileDir: profileDir, DownloadDir: downloadDir}, nil
 }
 
-func testManager() *Manager {
+func testManager(t *testing.T) *Manager {
+	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	m := New(config.Defaults(), logger)
+	cfg := config.Defaults()
+	cfg.Sessions.RootDir = t.TempDir()
+	m := New(cfg, logger)
 	m.SetLauncher(fakeLauncher)
+	t.Cleanup(m.Shutdown)
 	return m
 }
 
@@ -43,7 +47,7 @@ func mustCreate(t *testing.T, m *Manager) *Session {
 }
 
 func TestCreateIDFormat(t *testing.T) {
-	m := testManager()
+	m := testManager(t)
 	s := mustCreate(t, m)
 
 	if !strings.HasPrefix(s.ID, "s_") {
@@ -68,11 +72,11 @@ func TestCreateIDFormat(t *testing.T) {
 }
 
 func TestCreatePopulatesDirs(t *testing.T) {
-	m := testManager()
+	m := testManager(t)
 	s := mustCreate(t, m)
 
-	wantProfile := filepath.Join(config.Defaults().Sessions.RootDir, s.ID, "profile")
-	wantDownload := filepath.Join(config.Defaults().Sessions.RootDir, s.ID, "downloads")
+	wantProfile := filepath.Join(m.cfg.Sessions.RootDir, s.ID, "profile")
+	wantDownload := filepath.Join(m.cfg.Sessions.RootDir, s.ID, "downloads")
 	if s.ProfileDir != wantProfile {
 		t.Errorf("ProfileDir = %q, want %q", s.ProfileDir, wantProfile)
 	}
@@ -86,6 +90,7 @@ func TestCreateLaunchFailureDoesNotRegister(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.Sessions.RootDir = t.TempDir()
 	m := New(cfg, logger)
+	t.Cleanup(m.Shutdown)
 	// A launcher that "half-builds" (creates the dir) then fails, mimicking a
 	// Chromium that dies during connect.
 	m.SetLauncher(func(_ config.Config, profileDir, _ string, _ *slog.Logger) (*browser.Launched, error) {
@@ -112,7 +117,7 @@ func TestCreateLaunchFailureDoesNotRegister(t *testing.T) {
 }
 
 func TestCreateUniqueness(t *testing.T) {
-	m := testManager()
+	m := testManager(t)
 	const n = 2000
 	seen := make(map[string]struct{}, n)
 	for range n {
@@ -125,7 +130,7 @@ func TestCreateUniqueness(t *testing.T) {
 }
 
 func TestGetAndClose(t *testing.T) {
-	m := testManager()
+	m := testManager(t)
 	s := mustCreate(t, m)
 
 	got, ok := m.Get(s.ID)
@@ -149,9 +154,14 @@ func TestGetAndClose(t *testing.T) {
 func TestAbsoluteTimeoutClosesSession(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	cfg := config.Defaults()
+	cfg.Sessions.RootDir = t.TempDir()
 	cfg.Sessions.AbsoluteTimeout = config.Duration(30 * time.Millisecond)
 	m := New(cfg, logger)
 	m.SetLauncher(fakeLauncher)
+	// Shorten the sweeper cadence so the absolute timeout is observed within
+	// the test window (Phase 7: the sweeper, not a per-session AfterFunc, reaps).
+	m.SetSweepInterval(20 * time.Millisecond)
+	t.Cleanup(m.Shutdown)
 
 	s := mustCreate(t, m)
 	// Close flips Closed at its start but deregisters at its end; poll on removal
@@ -173,7 +183,7 @@ func TestAbsoluteTimeoutClosesSession(t *testing.T) {
 }
 
 func TestConcurrentCreateClose(t *testing.T) {
-	m := testManager()
+	m := testManager(t)
 	const workers = 32
 	var wg sync.WaitGroup
 	wg.Add(workers)

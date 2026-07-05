@@ -84,6 +84,7 @@ func TestBrowserLaunchIsolationAndCleanup(t *testing.T) {
 		for _, s := range m.List() {
 			m.Close(s.ID)
 		}
+		m.Shutdown()
 	})
 
 	// Two sessions must have live browsers, distinct profile dirs, and distinct
@@ -150,6 +151,7 @@ func TestBrowserCreateCloseCyclesNoOrphans(t *testing.T) {
 		for _, s := range m.List() {
 			m.Close(s.ID)
 		}
+		m.Shutdown()
 	})
 
 	baseline := countProcsUnder(t, cfg.Sessions.RootDir)

@@ -6,6 +6,7 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"sync/atomic"
@@ -28,8 +29,9 @@ type Session struct {
 	LastActivityAt time.Time
 	ExpiresAt      time.Time
 
-	// mu guards LastActivityAt, which navigation-command goroutines update
-	// concurrently via Touch (SPEC §14.2 last-activity tracking).
+	// mu guards LastActivityAt and graceDeadline, which navigation-command
+	// goroutines and the WS connect/disconnect path update concurrently (SPEC
+	// §14.2 last-activity tracking; Phase 7 disconnect-grace).
 	mu sync.Mutex
 
 	Width       int
@@ -84,20 +86,37 @@ type Session struct {
 	downloadStop func()
 	downloadMu   sync.Mutex
 
-	// launched is the browser teardown handle (kills the process tree). timer is
-	// the absolute-timeout auto-close (Phase 2's only timer; the full idle/grace
-	// suite is Phase 7). Both are written once by Manager.Create before the session
-	// is published to the registry and read only under the Manager's lock.
+	// graceDeadline is the disconnect-grace expiry (Phase 7). Zero means the
+	// session is not in a grace window. Set by the WS disconnect path to
+	// now+DisconnectGrace; cleared on reconnect. The sweeper closes sessions
+	// whose grace has expired. Guarded by mu.
+	graceDeadline time.Time
+
+	// ctx is the per-session lifecycle context (Phase 7). Every per-session
+	// goroutine (WS read loop, write pump, screencast EachEvent, download
+	// EachEvent, guard router) is bound to it so a single cancel from Close
+	// stops them all. cancel is nil-safe/idempotent. Both are set once in
+	// newSession before the session is published.
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	// launched is the browser teardown handle (kills the process tree). Written
+	// once by Manager.Create before the session is published to the registry and
+	// read only under the Manager's lock.
 	launched *browser.Launched
-	timer    *time.Timer
 }
 
-// newSession allocates a Session with its outbound mailbox and 1-slot screencast
-// frame mailbox. Only the Manager constructs sessions.
+// newSession allocates a Session with its outbound mailbox, 1-slot screencast
+// frame mailbox, and per-session lifecycle context. Only the Manager constructs
+// sessions. The context is canceled by Manager.Close to stop every per-session
+// goroutine (WS read/write, screencast, download, guard router) at teardown.
 func newSession() *Session {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Session{
 		out:    make(chan []byte, outBufferSize),
 		frames: make(chan []byte, 1),
+		ctx:    ctx,
+		cancel: cancel,
 	}
 }
 
@@ -210,4 +229,46 @@ func (s *Session) stopDownloads() {
 	if stop != nil {
 		stop()
 	}
+}
+
+// Context returns the per-session lifecycle context (Phase 7). Every per-session
+// goroutine (WS read loop, write pump, screencast EachEvent, download EachEvent,
+// guard router) must be bound to this context so a single cancel from Close
+// stops them all. It is never nil.
+func (s *Session) Context() context.Context { return s.ctx }
+
+// GraceDeadline returns the disconnect-grace expiry (Phase 7). A zero time
+// means the session is not in a grace window (no client has disconnected, or a
+// reconnect cleared it). The sweeper closes sessions whose grace has expired.
+func (s *Session) GraceDeadline() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.graceDeadline
+}
+
+// SetGraceDeadline arms the disconnect-grace expiry to d (Phase 7). The WS
+// disconnect path calls it with now+DisconnectGrace; the sweeper closes the
+// session once now > d. A zero d clears the grace window (use ClearGraceDeadline
+// for clarity).
+func (s *Session) SetGraceDeadline(d time.Time) {
+	s.mu.Lock()
+	s.graceDeadline = d
+	s.mu.Unlock()
+}
+
+// ClearGraceDeadline clears the disconnect-grace window (Phase 7). The WS
+// reconnect path calls it to resume a session whose client reconnected within
+// the grace window, so the sweeper no longer closes it.
+func (s *Session) ClearGraceDeadline() {
+	s.mu.Lock()
+	s.graceDeadline = time.Time{}
+	s.mu.Unlock()
+}
+
+// LastActivity reports the last client activity timestamp (SPEC §14.2 idle
+// accounting). The sweeper uses it to detect idle expiry.
+func (s *Session) LastActivity() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.LastActivityAt
 }

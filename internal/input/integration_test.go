@@ -46,6 +46,7 @@ func newPage(t *testing.T, srvURL string) *session.Session {
 		for _, s := range m.List() {
 			m.Close(s.ID)
 		}
+		m.Shutdown()
 	})
 	s, err := m.Create()
 	if err != nil {
