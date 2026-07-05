@@ -1,0 +1,98 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GlassGate Phase-8 fixed workload</title>
+<!--
+  GlassGate Phase-8 fixed workload (PERF-03, D-04).
+
+  A HERMETIC, DETERMINISTIC, rAF-driven animation used to capture the frozen
+  base64-JPEG-over-WebSocket baseline. It loads NO external network resource
+  (no images, fonts, scripts, or fetches): every pixel is a pure function of a
+  monotonically-advancing integer frame counter `t`, seeded at 0, so two runs of
+  the same wall-clock length produce the same sequence of frame CONTENT and thus
+  a reproducible (<10% variance) JPEG stream and a stable corpus.
+
+  Motion (each is a pure function of t -> guarantees a full-viewport repaint
+  every frame, so Chromium's compositor keeps emitting screencast frames rather
+  than painting once and stopping like a static page):
+    - a diagonally-scrolling multi-stop linear gradient (hue advances with t),
+    - a white block sweeping across the viewport,
+    - a large monotonically-advancing frame counter drawn as text.
+
+  There is NO wall-clock or Date-derived content on screen, so frame N always
+  looks identical regardless of when it is rendered. Real motion is driven by
+  the frame counter, not elapsed time.
+
+  Duration: the page runs its rAF loop indefinitely; the harness (perf/runner.go)
+  controls the capture window (default 10s) and the server caps throughput at
+  Streaming.MaxFPS (default 15 fps). At ~compositor rate the counter advances on
+  every repaint; the server-side EveryNthFrame is omitted and a time-based rate
+  limiter enforces the FPS cap (see internal/stream/screencast.go).
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #c { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+(function () {
+  var canvas = document.getElementById("c");
+  var ctx = canvas.getContext("2d", { alpha: false });
+
+  // Fit the canvas backing store to the viewport (the server viewport is fixed
+  // by the session, default 1366x768). Re-fit on resize; content stays a pure
+  // function of the frame counter, so a resize changes only the framing.
+  function fit() {
+    canvas.width = window.innerWidth || 1366;
+    canvas.height = window.innerHeight || 768;
+  }
+  fit();
+  window.addEventListener("resize", fit);
+
+  // Seeded, deterministic frame counter. Everything drawn is derived from `t`;
+  // no randomness, no clock. Exposed for debugging/inspection.
+  var t = 0;
+  window.__ggWorkloadFrame = 0;
+
+  function draw() {
+    var w = canvas.width, h = canvas.height;
+
+    // Diagonally-scrolling gradient whose colour stops rotate with t. The
+    // offset advances every frame so the whole viewport is repainted.
+    var off = (t * 2) % 360;
+    var g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0.0, "hsl(" + (off) + ",90%,45%)");
+    g.addColorStop(0.5, "hsl(" + ((off + 120) % 360) + ",90%,40%)");
+    g.addColorStop(1.0, "hsl(" + ((off + 240) % 360) + ",90%,45%)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // A white block sweeping horizontally (and bobbing vertically), pure f(t).
+    var bw = Math.max(40, (w / 12) | 0);
+    var bh = Math.max(40, (h / 12) | 0);
+    var bx = (t * 9) % (w + bw) - bw;
+    var by = (h - bh) * (0.5 + 0.5 * Math.sin(t / 30));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(bx, by, bw, bh);
+
+    // Monotonically-advancing counter text (advances every frame).
+    var fontPx = Math.max(24, (h / 8) | 0);
+    ctx.fillStyle = "rgba(0,0,0,0.85)";
+    ctx.font = "bold " + fontPx + "px monospace";
+    ctx.textBaseline = "top";
+    ctx.fillText("FRAME " + t, 24, 24);
+
+    t++;
+    window.__ggWorkloadFrame = t;
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

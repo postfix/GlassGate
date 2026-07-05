@@ -1,0 +1,23 @@
+{
+  "schema": "glassgate.webrtc-budget/1",
+  "decision": "D8-cpu-budget-concurrency",
+  "assumption": "A8-1",
+  "targetConcurrency": 4,
+  "fpsCap": 15,
+  "headroomPhysicalCores": 2,
+  "cpuMsPerCoreSecond": 1000,
+  "aggregateCpuMsPerSecond": 2000,
+  "perSessionCpuMsPerSecond": 500,
+  "perSessionCpuMsPerFrameCeiling": 33.333333333333336,
+  "currentBase64EncodeMsPerFrame": {
+    "p50": 0.016658,
+    "p95": 0.025281899999999993
+  },
+  "gate": {
+    "metric": "jpeg_to_vp8_cpu_ms_per_frame_p95",
+    "corpus": "perf/corpus/",
+    "helper": "perf/cmd/cpumsframe",
+    "rule": "GO if measured JPEG-\u003eVP8 p95 CPU-ms/frame \u003c= perSessionCpuMsPerFrameCeiling; else ADJUST (lower targetConcurrency and/or fpsCap per A8-1 fallback — never cancel WebRTC)."
+  },
+  "baselineRef": "perf/baseline-08-base64.json"
+}

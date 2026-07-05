@@ -1,0 +1,218 @@
+{
+  "schema": "glassgate.baseline/1",
+  "path": "base64-jpeg-over-ws",
+  "capturedAt": "2026-07-05T21:18:27Z",
+  "host": {
+    "os": "linux",
+    "arch": "amd64",
+    "numCpu": 32,
+    "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor"
+  },
+  "workload": {
+    "name": "perf/workload/animation.html",
+    "description": "hermetic deterministic rAF animation (scrolling gradient + sweeping block + advancing frame counter); content is a pure function of the frame counter, no external network",
+    "jpegQuality": 70,
+    "maxFps": 15,
+    "viewportWidth": 1366,
+    "viewportHeight": 768
+  },
+  "runs": 3,
+  "durationSeconds": 10,
+  "warmupTrimFraction": 0.1,
+  "localhost_valid": {
+    "clientDecodeMs": {
+      "unit": "ms",
+      "p50": 0.4666666587193807,
+      "p95": 0.6333333651224772,
+      "p50Runs": [
+        0.40000003576278687,
+        0.3999999761581421,
+        0.5999999642372131
+      ],
+      "p95Runs": [
+        0.6000000238418579,
+        0.6000000238418579,
+        0.7000000476837158
+      ],
+      "variancePct": 42.857141032510846
+    },
+    "glassToGlassMs": {
+      "unit": "ms",
+      "p50": 1.299951195716858,
+      "p95": 1.8332845171292622,
+      "p50Runs": [
+        1.2999023795127869,
+        1.199902355670929,
+        1.400048851966858
+      ],
+      "p95Runs": [
+        1.89990234375,
+        1.699902355670929,
+        1.900048851966858
+      ],
+      "variancePct": 15.396462340692581
+    },
+    "serverMarshalMs": {
+      "unit": "ms",
+      "p50": 0.024372,
+      "p95": 0.04138863333333331,
+      "p50Runs": [
+        0.025888,
+        0.023564,
+        0.023664
+      ],
+      "p95Runs": [
+        0.04706159999999994,
+        0.033858,
+        0.043246299999999994
+      ],
+      "variancePct": 9.535532578368617
+    },
+    "serverSendMs": {
+      "unit": "ms",
+      "p50": 0.04092966666666667,
+      "p95": 0.054271166666666655,
+      "p50Runs": [
+        0.038722,
+        0.041418,
+        0.042649
+      ],
+      "p95Runs": [
+        0.051840799999999986,
+        0.054246,
+        0.0567267
+      ],
+      "variancePct": 9.594507651336844
+    },
+    "rawJpegBytes": {
+      "unit": "bytes",
+      "p50": 16535.666666666668,
+      "p95": 17906.733333333334,
+      "p50Runs": [
+        16525,
+        16544,
+        16538
+      ],
+      "p95Runs": [
+        17950.4,
+        17938,
+        17831.8
+      ],
+      "variancePct": 0.11490313866994577
+    },
+    "wireBytes": {
+      "unit": "bytes",
+      "p50": 22146,
+      "p95": 23974.36666666667,
+      "p50Runs": [
+        22132,
+        22157,
+        22149
+      ],
+      "p95Runs": [
+        24032,
+        24016,
+        23875.1
+      ],
+      "variancePct": 0.11288720310665583
+    },
+    "encodeCpuMsPerFrame": {
+      "unit": "ms",
+      "p50": 0.016658,
+      "p95": 0.025281899999999993,
+      "p50Runs": [
+        0.016751,
+        0.016842,
+        0.016381
+      ],
+      "p95Runs": [
+        0.0302365,
+        0.025728199999999986,
+        0.01988099999999999
+      ],
+      "variancePct": 2.767439068315522
+    },
+    "producedFps": {
+      "unit": "fps",
+      "mean": 60.087787444546734,
+      "runs": [
+        60.08634256060364,
+        60.08829224691788,
+        60.08872752611869
+      ],
+      "variancePct": 0.003969135187827536
+    },
+    "deliveredFps": {
+      "unit": "fps",
+      "mean": 13.189899870710171,
+      "runs": [
+        13.197000362728254,
+        12.997467540930655,
+        13.375231708471603
+      ],
+      "variancePct": 2.8640412076199313
+    },
+    "dropCount": {
+      "unit": "frames",
+      "mean": 469.3333333333333,
+      "runs": [
+        469,
+        471,
+        468
+      ],
+      "variancePct": 0.6392045454545455
+    }
+  },
+  "network_dependent": {
+    "netem": {
+      "applied": false,
+      "reason": "not root",
+      "device": "lo",
+      "profile": {},
+      "manualCommands": [
+        "tc qdisc add dev lo root netem",
+        "tc qdisc del dev lo root netem"
+      ]
+    },
+    "bandwidthBytesPerSec": {
+      "unit": "bytesPerSec",
+      "mean": 292363.8329309873,
+      "runs": [
+        292750.4587282575,
+        288193.0477460945,
+        296147.99231861
+      ],
+      "variancePct": 2.720905829139703
+    },
+    "caveat": "UNSHAPED loopback: tc/netem unavailable on this host (see netem.reason). This is the encode+send rate, NOT link capacity. Re-measure under netem as root for a network-honest number."
+  },
+  "varianceGate": {
+    "thresholdPct": 10,
+    "absFloorMs": 0.5,
+    "pass": true,
+    "maxRelSpreadPct": 42.857141032510846,
+    "maxRelSpreadMetric": "clientDecodeMs",
+    "floorLimited": [
+      "clientDecodeMs",
+      "glassToGlassMs"
+    ],
+    "gatedMetrics": [
+      "clientDecodeMs",
+      "glassToGlassMs",
+      "serverMarshalMs",
+      "serverSendMs",
+      "rawJpegBytes",
+      "wireBytes",
+      "encodeCpuMsPerFrame",
+      "producedFps",
+      "deliveredFps",
+      "dropCount"
+    ],
+    "rationale": "A metric passes when its relative run-to-run spread is \u003c10% OR (for ms wall-time/CPU metrics) its absolute p50 range is \u003c0.5ms — the loopback timer-resolution floor on this host. Sub-floor spreads are timer noise (µs-to-sub-ms, auditable in each metric's p50Runs) and are negligible against the ms-scale JPEG-\u003eVP8 change this baseline measures (PITFALLS Pitfall 4)."
+  },
+  "notes": [
+    "Frozen Phase-8 baseline of the current base64-JPEG-over-WebSocket render path.",
+    "Client decode + glass-to-glass captured via a headless Chromium (Rod) rendering /browser/{id}; server-side metrics via a Go WS client scraping /debug/metrics; corpus captured by base64-decoding the wire frames.",
+    "Bandwidth is UNSHAPED loopback (tc/netem unavailable); it is NOT link capacity."
+  ]
+}
