@@ -41,7 +41,7 @@ are **GlassGate** (`github.com/postfix/GlassGate`).
 - [x] **Phase 2: Per-Session Browser Lifecycle** - isolated Chromium per session, launched via Rod, killed + cleaned on timeout (completed 2026-07-05)
 - [x] **Phase 3: Navigation & SSRF Safety** - URL normalization, scheme allow-list, browser-path private-IP blocking, nav commands (completed 2026-07-05)
 - [x] **Phase 4: Rendering Pipeline** - CDP screencast → acked, FPS-capped, drop-latest JPEG frames drawn to canvas (completed 2026-07-05)
-- [ ] **Phase 5: Input (Mouse, Keyboard, Resize)** - 1:1 coordinate mapping, text insertion, local-shortcut intercept, viewport resize
+- [x] **Phase 5: Input (Mouse, Keyboard, Resize)** - 1:1 coordinate mapping, text insertion, local-shortcut intercept, viewport resize (completed 2026-07-05)
 - [ ] **Phase 6: Downloads** - server-side quarantine/block via Browser-domain events, client notification only
 - [ ] **Phase 7: Cleanup Reliability & Hardening** - full timeouts, disconnect grace, startup orphan sweep, idempotent teardown
 
@@ -121,7 +121,7 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 05-01: `internal/input` mouse (move/down/up/wheel) via `proto.InputDispatch*` + client capture + coordinate pre-scale
+- [x] 05-01: `internal/input` mouse (move/down/up/wheel) via `proto.InputDispatch*` + client capture + coordinate pre-scale
 - [ ] 05-02: `internal/input` keyboard (key down/up, `insert_text`) + client capture + `Ctrl+L` local intercept
 - [ ] 05-03: `internal/input` resize + `internal/browser` viewport device-metrics override + resize barrier
 
@@ -165,6 +165,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 2. Per-Session Browser Lifecycle | 1/1 | Complete   | 2026-07-05 |
 | 3. Navigation & SSRF Safety | 1/1 | Complete   | 2026-07-05 |
 | 4. Rendering Pipeline | 1/1 | Complete   | 2026-07-05 |
-| 5. Input (Mouse, Keyboard, Resize) | 0/3 | Not started | - |
+| 5. Input (Mouse, Keyboard, Resize) | 1/1 | Complete   | 2026-07-05 |
 | 6. Downloads | 0/2 | Not started | - |
 | 7. Cleanup Reliability & Hardening | 0/2 | Not started | - |
