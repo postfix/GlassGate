@@ -1,0 +1,129 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestDefaults(t *testing.T) {
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatalf("Load(nil): %v", err)
+	}
+	if got := cfg.Server.ListenAddr; got != "127.0.0.1:8080" {
+		t.Errorf("ListenAddr = %q, want 127.0.0.1:8080", got)
+	}
+	if got := time.Duration(cfg.Sessions.IdleTimeout); got != 10*time.Minute {
+		t.Errorf("IdleTimeout = %v, want 10m", got)
+	}
+	if got := time.Duration(cfg.Sessions.AbsoluteTimeout); got != 60*time.Minute {
+		t.Errorf("AbsoluteTimeout = %v, want 60m", got)
+	}
+	if got := time.Duration(cfg.Sessions.DisconnectGrace); got != 30*time.Second {
+		t.Errorf("DisconnectGrace = %v, want 30s", got)
+	}
+	if cfg.Security.AllowPrivateTargets {
+		t.Error("AllowPrivateTargets = true, want false")
+	}
+	if got := cfg.Security.AllowedSchemes; len(got) != 2 || got[0] != "http" || got[1] != "https" {
+		t.Errorf("AllowedSchemes = %v, want [http https]", got)
+	}
+	if got := cfg.Browser.DefaultWidth; got != 1366 {
+		t.Errorf("DefaultWidth = %d, want 1366", got)
+	}
+}
+
+// writeConfig writes a YAML file into a temp dir and returns its path.
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "ssbp.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return path
+}
+
+func TestYAMLOverridesDefaults(t *testing.T) {
+	path := writeConfig(t, `
+server:
+  listen_addr: "0.0.0.0:9999"
+sessions:
+  idle_timeout: "5m"
+security:
+  allow_private_targets: true
+  allowed_schemes:
+    - "https"
+`)
+	cfg, err := Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Server.ListenAddr; got != "0.0.0.0:9999" {
+		t.Errorf("ListenAddr = %q, want 0.0.0.0:9999 (YAML override)", got)
+	}
+	if got := time.Duration(cfg.Sessions.IdleTimeout); got != 5*time.Minute {
+		t.Errorf("IdleTimeout = %v, want 5m (YAML override)", got)
+	}
+	if !cfg.Security.AllowPrivateTargets {
+		t.Error("AllowPrivateTargets = false, want true (YAML override)")
+	}
+	if got := cfg.Security.AllowedSchemes; len(got) != 1 || got[0] != "https" {
+		t.Errorf("AllowedSchemes = %v, want [https] (YAML override)", got)
+	}
+	// A field absent from YAML must retain its default.
+	if got := time.Duration(cfg.Sessions.AbsoluteTimeout); got != 60*time.Minute {
+		t.Errorf("AbsoluteTimeout = %v, want 60m (default retained)", got)
+	}
+	if got := cfg.Browser.ChromiumPath; got != "/usr/bin/chromium" {
+		t.Errorf("ChromiumPath = %q, want /usr/bin/chromium (default retained)", got)
+	}
+}
+
+func TestFlagOverridesYAML(t *testing.T) {
+	path := writeConfig(t, `
+server:
+  listen_addr: "0.0.0.0:9999"
+browser:
+  chromium_path: "/opt/chrome"
+security:
+  allow_private_targets: false
+`)
+	cfg, err := Load([]string{
+		"--config", path,
+		"--listen", "127.0.0.1:7000",
+		"--chromium", "/usr/bin/google-chrome",
+		"--allow-private-targets",
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Server.ListenAddr; got != "127.0.0.1:7000" {
+		t.Errorf("ListenAddr = %q, want 127.0.0.1:7000 (flag override)", got)
+	}
+	if got := cfg.Browser.ChromiumPath; got != "/usr/bin/google-chrome" {
+		t.Errorf("ChromiumPath = %q, want /usr/bin/google-chrome (flag override)", got)
+	}
+	if !cfg.Security.AllowPrivateTargets {
+		t.Error("AllowPrivateTargets = false, want true (flag override beats YAML false)")
+	}
+}
+
+func TestAbsentConfigFileIsDefaults(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing})
+	if err != nil {
+		t.Fatalf("Load with missing config: %v", err)
+	}
+	if got := cfg.Server.ListenAddr; got != "127.0.0.1:8080" {
+		t.Errorf("ListenAddr = %q, want default 127.0.0.1:8080", got)
+	}
+}
+
+func TestBadDurationIsError(t *testing.T) {
+	path := writeConfig(t, "sessions:\n  idle_timeout: \"not-a-duration\"\n")
+	if _, err := Load([]string{"--config", path}); err == nil {
+		t.Fatal("Load with invalid duration: want error, got nil")
+	}
+}

@@ -1,0 +1,173 @@
+// Package config loads GlassGate's typed configuration from built-in defaults,
+// an optional YAML file, and explicitly-set CLI flags (SPEC §17).
+//
+// Precedence (lowest to highest): built-in defaults -> YAML file (if it exists)
+// -> flags that were explicitly set on the command line. A missing config file
+// is not an error; the server runs on defaults alone.
+package config
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Duration is a time.Duration that decodes from a YAML string such as "10m" or
+// "30s" via time.ParseDuration. The zero value is a zero duration.
+type Duration time.Duration
+
+// UnmarshalYAML parses a duration string ("10m", "60m", "30s") into d.
+func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
+	var s string
+	if err := node.Decode(&s); err != nil {
+		return err
+	}
+	parsed, err := time.ParseDuration(s)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q: %w", s, err)
+	}
+	*d = Duration(parsed)
+	return nil
+}
+
+// String renders the duration in Go's canonical form.
+func (d Duration) String() string { return time.Duration(d).String() }
+
+// Config mirrors the SPEC §17 config file, one nested struct per top-level key.
+type Config struct {
+	Server    ServerConfig    `yaml:"server"`
+	Browser   BrowserConfig   `yaml:"browser"`
+	Sessions  SessionsConfig  `yaml:"sessions"`
+	Streaming StreamingConfig `yaml:"streaming"`
+	Downloads DownloadsConfig `yaml:"downloads"`
+	Security  SecurityConfig  `yaml:"security"`
+}
+
+// ServerConfig is the HTTP listener configuration.
+type ServerConfig struct {
+	ListenAddr string `yaml:"listen_addr"`
+}
+
+// BrowserConfig describes the per-session Chromium (consumed from Phase 2).
+type BrowserConfig struct {
+	ChromiumPath       string  `yaml:"chromium_path"`
+	DefaultWidth       int     `yaml:"default_width"`
+	DefaultHeight      int     `yaml:"default_height"`
+	DefaultDeviceScale float64 `yaml:"default_device_scale"`
+	Headless           bool    `yaml:"headless"`
+}
+
+// SessionsConfig holds the session root directory and lifecycle timeouts.
+type SessionsConfig struct {
+	RootDir         string   `yaml:"root_dir"`
+	IdleTimeout     Duration `yaml:"idle_timeout"`
+	AbsoluteTimeout Duration `yaml:"absolute_timeout"`
+	DisconnectGrace Duration `yaml:"disconnect_grace"`
+}
+
+// StreamingConfig describes the screencast parameters (consumed from Phase 4).
+type StreamingConfig struct {
+	Format             string `yaml:"format"`
+	Quality            int    `yaml:"quality"`
+	MaxFPS             int    `yaml:"max_fps"`
+	DropFramesWhenSlow bool   `yaml:"drop_frames_when_slow"`
+}
+
+// DownloadsConfig describes the download policy (consumed from a later phase).
+type DownloadsConfig struct {
+	Mode          string `yaml:"mode"`
+	MaxFileSizeMB int    `yaml:"max_file_size_mb"`
+}
+
+// SecurityConfig holds the SSRF/scheme policy (consumed from a later phase).
+type SecurityConfig struct {
+	AllowPrivateTargets bool     `yaml:"allow_private_targets"`
+	AllowedSchemes      []string `yaml:"allowed_schemes"`
+}
+
+// Defaults returns the built-in configuration (the SPEC §17 defaults). The
+// server is fully runnable from these values with no config file present.
+func Defaults() Config {
+	return Config{
+		Server: ServerConfig{
+			ListenAddr: "127.0.0.1:8080",
+		},
+		Browser: BrowserConfig{
+			ChromiumPath:       "/usr/bin/chromium",
+			DefaultWidth:       1366,
+			DefaultHeight:      768,
+			DefaultDeviceScale: 1,
+			Headless:           false,
+		},
+		Sessions: SessionsConfig{
+			RootDir:         "/tmp/ssbp/sessions",
+			IdleTimeout:     Duration(10 * time.Minute),
+			AbsoluteTimeout: Duration(60 * time.Minute),
+			DisconnectGrace: Duration(30 * time.Second),
+		},
+		Streaming: StreamingConfig{
+			Format:             "jpeg",
+			Quality:            70,
+			MaxFPS:             15,
+			DropFramesWhenSlow: true,
+		},
+		Downloads: DownloadsConfig{
+			Mode:          "quarantine",
+			MaxFileSizeMB: 100,
+		},
+		Security: SecurityConfig{
+			AllowPrivateTargets: false,
+			AllowedSchemes:      []string{"http", "https"},
+		},
+	}
+}
+
+// Load resolves the configuration from args (typically os.Args[1:]). It starts
+// from Defaults(), overlays the YAML file at --config when that file exists, and
+// finally applies any flags that were explicitly set on the command line.
+//
+// Flags: --config, --listen, --chromium, --headless, --allow-private-targets.
+func Load(args []string) (Config, error) {
+	cfg := Defaults()
+
+	fs := flag.NewFlagSet("ssbp", flag.ContinueOnError)
+	configPath := fs.String("config", "configs/ssbp.yaml", "path to the YAML config file")
+	listen := fs.String("listen", "", "HTTP listen address (host:port)")
+	chromium := fs.String("chromium", "", "path to the Chromium binary")
+	headless := fs.Bool("headless", false, "run Chromium headless")
+	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
+
+	if err := fs.Parse(args); err != nil {
+		return Config{}, err
+	}
+
+	// Overlay YAML if the file exists. Absent file is not an error.
+	if data, err := os.ReadFile(*configPath); err == nil {
+		if err := yaml.Unmarshal(data, &cfg); err != nil {
+			return Config{}, fmt.Errorf("parse config %s: %w", *configPath, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Config{}, fmt.Errorf("read config %s: %w", *configPath, err)
+	}
+
+	// Explicitly-set flags win over defaults and YAML. flag.Visit only iterates
+	// flags that were actually present on the command line.
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "listen":
+			cfg.Server.ListenAddr = *listen
+		case "chromium":
+			cfg.Browser.ChromiumPath = *chromium
+		case "headless":
+			cfg.Browser.Headless = *headless
+		case "allow-private-targets":
+			cfg.Security.AllowPrivateTargets = *allowPrivate
+		}
+	})
+
+	return cfg, nil
+}
