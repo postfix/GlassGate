@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
@@ -75,12 +76,16 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 		return func() {}, nil
 	}
 
-	everyNth := everyNthFrame(cfg.Streaming.MaxFPS)
+	// Omit EveryNthFrame (set to nil = emit on every repaint). With EveryNthFrame>1
+	// a static page (e.g. example.com) repaints once on load then stops — the Nth-
+	// frame throttle skips that single repaint and NO frames are emitted, which
+	// breaks the POC for any non-animated page. Instead, emit on every compositor
+	// repaint and cap throughput with a time-based rate limiter below (MaxFPS).
+	// The 1-slot latest-wins mailbox + the WS write rate naturally bound output.
 	quality := cfg.Streaming.Quality
 	start := proto.PageStartScreencast{
-		Format:        proto.PageStartScreencastFormatJpeg,
-		Quality:       &quality,
-		EveryNthFrame: &everyNth,
+		Format:  proto.PageStartScreencastFormatJpeg,
+		Quality: &quality,
 	}
 	if err := start.Call(page); err != nil {
 		return nil, fmt.Errorf("start screencast: %w", err)
@@ -94,15 +99,36 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 	evPage := page.Context(ctx)
 
 	var seq atomic.Uint64
+	// Time-based FPS cap: the minimum interval between delivered frames. With
+	// EveryNthFrame omitted (every repaint emits), this limiter caps throughput
+	// at MaxFPS while still delivering the first frame of a static page. A zero
+	// or negative MaxFPS disables the cap.
+	var minInterval time.Duration
+	if cfg.Streaming.MaxFPS > 0 {
+		minInterval = time.Second / time.Duration(cfg.Streaming.MaxFPS)
+	}
+	var lastSend atomic.Int64 // unixNano of the last delivered frame
 	wait := evPage.EachEvent(func(e *proto.PageScreencastFrame) {
 		// 1) ACK FIRST — mandatory. Without this Chromium stops emitting frames
 		//    after the first one (Pitfall 2). A failed ack means the page/session
 		//    is going away; stop delivering this frame.
-		if err := (proto.PageScreencastFrameAck{SessionID: e.SessionID}).Call(page); err != nil {
+		if err := (proto.PageScreencastFrameAck{SessionID: e.SessionID}.Call(page)); err != nil {
 			return
 		}
 
-		// 2) Build the Option A frame envelope. The frame image is at device
+		// 2) Time-based rate limit: skip this frame if it arrived too soon after
+		//    the last delivered one. The first frame always passes (lastSend=0).
+		//    Always ack (above) even when skipping, so Chromium keeps emitting.
+		if minInterval > 0 {
+			now := time.Now().UnixNano()
+			last := lastSend.Load()
+			if now-last < int64(minInterval) {
+				return // drop — too soon; the latest-wins mailbox keeps the newest
+			}
+			lastSend.Store(now)
+		}
+
+		// 3) Build the Option A frame envelope. The frame image is at device
 		//    resolution (no MaxWidth/MaxHeight downscale), so the device dims are
 		//    the canvas dims. Metadata is present for real frames; guard anyway.
 		var w, h int
@@ -124,7 +150,7 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			return
 		}
 
-		// 3) Latest-wins hand-off — never blocks the CDP event loop (§14.5).
+		// 4) Latest-wins hand-off — never blocks the CDP event loop (§14.5).
 		sess.SendFrame(b)
 	})
 	go wait()
