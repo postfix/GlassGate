@@ -30,11 +30,11 @@
 
   // --- Canvas + resolution --------------------------------------------------
   // Detect the client's actual display resolution and send it to the server
-  so the Chromium viewport matches. We use screen.width/height (the physical
-  display resolution) × devicePixelRatio so a 3440×1440 monitor renders at
-  3440×1440, not 1366×768. The canvas backing store will be set to the frame
-  dimensions (which match the server viewport), and CSS stretches it to fill
-  the window — crisp because the backing store is at display resolution.
+  // so the Chromium viewport matches. We use screen.width/height (the physical
+  // display resolution) × devicePixelRatio so a 3440×1440 monitor renders at
+  // 3440×1440, not 1366×768. The canvas backing store will be set to the frame
+  // dimensions (which match the server viewport), and CSS stretches it to fill
+  // the window — crisp because the backing store is at display resolution.
   function displayResolution() {
     // screen.width/height is the display's CSS pixels; multiply by DPR for the
     // physical pixel count the server should render at. Fall back to
