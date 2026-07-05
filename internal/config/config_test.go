@@ -127,3 +127,36 @@ func TestBadDurationIsError(t *testing.T) {
 		t.Fatal("Load with invalid duration: want error, got nil")
 	}
 }
+
+func TestMetricsDefaultOff(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Metrics.Enabled {
+		t.Error("Metrics.Enabled = true, want false by default")
+	}
+}
+
+func TestMetricsFlagEnables(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing, "--metrics"})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Metrics.Enabled {
+		t.Error("Metrics.Enabled = false, want true with --metrics")
+	}
+}
+
+func TestMetricsYAMLEnables(t *testing.T) {
+	path := writeConfig(t, "metrics:\n  enabled: true\n")
+	cfg, err := Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Metrics.Enabled {
+		t.Error("Metrics.Enabled = false, want true from YAML")
+	}
+}

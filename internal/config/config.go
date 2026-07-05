@@ -45,6 +45,7 @@ type Config struct {
 	Streaming StreamingConfig `yaml:"streaming"`
 	Downloads DownloadsConfig `yaml:"downloads"`
 	Security  SecurityConfig  `yaml:"security"`
+	Metrics   MetricsConfig   `yaml:"metrics"`
 }
 
 // ServerConfig is the HTTP listener configuration + the kiosk start URL (SPEC §2:
@@ -94,6 +95,14 @@ type SecurityConfig struct {
 	AllowedSchemes      []string `yaml:"allowed_schemes"`
 }
 
+// MetricsConfig toggles per-session performance instrumentation (Phase 8,
+// PERF-01/02). Default OFF: with Enabled false the /debug/metrics endpoint is
+// not registered and every session uses a no-op recorder, so the render hot
+// path is untouched.
+type MetricsConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 // Defaults returns the built-in configuration (the SPEC §17 defaults). The
 // server is fully runnable from these values with no config file present.
 func Defaults() Config {
@@ -130,6 +139,9 @@ func Defaults() Config {
 			AllowPrivateTargets: false,
 			AllowedSchemes:      []string{"http", "https"},
 		},
+		Metrics: MetricsConfig{
+			Enabled: false,
+		},
 	}
 }
 
@@ -137,7 +149,7 @@ func Defaults() Config {
 // from Defaults(), overlays the YAML file at --config when that file exists, and
 // finally applies any flags that were explicitly set on the command line.
 //
-// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets.
+// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets, --start-url, --metrics.
 func Load(args []string) (Config, error) {
 	cfg := Defaults()
 
@@ -149,6 +161,7 @@ func Load(args []string) (Config, error) {
 	startURL := fs.String("start-url", "", "URL to open on session start (kiosk mode, default https://www.bbc.com)")
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
+	metricsEnabled := fs.Bool("metrics", false, "enable per-session performance metrics (/debug/metrics endpoint + session-end summary log)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -179,6 +192,8 @@ func Load(args []string) (Config, error) {
 			cfg.Browser.NoSandbox = *noSandbox
 		case "start-url":
 			cfg.Server.StartURL = *startURL
+		case "metrics":
+			cfg.Metrics.Enabled = *metricsEnabled
 		}
 	})
 

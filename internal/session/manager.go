@@ -16,6 +16,7 @@ import (
 	"github.com/postfix/GlassGate/internal/browser"
 	"github.com/postfix/GlassGate/internal/config"
 	applog "github.com/postfix/GlassGate/internal/log"
+	"github.com/postfix/GlassGate/internal/metrics"
 )
 
 // LaunchFunc is the browser-launch seam (research/ARCHITECTURE §2.6: session
@@ -206,6 +207,10 @@ func (m *Manager) Create() (*Session, error) {
 	s.Page = launched.Page
 	s.launched = launched
 	s.AllowPrivateTargets = m.cfg.Security.AllowPrivateTargets
+	// Per-session performance recorder (Phase 8): live when the metrics toggle
+	// is on, else a cost-free no-op. Set before the session is published so the
+	// screencast callback and write pump always see a stable, non-nil recorder.
+	s.metrics = metrics.New(m.cfg.Metrics.Enabled)
 
 	// Wire the Browser-domain download interceptor (Phase 6): the Manager's
 	// Send field is the session's WS enqueue (single write pump, SPEC §14.5),
@@ -301,6 +306,32 @@ func (m *Manager) Close(id string) {
 	m.mu.Unlock()
 
 	applog.Event(m.log, "session_closed", slog.String("session_id", id))
+
+	// Session-end performance summary (Phase 8, D-01). Emitted only when metrics
+	// are enabled — the durable per-session record alongside the scrape endpoint.
+	// The per-session goroutines are already stopped (context canceled,
+	// screencast unsubscribed above), so the recorder is quiescent and the
+	// snapshot is stable.
+	if m.cfg.Metrics.Enabled {
+		snap := s.Metrics().Snapshot()
+		applog.Event(m.log, "session_metrics",
+			slog.String("session_id", id),
+			slog.Uint64("frames_produced", snap.Counts.FramesProduced),
+			slog.Uint64("frames_delivered", snap.Counts.FramesDelivered),
+			slog.Uint64("frames_dropped", snap.Counts.FramesDropped),
+			slog.Uint64("bytes_sent_total", snap.Counts.BytesSentTotal),
+			slog.Float64("window_seconds", snap.WindowSeconds),
+			slog.Float64("produced_fps", snap.LocalhostValid.ProducedFPS),
+			slog.Float64("delivered_fps", snap.LocalhostValid.DeliveredFPS),
+			slog.Float64("raw_size_p50", snap.LocalhostValid.RawSizeBytes.P50),
+			slog.Float64("wire_size_p50", snap.LocalhostValid.WireSizeBytes.P50),
+			slog.Float64("marshal_ms_p50", snap.LocalhostValid.MarshalMS.P50),
+			slog.Float64("marshal_ms_p95", snap.LocalhostValid.MarshalMS.P95),
+			slog.Float64("send_ms_p50", snap.LocalhostValid.SendMS.P50),
+			slog.Float64("send_ms_p95", snap.LocalhostValid.SendMS.P95),
+			slog.Float64("bandwidth_bytes_per_sec", snap.NetworkDependent.BandwidthBytesPerSec),
+		)
+	}
 }
 
 // List returns a snapshot of the live sessions.

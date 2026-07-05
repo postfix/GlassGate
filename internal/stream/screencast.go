@@ -116,6 +116,11 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			return
 		}
 
+		// Count every acked frame as produced (PERF-01). The ack above means
+		// Chromium handed us a real frame; what happens to it after (rate-limit
+		// skip, mailbox drop, or delivery) is tracked separately.
+		sess.Metrics().RecordProduced()
+
 		// 2) Time-based rate limit: skip this frame if it arrived too soon after
 		//    the last delivered one. The first frame always passes (lastSend=0).
 		//    Always ack (above) even when skipping, so Chromium keeps emitting.
@@ -123,7 +128,8 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			now := time.Now().UnixNano()
 			last := lastSend.Load()
 			if now-last < int64(minInterval) {
-				return // drop — too soon; the latest-wins mailbox keeps the newest
+				sess.Metrics().RecordDropped() // rate-limit skip is a drop (PERF-02)
+				return                         // too soon; the latest-wins mailbox keeps the newest
 			}
 			lastSend.Store(now)
 		}
@@ -144,11 +150,17 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			Height: h,
 			Data:   e.Data,
 		}
+		// Time json.Marshal — the base64-encode CPU seam (PERF-01). time.Now uses
+		// the monotonic clock, so the delta is unaffected by wall-clock changes.
+		marshalStart := time.Now()
 		b, err := json.Marshal(msg)
+		marshalNS := time.Since(marshalStart).Nanoseconds()
 		if err != nil {
 			log.Warn("screencast frame marshal failed", slog.String("err", err.Error()))
 			return
 		}
+		// len(e.Data) is the raw JPEG; len(b) is the base64-inflated wire size.
+		sess.Metrics().RecordEncoded(len(e.Data), len(b), marshalNS)
 
 		// 4) Latest-wins hand-off — never blocks the CDP event loop (§14.5).
 		sess.SendFrame(b)

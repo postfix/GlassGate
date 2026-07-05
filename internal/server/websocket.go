@@ -147,11 +147,17 @@ func (s *Server) writePump(ctx context.Context, c *websocket.Conn, sess *session
 			}
 		case f := <-frames:
 			wctx, wcancel := context.WithTimeout(ctx, s.writeTimeout)
+			writeStart := time.Now()
 			err := c.Write(wctx, websocket.MessageText, f)
+			sendNS := time.Since(writeStart).Nanoseconds()
 			wcancel()
 			if err != nil {
 				return
 			}
+			// Delivered frame (PERF-01/02): recorded only on a successful write,
+			// so framesDelivered counts frames the client actually received. This
+			// pump stays the single writer — timing only, no new writer.
+			sess.Metrics().RecordSent(len(f), sendNS)
 		case <-ticker.C:
 			pctx, pcancel := context.WithTimeout(ctx, s.pingTimeout)
 			err := c.Ping(pctx)

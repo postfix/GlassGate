@@ -15,6 +15,7 @@ import (
 	"github.com/go-rod/rod"
 
 	"github.com/postfix/GlassGate/internal/browser"
+	"github.com/postfix/GlassGate/internal/metrics"
 )
 
 // outBufferSize bounds the per-session outbound mailbox. Control-message volume
@@ -104,6 +105,13 @@ type Session struct {
 	// once by Manager.Create before the session is published to the registry and
 	// read only under the Manager's lock.
 	launched *browser.Launched
+
+	// metrics is the per-session performance recorder (Phase 8, PERF-01/02). It
+	// is set at creation from the config toggle: a live recorder when metrics
+	// are enabled, else a cost-free no-op. It is never nil (newSession seeds a
+	// no-op) and is written once by Manager.Create before the session is
+	// published, then only read via Metrics(), so it needs no lock.
+	metrics metrics.Recorder
 }
 
 // newSession allocates a Session with its outbound mailbox, 1-slot screencast
@@ -113,10 +121,11 @@ type Session struct {
 func newSession() *Session {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Session{
-		out:    make(chan []byte, outBufferSize),
-		frames: make(chan []byte, 1),
-		ctx:    ctx,
-		cancel: cancel,
+		out:     make(chan []byte, outBufferSize),
+		frames:  make(chan []byte, 1),
+		ctx:     ctx,
+		cancel:  cancel,
+		metrics: metrics.New(false), // no-op until Manager.Create sets it from config
 	}
 }
 
@@ -125,6 +134,12 @@ func newSession() *Session {
 func (s *Session) Outbound() <-chan []byte {
 	return s.out
 }
+
+// Metrics returns the per-session performance recorder (Phase 8). It is never
+// nil — a session with metrics disabled holds a cost-free no-op recorder — so
+// callers on the hot path (screencast callback, write pump, SendFrame) record
+// unconditionally without a nil check.
+func (s *Session) Metrics() metrics.Recorder { return s.metrics }
 
 // Send marshals v to JSON and enqueues it for the write pump. It is
 // non-blocking: if the mailbox is full it drops the oldest queued message to
@@ -169,6 +184,8 @@ func (s *Session) SendFrame(b []byte) {
 		// Slot full: drop the stale undelivered frame, then enqueue the newest.
 		select {
 		case <-s.frames:
+			// A stale, undelivered frame was discarded — the PERF-02 drop.
+			s.metrics.RecordDropped()
 		default:
 		}
 		select {

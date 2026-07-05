@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/postfix/GlassGate/internal/metrics"
 	"github.com/postfix/GlassGate/web"
 )
 
@@ -30,6 +31,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /ws/{session_id}", s.handleWS)
 	s.mux.HandleFunc("GET /debug/sessions", s.handleDebugSessions)
 	s.mux.HandleFunc("POST /debug/kill/{session_id}", s.handleDebugKill)
+	// Performance metrics endpoint (Phase 8, D-02). Registered ONLY when the
+	// config toggle is on; when off it is never registered, so a request to
+	// /debug/metrics 404s and the default hot path is untouched.
+	if s.cfg.Metrics.Enabled {
+		s.mux.HandleFunc("GET /debug/metrics", s.handleDebugMetrics)
+	}
 }
 
 // handleIndex is the kiosk entry point (SPEC §2): GET / creates a new session
@@ -130,5 +137,31 @@ func (s *Server) handleDebugKill(w http.ResponseWriter, r *http.Request) {
 		"session_id": id,
 	}); err != nil {
 		s.log.Error("encode debug kill response failed", "err", err)
+	}
+}
+
+// debugMetrics is the JSON shape returned by GET /debug/metrics (Phase 8): the
+// session id followed by the flattened per-session Snapshot (the embedded field
+// is anonymous and untagged, so its fields promote to the top-level object).
+type debugMetrics struct {
+	SessionID string `json:"session_id"`
+	metrics.Snapshot
+}
+
+// handleDebugMetrics lists per-session performance snapshots as JSON, mirroring
+// handleDebugSessions. Snapshot computes percentiles off the hot path, so this
+// scrape never perturbs the render loop. Registered only when metrics are on.
+func (s *Server) handleDebugMetrics(w http.ResponseWriter, _ *http.Request) {
+	sessions := s.mgr.List()
+	out := make([]debugMetrics, 0, len(sessions))
+	for _, sess := range sessions {
+		out = append(out, debugMetrics{
+			SessionID: sess.ID,
+			Snapshot:  sess.Metrics().Snapshot(),
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(out); err != nil {
+		s.log.Error("encode debug metrics failed", "err", err)
 	}
 }
