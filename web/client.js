@@ -28,41 +28,28 @@
     return;
   }
 
-  // --- Canvas + resolution --------------------------------------------------
-  // Detect the client's actual display resolution and send it to the server
-  // so the Chromium viewport matches. We use screen.width/height (the physical
-  // display resolution) × devicePixelRatio so a 3440×1440 monitor renders at
-  // 3440×1440, not 1366×768. The canvas backing store will be set to the frame
-  // dimensions (which match the server viewport), and CSS stretches it to fill
-  // the window — crisp because the backing store is at display resolution.
-  function displayResolution() {
-    // screen.width/height is the display's CSS pixels; multiply by DPR for the
-    // physical pixel count the server should render at. Fall back to
-    // innerWidth/Height if screen is unavailable.
-    var sw = screen.width || window.innerWidth;
-    var sh = screen.height || window.innerHeight;
-    var dpr = window.devicePixelRatio || 1;
-    return {
-      width: Math.max(1, Math.floor(sw * dpr)),
-      height: Math.max(1, Math.floor(sh * dpr)),
-      dpr: dpr,
-    };
-  }
-
-  // Also track the window inner size for resize events (user resizes the
-  // browser window — the server viewport should follow).
-  function windowSize() {
+  // --- Viewport ------------------------------------------------------------
+  // Mirror the client's BROWSER-WINDOW viewport (not the whole monitor) so the
+  // server-side Chromium lays out the page exactly as a local browser would.
+  // window.innerWidth/innerHeight are CSS pixels and already reflect browser
+  // zoom and window size — sending the full monitor resolution (screen.width)
+  // makes wide sites like BBC render their content in a huge viewport and
+  // centre it with big empty margins. devicePixelRatio is sent as the device
+  // scale factor so Chromium renders at the client's physical pixel density
+  // (crisp on HiDPI) without changing the CSS layout width.
+  function viewportSize() {
     return {
       width: Math.max(1, Math.floor(window.innerWidth)),
       height: Math.max(1, Math.floor(window.innerHeight)),
+      dpr: window.devicePixelRatio || 1,
     };
   }
 
-  const initRes = displayResolution();
-  // The canvas backing store starts at the display resolution; the first frame
-  // from the server (after it applies the resize) will match.
-  canvas.width = initRes.width;
-  canvas.height = initRes.height;
+  const initVP = viewportSize();
+  // Canvas backing store starts at the CSS viewport; drawFrame resizes it to the
+  // server frame's actual (device-pixel) dimensions once frames arrive.
+  canvas.width = initVP.width;
+  canvas.height = initVP.height;
   ctx.fillStyle = "#1e1e1e";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -75,14 +62,14 @@
 
   ws.addEventListener("open", () => {
     setStatus("connected");
-    // Send the display resolution immediately so the server sets the Chromium
-    // viewport to match BEFORE the first frame. Use device_scale_factor = DPR
-    // so Chromium renders at the physical pixel density of the client's display.
+    // Send the browser-window viewport (CSS px) + DPR immediately so the server
+    // sets the Chromium viewport to match BEFORE the first frame — the page
+    // renders at the same size it would in a local browser window.
     send({
       type: "resize",
-      width: initRes.width,
-      height: initRes.height,
-      device_scale_factor: initRes.dpr,
+      width: initVP.width,
+      height: initVP.height,
+      device_scale_factor: 1,
     });
   });
   ws.addEventListener("close", () => setStatus("disconnected"));
@@ -324,20 +311,16 @@
     });
   });
 
-  // Resize: when the client window is resized, send the new dimensions so the
-  // server updates the Chromium viewport to match. Use the window's inner size
-  // × devicePixelRatio so the server renders at the physical pixel resolution
-  // the client is actually displaying.
+  // Resize: when the browser window changes size, send the new CSS viewport so
+  // the server updates the Chromium viewport to match. Send CSS pixels (NOT ×
+  // DPR) with device_scale_factor = DPR — same convention as the initial resize.
   window.addEventListener("resize", () => {
-    const size = windowSize();
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.floor(size.width * dpr));
-    const h = Math.max(1, Math.floor(size.height * dpr));
+    const vp = viewportSize();
     send({
       type: "resize",
-      width: w,
-      height: h,
-      device_scale_factor: dpr,
+      width: vp.width,
+      height: vp.height,
+      device_scale_factor: 1,
     });
   });
 })();
