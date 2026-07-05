@@ -1,11 +1,11 @@
 ---
 gsd_state_version: 1.0
 status: planning
-stopped_at: Milestone v2.0 opened — PROJECT.md/STATE.md/MILESTONES.md written, defining requirements next.
-last_updated: "2026-07-05T20:05:00.000Z"
-last_activity: "2026-07-05 - Milestone v2.0 (Streaming Performance & WebRTC) started"
+stopped_at: Milestone v2.0 roadmap created (7 phases, 8–14) and approved — ready for Phase 8 planning.
+last_updated: "2026-07-05T20:40:00.000Z"
+last_activity: "2026-07-05 - v2.0 ROADMAP approved (phases 8–14; red-team folded)"
 progress:
-  total_phases: 0
+  total_phases: 7
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -19,19 +19,23 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (defining requirements)
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (roadmap approved; next: Phase 8)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: 8 of 14 — Not started (next up)
 Plan: -
-Status: Defining requirements
-Last activity: 2026-07-05 - Milestone v2.0 started
+Status: Roadmap approved — ready to discuss/plan Phase 8
+Last activity: 2026-07-05 - v2.0 ROADMAP approved (phases 8–14)
 
-Total Phases: 0 (v2.0 roadmap pending)
-Completed Phases: 0
+Total Phases (v2.0): 7 (phases 8–14)
+Completed Phases (v2.0): 0
 
-Progress: [░░░░░░░░░░] 0% — v2.0 not yet roadmapped
+Progress: [░░░░░░░░░░] 0% (0/7 v2.0 phases)
+
+## ▶ Next Up
+
+**Phase 8: Performance Instrumentation & Baseline** — build the measurement yardstick + WebRTC gate artifacts. Run `/anvil-discuss-phase 8` (or `/anvil-plan-phase 8`).
 
 ## Shipped Milestones
 
