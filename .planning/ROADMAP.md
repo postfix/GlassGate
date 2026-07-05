@@ -30,7 +30,7 @@ status: active
 - [x] **Phase 6: Downloads** (v1.0, 2026-07-05)
 - [x] **Phase 7: Cleanup Reliability & Hardening** (v1.0, 2026-07-05)
 - [x] **Phase 8: Performance Instrumentation & Baseline** (v2.0, 2026-07-05) - measured the current path; built the yardstick + the WebRTC gate artifacts
-- [ ] **Phase 9: Binary Frame Transport (Option B)** - pure-Go binary WS transport + `stream.Sink` seam + capability handshake; the permanent fallback
+- [x] **Phase 9: Binary Frame Transport (Option B)** (v2.0, 2026-07-05) - binary WS transport + `stream.Sink` seam + capability handshake; the permanent fallback
 - [ ] **Phase 10: Codec Tuning** - configurable codec/quality; measured JPEG-vs-WebP default; cgo behind a build tag
 - [ ] **Phase 11: WebRTC Feasibility Gate** - transcode-cost spike vs the Phase-8 budget; go/adjust + CPU ceiling + session cap
 - [ ] **Phase 12: WebRTC Server Transcode & Lifecycle** - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
@@ -88,9 +88,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 09-01: `stream.Sink` + `WSBinarySink` + `writePump` `{meta,payload}` pair (single-writer, atomic drop) + `frame_meta` schema (seq/ts) + `SetReadLimit` preservation
-- [ ] 09-02: `caps` handshake + transport-mode config/CLI + `ws-base64` fallback path
-- [ ] 09-03: client binary decode path (`createImageBitmap`) + measured comparison vs the frozen baseline
+- [x] 09-01: `stream.Sink` + `WSBinarySink` + `writePump` `{meta,payload}` pair (single-writer, atomic drop) + `frame_meta` schema (seq/ts) + `SetReadLimit` preservation
+- [x] 09-02: `caps` handshake + transport-mode config/CLI + `ws-base64` fallback path
+- [x] 09-03: client binary decode path (`createImageBitmap`) + measured comparison vs the frozen baseline
 
 #### Phase 10: Codec Tuning
 **Goal**: Codec/quality/FPS configurable; a measured JPEG-vs-WebP comparison (WebP via cgo libwebp, isolated behind a build tag) yields a documented, defensible default; the CGO_ENABLED=0 WS/JPEG fallback build stays intact.
@@ -174,7 +174,7 @@ Plans:
 | 6. Downloads | v1.0 | 1/1 | Complete | 2026-07-05 |
 | 7. Cleanup Reliability & Hardening | v1.0 | 1/1 | Complete | 2026-07-05 |
 | 8. Performance Instrumentation & Baseline | v2.0 | 3/3 | Complete | 2026-07-05 |
-| 9. Binary Frame Transport (Option B) | v2.0 | 0/3 | Not started | - |
+| 9. Binary Frame Transport (Option B) | v2.0 | 3/3 | Complete | 2026-07-05 |
 | 10. Codec Tuning | v2.0 | 0/2 | Not started | - |
 | 11. WebRTC Feasibility Gate | v2.0 | 0/1 | Not started | - |
 | 12. WebRTC Server Transcode & Lifecycle | v2.0 | 0/2 | Not started | - |

@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: executing
-stopped_at: Phase 8 complete + verified (PERF-01..05 PASS); Phase 9 next.
-last_updated: "2026-07-05T22:10:00.000Z"
-last_activity: "2026-07-05 - Phase 8 executed + VERIFY PASSED (metrics, latency hook, frozen baseline, corpus, CPU-ms helper, WebRTC budget)"
+stopped_at: Phase 9 complete + verified (XPORT-01..05 PASS); Phase 10 (Codec Tuning) next.
+last_updated: "2026-07-05T23:20:00.000Z"
+last_activity: "2026-07-05 - Phase 9 executed + VERIFY PASSED (Sink seam, binary wire, caps handshake, ~33% base64-overhead removed vs frozen baseline)"
 progress:
   total_phases: 7
-  completed_phases: 1
-  total_plans: 3
-  completed_plans: 3
-  percent: 14
+  completed_phases: 2
+  total_plans: 6
+  completed_plans: 6
+  percent: 29
 ---
 
 # Project State
@@ -19,23 +19,29 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phase 8 done; next: Phase 9 Binary Transport)
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–9 done; next: Phase 10 Codec Tuning)
 
 ## Current Position
 
-Phase: 9 of 14 — Not started (next up)
+Phase: 10 of 14 — Not started (next up)
 Plan: -
-Status: Phase 8 complete + verified; autonomous run advancing to Phase 9
-Last activity: 2026-07-05 - Phase 8 VERIFY PASSED
+Status: Phases 8–9 complete + verified; autonomous run advancing to Phase 10
+Last activity: 2026-07-05 - Phase 9 VERIFY PASSED
 
 Total Phases (v2.0): 7 (phases 8–14)
-Completed Phases (v2.0): 1
+Completed Phases (v2.0): 2
 
-Progress: [█░░░░░░░░░] 14% (1/7 v2.0 phases)
+Progress: [██░░░░░░░░] 29% (2/7 v2.0 phases)
 
 ## ▶ Next Up
 
-**Phase 9: Binary Frame Transport (Option B)** — `stream.Sink` seam + binary WS frames + capability handshake; measured vs the frozen Phase-8 baseline. Advisory carried from Phase 8 (finding F8-client-decode-timer-floor): substantiate the XPORT-03 client-decode-CPU reduction with a floor-robust probe (aggregate over the run / cross-origin-isolated context), since per-frame `performance.now()` is at the ~0.1ms timer floor.
+**Phase 10: Codec Tuning** — configurable codec/quality/FPS + measured JPEG-vs-WebP default (WebP via cgo libwebp, build-tag isolated) + `CGO_ENABLED=0` fallback build intact.
+
+### ⚠ Environment blocker AHEAD (Phases 11–12)
+cgo toolchain probed 2026-07-05: **`cc` + pkg-config + libwebp 1.5.0 PRESENT** (Phase 10 executable) but **libvpx MISSING** (no `vpx` pkg-config / headers). Phases 11–12 (JPEG→VP8 transcode via cgo libvpx) cannot execute until libvpx-dev is installed (needs apt/root). When the run reaches Phase 11 this is a `handle_blocker` PAUSE for the co-driver (install libvpx-dev / skip WebRTC phases / stop) — VP8 transcode will NOT be stubbed or fabricated.
+
+### Carried advisories
+- F8 (Phase 8) / F9 (Phase 9): client-decode CPU sits at the browser timer floor and off-main-thread decode is wall-time not a CPU counter — the clean measured transport wins are server-side (marshal/base64 ~6.8×) + ~25% fewer wire bytes. Non-blocking.
 
 ## Shipped Milestones
 
