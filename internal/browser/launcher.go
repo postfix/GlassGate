@@ -107,7 +107,11 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 		return nil, fmt.Errorf("connect chromium: %w", err)
 	}
 
-	page, err := b.Page(proto.TargetCreateTarget{URL: cfg.Server.StartURL})
+	// Open about:blank first (not the start URL): TargetCreateTarget with a real
+	// URL can cause Chromium to create a new target on redirect, leaving sess.Page
+	// stale. Open blank, set up the guard + viewport, THEN navigate to the start
+	// URL so the page handle stays valid for the screencast.
+	page, err := b.Page(proto.TargetCreateTarget{URL: "about:blank"})
 	if err != nil {
 		_ = b.Close()
 		stopLauncher()

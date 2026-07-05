@@ -82,10 +82,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// messages (single writer preserved). The stop func is stored on the session
 	// and invoked by Manager.Close before the browser is killed (Pitfall 2). A
 	// start failure is logged but non-fatal: control/navigation still work.
-	if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
-		s.log.Error("screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
-	} else {
-		sess.SetStreamStop(stop)
+	if sess.Page != nil {
+		// Start the screencast on about:blank (the page's initial state), THEN
+		// navigate to the start URL (kiosk mode, SPEC §2). Starting the cast
+		// before navigation ensures the frame-ack loop is running when the
+		// navigation triggers repaints — frames flow from the first paint.
+		if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+			s.log.Error("screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
+		} else {
+			sess.SetStreamStop(stop)
+		}
+		// Kiosk: navigate to the configured start URL (default https://www.bbc.com).
+		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" {
+			go sess.Navigate(s.cfg.Server.StartURL)
+		}
 	}
 
 	// Read loop owns reading; it returns when the client closes or errors.

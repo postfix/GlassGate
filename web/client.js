@@ -29,10 +29,20 @@
   }
 
   // --- Canvas ---------------------------------------------------------------
-  // Draw a neutral background so the viewport is visibly present until the first
-  // screencast frame arrives, at which point frames are drawn via drawImage().
-  canvas.width = 1366;
-  canvas.height = 768;
+  // Size the canvas to the client's actual window size immediately. The server
+  // will set the Chromium viewport to match via the resize event sent on open,
+  // so the first screencast frame already fits the client's screen — no letter-
+  // boxing, no 1366×768 default mismatch.
+  function clientWindowSize() {
+    return {
+      width: Math.max(1, Math.floor(window.innerWidth)),
+      height: Math.max(1, Math.floor(window.innerHeight)),
+    };
+  }
+
+  const initSize = clientWindowSize();
+  canvas.width = initSize.width;
+  canvas.height = initSize.height;
   ctx.fillStyle = "#1e1e1e";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -43,9 +53,18 @@
   const ws = new WebSocket(wsURL);
   ws.binaryType = "arraybuffer";
 
-  ws.addEventListener("open", () =>
-    setStatus("connected (waiting for browser)")
-  );
+  ws.addEventListener("open", () => {
+    setStatus("connected");
+    // Send the client's real resolution immediately so the server sets the
+    // Chromium viewport to match — the start URL (bbc.com) renders at the
+    // client's actual screen size, not the 1366×768 default.
+    send({
+      type: "resize",
+      width: initSize.width,
+      height: initSize.height,
+      device_scale_factor: 1,
+    });
+  });
   ws.addEventListener("close", () => setStatus("disconnected"));
   ws.addEventListener("error", () => setStatus("connection error"));
 
@@ -242,12 +261,8 @@
 
   // Keyboard: keydown/keyup on the document. The canvas cannot receive
   // keyboard focus by default, so we listen on document and forward every key
-  // to the remote page. EXCEPT Ctrl+L: that is the local "focus URL bar"
-  // shortcut (SPEC §12.3). We intercept it: preventDefault + focus the local
-  // URL bar and do NOT forward. The urlbar element is fetched lazily so the
-  // page works whether or not a URL bar exists.
-  const urlbar = document.getElementById("urlbar");
-
+  // to the remote page. No URL bar in kiosk mode — all keys go to the remote
+  // page.
   function keyMods(e) {
     return {
       ctrl: !!e.ctrlKey,
@@ -256,17 +271,7 @@
       meta: !!e.metaKey,
     };
   }
-
   document.addEventListener("keydown", (e) => {
-    // Ctrl+L: local URL-bar focus. Not forwarded.
-    if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
-      e.preventDefault();
-      if (urlbar) {
-        urlbar.focus();
-        if (typeof urlbar.select === "function") urlbar.select();
-      }
-      return;
-    }
     const mods = keyMods(e);
     send({
       type: "key_down",
@@ -279,10 +284,6 @@
     });
   });
   document.addEventListener("keyup", (e) => {
-    if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
-      e.preventDefault();
-      return;
-    }
     const mods = keyMods(e);
     send({
       type: "key_up",
@@ -295,21 +296,18 @@
     });
   });
 
-  // Resize: a ResizeObserver on the canvas reports the CSS box size. We send
-  // the bitmap-equivalent size (canvas.width/height) so the remote viewport
-  // matches what the user sees. device_scale_factor is pinned to 1 by the
-  // server dispatcher for the 1:1 coordinate contract.
-  if (typeof ResizeObserver === "function") {
-    const ro = new ResizeObserver(() => {
-      if (canvas.width > 0 && canvas.height > 0) {
-        send({
-          type: "resize",
-          width: canvas.width,
-          height: canvas.height,
-          device_scale_factor: 1,
-        });
-      }
+  // Resize: when the client window is resized, send the new dimensions so the
+  // server updates the Chromium viewport to match. This keeps the remote page
+  // rendering at the client's actual screen size throughout the session.
+  window.addEventListener("resize", () => {
+    const size = clientWindowSize();
+    canvas.width = size.width;
+    canvas.height = size.height;
+    send({
+      type: "resize",
+      width: size.width,
+      height: size.height,
+      device_scale_factor: 1,
     });
-    ro.observe(canvas);
-  }
+  });
 })();

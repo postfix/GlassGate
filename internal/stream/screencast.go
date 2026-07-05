@@ -91,11 +91,11 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 		return nil, fmt.Errorf("start screencast: %w", err)
 	}
 
-	// A cancelable context derived from the page's own context binds the event
-	// subscription's lifetime: stop() cancels it (unblocking EachEvent's wait),
-	// and browser teardown cancels the parent too. The ack/stop calls use the
-	// original page so an in-flight ack is never cut short by our cancel.
-	ctx, cancel := context.WithCancel(page.GetContext())
+	// Use a fresh context (NOT page.GetContext()) for the event subscription.
+	// page.GetContext() can return a context tied to a Timeout() call or a
+	// goroutine that has exited (the launcher), causing EachEvent to receive no
+	// events. A background context with our own cancel is robust against that.
+	ctx, cancel := context.WithCancel(context.Background())
 	evPage := page.Context(ctx)
 
 	var seq atomic.Uint64
