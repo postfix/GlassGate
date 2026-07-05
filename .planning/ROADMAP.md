@@ -42,7 +42,7 @@ are **GlassGate** (`github.com/postfix/GlassGate`).
 - [x] **Phase 3: Navigation & SSRF Safety** - URL normalization, scheme allow-list, browser-path private-IP blocking, nav commands (completed 2026-07-05)
 - [x] **Phase 4: Rendering Pipeline** - CDP screencast → acked, FPS-capped, drop-latest JPEG frames drawn to canvas (completed 2026-07-05)
 - [x] **Phase 5: Input (Mouse, Keyboard, Resize)** - 1:1 coordinate mapping, text insertion, local-shortcut intercept, viewport resize (completed 2026-07-05)
-- [ ] **Phase 6: Downloads** - server-side quarantine/block via Browser-domain events, client notification only
+- [x] **Phase 6: Downloads** - server-side quarantine/block via Browser-domain events, client notification only (completed 2026-07-05)
 - [ ] **Phase 7: Cleanup Reliability & Hardening** - full timeouts, disconnect grace, startup orphan sweep, idempotent teardown
 
 ## Phase Details
@@ -136,7 +136,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 06-01: `internal/download` manager + metadata (Browser-domain `BrowserDownloadWillBegin`/`Progress`, `SetDownloadBehavior` allowAndName/deny, GUID→path map)
+- [x] 06-01: `internal/download` manager + metadata (Browser-domain `BrowserDownloadWillBegin`/`Progress`, `SetDownloadBehavior` allowAndName/deny, GUID→path map)
 - [ ] 06-02: `download_captured`/`download_blocked` events + client downloads panel + config (mode, max size)
 
 ### Phase 7: Cleanup Reliability & Hardening
@@ -166,5 +166,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 | 3. Navigation & SSRF Safety | 1/1 | Complete   | 2026-07-05 |
 | 4. Rendering Pipeline | 1/1 | Complete   | 2026-07-05 |
 | 5. Input (Mouse, Keyboard, Resize) | 1/1 | Complete   | 2026-07-05 |
-| 6. Downloads | 0/2 | Not started | - |
+| 6. Downloads | 1/1 | Complete   | 2026-07-05 |
 | 7. Cleanup Reliability & Hardening | 0/2 | Not started | - |

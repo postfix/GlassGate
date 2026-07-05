@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 status: planning
 stopped_at: Project initialization complete — ROADMAP + STATE written, ready for Phase 1 planning.
-last_updated: "2026-07-05T12:30:10.722Z"
-last_activity: "2026-07-05 - Phase 4 (Rendering Pipeline) complete: screencast 28 frames/2s (ack wired), latest-wins backpressure verified"
+last_updated: "2026-07-05T12:50:06.155Z"
+last_activity: "2026-07-05 - Phase 5 (Input) complete: click/typing/Cyrillic/resize verified against real Chromium; Ctrl+L intercepted"
 progress:
   total_phases: 0
   completed_phases: 0
@@ -19,19 +19,19 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Phase 6 — Downloads
+**Current focus:** Phase 7 — Cleanup Reliability & Hardening
 
 ## Current Position
 
-Phase: 6 of 7 (Downloads)
+Phase: 7 of 7 (Cleanup Reliability & Hardening)
 Plan: 0 of 1 in current phase
-Status: Ready to plan (Phases 1-5 complete + verified)
-Last activity: 2026-07-05 - Phase 5 (Input) complete: click/typing/Cyrillic/resize verified against real Chromium; Ctrl+L intercepted
+Status: Ready to plan (Phases 1-6 complete + verified)
+Last activity: 2026-07-05 - Phase 6 (Downloads) complete: quarantine + block verified, no-auto-forward confirmed
 
 Total Phases: 7
-Completed Phases: 5
+Completed Phases: 6
 
-Progress: [████████░░] ~71% (5/7 phases)
+Progress: [█████████░] ~86% (6/7 phases)
 
 ## Performance Metrics
 
