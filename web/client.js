@@ -17,6 +17,7 @@
   const statusEl = document.getElementById("status");
   const canvas = document.getElementById("viewport");
   const ctx = canvas.getContext("2d");
+  const video = document.getElementById("rtcvideo");
 
   // Server-injected UI config (window.__ggConfig; see browser.html). The
   // connection indicator (#status overlay) shows by default and is hidden only
@@ -174,6 +175,12 @@
       case "download_blocked":
         renderDownloadBlocked(msg);
         break;
+      case "webrtc_offer":
+        handleWebRTCOffer(msg);
+        break;
+      case "webrtc_ice":
+        handleWebRTCICE(msg);
+        break;
       // url / title / navigation_error / browser_crashed are handled in later
       // phases.
       default:
@@ -245,6 +252,13 @@
       // default already serves base64, and a forced ws-base64 server ignores it.
       window.__ggTransport = "ws-base64";
     }
+    // WebRTC (Phase 13): opt in when the server offers it AND this browser
+    // supports RTCPeerConnection. The WS binary/base64 path above stays active
+    // as the fallback until (and unless) WebRTC actually connects — so a WebRTC
+    // failure never leaves a blank screen.
+    if (msg.webrtc === true && typeof RTCPeerConnection === "function") {
+      startWebRTC();
+    }
   }
 
   // pendingMeta holds the most recent Option B frame_meta (seq/ts/width/height +
@@ -309,6 +323,160 @@
         // Decode failed (corrupt/partial JPEG): drop this frame, keep streaming.
       },
     );
+  }
+
+  // --- WebRTC (Phase 13, RTC-04/RTC-05) -------------------------------------
+  // Negotiated VP8 video path that COEXISTS with the WS canvas path and FALLS
+  // BACK to it. Signaling (offer/answer/trickle ICE) rides the existing WS
+  // control channel (server-offer): the server sends webrtc_offer, we answer.
+  // On connect we show the <video> (canvas hidden underneath, still receiving
+  // frames); on failure/timeout we revert to the canvas. UI-01: <video> plays a
+  // decoded media track — no remote HTML ever enters the DOM.
+  let rtcPC = null;
+  let rtcConnected = false;
+  let rtcTimeout = null;
+  let rtcRemoteSet = false;
+  let rtcPendingICE = [];
+
+  // __ggRTCStats is the WebRTC latency/telemetry hook (RTC-05), read OUT-OF-BAND
+  // by the perf harness (like __ggMetrics). requestVideoFrameCallback gives
+  // per-frame mediaTime vs wall clock; getStats gives inbound-rtp decode stats.
+  // Bounded + read-only: no DOM injection (UI-01).
+  const ggRTC = { frames: [], stats: null };
+  window.__ggRTCStats = ggRTC;
+
+  function startWebRTC() {
+    if (rtcPC) return;
+    try {
+      rtcPC = new RTCPeerConnection();
+    } catch (e) {
+      return; // no WebRTC support; stay on WS
+    }
+    rtcPC.addEventListener("track", (ev) => {
+      if (!video) return;
+      video.srcObject =
+        ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+    });
+    rtcPC.addEventListener("icecandidate", (ev) => {
+      if (ev.candidate) {
+        send({ type: "webrtc_ice", candidate: ev.candidate.toJSON() });
+      }
+    });
+    rtcPC.addEventListener("connectionstatechange", () => {
+      if (!rtcPC) return;
+      const st = rtcPC.connectionState;
+      if (st === "connected") {
+        rtcConnected = true;
+        window.__ggTransport = "webrtc";
+        if (rtcTimeout) {
+          clearTimeout(rtcTimeout);
+          rtcTimeout = null;
+        }
+        showVideo();
+        startRTCStats();
+      } else if (st === "failed" || st === "disconnected" || st === "closed") {
+        fallbackToWS();
+      }
+    });
+    // Fall back to the WS canvas if WebRTC does not connect in time.
+    rtcTimeout = setTimeout(() => {
+      if (!rtcConnected) fallbackToWS();
+    }, 8000);
+    // Tell the server to start the offer (server-offer signaling).
+    send({ type: "select_transport", mode: "webrtc" });
+  }
+
+  async function handleWebRTCOffer(msg) {
+    if (!rtcPC || typeof msg.sdp !== "string") return;
+    try {
+      await rtcPC.setRemoteDescription({ type: "offer", sdp: msg.sdp });
+      const answer = await rtcPC.createAnswer();
+      await rtcPC.setLocalDescription(answer);
+      send({ type: "webrtc_answer", sdp: answer.sdp });
+      rtcRemoteSet = true;
+      for (const c of rtcPendingICE) {
+        rtcPC.addIceCandidate(c).catch(() => {});
+      }
+      rtcPendingICE = [];
+    } catch (e) {
+      fallbackToWS();
+    }
+  }
+
+  function handleWebRTCICE(msg) {
+    if (!rtcPC || !msg.candidate) return;
+    if (!rtcRemoteSet) {
+      rtcPendingICE.push(msg.candidate); // buffer until the offer is applied
+      return;
+    }
+    rtcPC.addIceCandidate(msg.candidate).catch(() => {});
+  }
+
+  function showVideo() {
+    if (video) video.style.display = "block";
+    if (canvas) canvas.style.display = "none";
+    setStatus("connected (webrtc)");
+  }
+
+  function fallbackToWS() {
+    if (rtcTimeout) {
+      clearTimeout(rtcTimeout);
+      rtcTimeout = null;
+    }
+    rtcConnected = false;
+    if (video) {
+      video.style.display = "none";
+      video.srcObject = null;
+    }
+    if (canvas) canvas.style.display = "block";
+    if (window.__ggTransport === "webrtc") {
+      window.__ggTransport = "ws-binary";
+    }
+    if (rtcPC) {
+      try {
+        rtcPC.close();
+      } catch (e) {}
+      rtcPC = null;
+    }
+    // The WS canvas path kept running underneath — streaming continues, no gap.
+  }
+
+  function startRTCStats() {
+    if (video && typeof video.requestVideoFrameCallback === "function") {
+      const onFrame = (now, meta) => {
+        ggRTC.frames.push({
+          now: now,
+          mediaTime: meta.mediaTime,
+          expectedDisplayTime: meta.expectedDisplayTime,
+          presentedFrames: meta.presentedFrames,
+        });
+        if (ggRTC.frames.length > 600) ggRTC.frames.shift();
+        if (rtcConnected && video && video.requestVideoFrameCallback) {
+          video.requestVideoFrameCallback(onFrame);
+        }
+      };
+      video.requestVideoFrameCallback(onFrame);
+    }
+    const poll = setInterval(async () => {
+      if (!rtcPC || rtcPC.connectionState !== "connected") {
+        clearInterval(poll);
+        return;
+      }
+      try {
+        const report = await rtcPC.getStats();
+        report.forEach((s) => {
+          if (s.type === "inbound-rtp" && s.kind === "video") {
+            ggRTC.stats = {
+              framesDecoded: s.framesDecoded,
+              framesPerSecond: s.framesPerSecond,
+              jitterBufferDelay: s.jitterBufferDelay,
+              jitterBufferEmittedCount: s.jitterBufferEmittedCount,
+              timestamp: s.timestamp,
+            };
+          }
+        });
+      } catch (e) {}
+    }, 1000);
   }
 
   // --- Download panel (Phase 6) ---------------------------------------------
