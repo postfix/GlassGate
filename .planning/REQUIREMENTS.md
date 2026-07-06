@@ -1,116 +1,209 @@
 ---
 author: architect
 responsible: architect
-emitted_at: 2026-07-05T20:30:00.000Z
+emitted_at: 2026-07-06T15:40:00.000Z
 phase: null
 artifact_kind: requirements
 parent_artifacts:
   - .planning/PROJECT.md
-  - .planning/research/SUMMARY.md
-  - .planning/research/PITFALLS.md
+  - .planning/research/v3.0-session-persistence-seed.md
   - SPEC.md
 status: locked
 ---
 
-# Requirements: GlassGate v2.0 (Streaming Performance & WebRTC)
+# Requirements: GlassGate v3.0 (Session Persistence via Isolated Contexts)
 
-Derived from the v2.0 milestone scope (confirmed), `research/SUMMARY.md`, and an
-independent roadmap red-team pre-mortem (folded 2026-07-05). v1.0 (POC)
-requirements are validated and archived in git history; see `MILESTONES.md`.
-REQ-IDs continue v1.0's category scheme with new categories.
+Derived from the confirmed v3.0 milestone scope, the co-driver's locked decisions
+(2026-07-06), `research/v3.0-session-persistence-seed.md`, and an **independent roadmap
+red-team pre-mortem folded 2026-07-06** (verdict: sound-with-folds; 2 BLOCKER + 9 MAJOR + 3
+MINOR grounded in the actual lifecycle code — all folded below). v1.0 (POC) and v2.0 are
+validated and archived in git history; see `MILESTONES.md`. REQ-IDs use fresh categories
+(ISO / STATE / STORE / PSEC) and continue the `INV` series (INV-03/04) from v2.0.
+
+**Locked decisions (apply to the whole milestone):**
+- **Identity = restore-token, no accounts.** Persistence is keyed by an opaque bearer
+  token; no login/user accounts. Real auth stays SPEC §22 future work.
+- **Storage = SQLite (pure-Go driver) + app-level AES-256-GCM.** Encryption key supplied
+  out-of-band; the store is credential-bearing so encryption is mandatory.
+- **Breadth = cookies + per-origin localStorage.** sessionStorage + IndexedDB deferred.
+- **Rod error-returning API** (no `Must*`), matching `internal/browser`.
+- **Persistence is OFF by default** (folded from red-team M6). No encryption key configured
+  → no persistence → the v1.0/v2.0 ephemeral POC posture (SPEC §4/§8) is preserved unchanged.
+  Persistence is strictly opt-in; enabling it is a deliberate, documented posture change.
 
 **Milestone invariants (apply to every requirement):**
-- **Measure-first, stable reference:** no performance claim ships without a
-  comparison against the *frozen Phase-8 base64 baseline* AND the *immediately-prior
-  shipped default*; bandwidth claims cite a `tc netem` run (localhost cannot validate
-  bandwidth), reported as p50/p95 with <10% run-to-run variance.
-- **Invariant preservation:** the v1.0 safety invariants MUST survive the transport
-  rework (re-verified, not assumed).
+- **Isolation & invariant preservation.** The v1.0 + v2.0 safety invariants MUST survive the
+  incognito/persistence rework — **re-verified, not assumed**: single-writer WS (`-race`),
+  no remote-page HTML in the client DOM (UI-01), download quarantine (DL), SSRF guard
+  (SEC-01), `SetReadLimit(1<<20)`, and WebRTC coexistence + WS fallback.
+- **Credential-store discipline.** Persisted cookies + localStorage are credential-bearing;
+  **never** written to disk in cleartext, **never** exposed to the client, **never** logged.
+- **cgo-free fallback preserved.** Persistence uses pure-Go crypto (AES-GCM, stdlib) and a
+  pure-Go SQLite driver, so the `CGO_ENABLED=0` build stays shippable (v2.0 CODEC-03/INV-01
+  not regressed).
 
-## v2.0 Requirements
+> **Premise note (resolve in discuss-phase 15).** GlassGate already runs **one isolated
+> Chromium process per session** with its own ephemeral `--user-data-dir`, deleted on
+> `Manager.Close` (idempotent; six teardown triggers). Per-session isolation + wipe-on-close
+> **already exist**. The v3.0 "isolated incognito context" is therefore a **mechanism**
+> choice, **not** a new isolation guarantee — and there is a real architecture fork
+> (process-per-session + a context inside each = pure overhead, vs one shared browser + N
+> contexts = a genuine change that alters crash blast radius and re-wires the per-`Launched`
+> SSRF/downloads/screencast/WebRTC). Phase 15 must **decide** this and deliver a **net-new,
+> falsifiable** contribution (origin-tracking + a capture/restore hook seam), not a
+> re-assertion of guarantees that already pass. The net-new milestone value is the persistence.
 
-### Performance Instrumentation & Baseline (PERF)
+## v3.0 Requirements
 
-- [x] **PERF-01**: Server instruments per-stage streaming metrics per session — frame capture→encode→marshal→send timing, encoded frame size, **server-side JSON-marshal/base64 CPU**, and per-frame/aggregate bandwidth — surfaced via structured logs and/or a metrics endpoint, behind a config toggle.
-- [x] **PERF-02**: Server tracks produced-vs-delivered FPS and latest-wins frame-drop count per session.
-- [x] **PERF-03**: A fixed, repeatable workload + documented procedure captures a committed **baseline** of the current base64 path — glass-to-glass latency, bandwidth, **server encode/marshal CPU AND client decode CPU**, frame-drop — with <10% run-to-run variance after warm-up trim, reported as p50/p95.
-- [x] **PERF-04**: Glass-to-glass (motion-to-photon) latency is measurable via a reusable **latency-capture hook** — server stamps seq/timestamp into frame metadata and the client reports render-time latency (rAF); the hook is driven by the WS path now and is designed so the WebRTC path (RTP-timestamp→rAF or webrtc-internals inbound-rtp) can drive it later.
-- [x] **PERF-05**: Measurement is rigorous and network-honest — the harness supports `tc netem` (delay/loss/rate), labels each metric localhost-valid (CPU/latency) vs network-dependent (bandwidth), and emits the **reusable gate artifacts** the WebRTC feasibility gate needs: a committed corpus of representative JPEG frames from the fixed workload, a standalone CPU-ms/frame measurement helper (warm-up trim + percentiles) decoupled from the live stream, and a **published go/adjust CPU budget** (target CPU-ms/frame + target concurrent-WebRTC-session count).
+### Isolated Contexts & Origin Tracking (ISO)
 
-### Binary Frame Transport — SPEC §11 Option B (XPORT)
+- [ ] **ISO-01**: Each session's browser state lives in an **isolated context** — its own
+  cookie jar, no shared history/cache/storage with any other session — via the isolation
+  mechanism chosen in discuss-phase 15 (Rod incognito context or the existing ephemeral
+  profile), using the error-returning API, integrated into `browser.Launch`/`Manager.Create`.
+- [ ] **ISO-02**: Ending a session **fully wipes** its context — no cookies, localStorage,
+  cache, or profile data survive — across **all six** teardown triggers (idle, absolute,
+  disconnect-grace, disconnect, explicit close, crash), verified with no residual on-disk
+  artifacts (this is a **regression check** of an existing guarantee, not a new one).
+- [ ] **ISO-03**: The isolation rework **preserves the existing lifecycle guarantees** —
+  `Manager.Create` still registers a session only on successful launch; `Manager.Close`
+  stays idempotent and leak-free (process tree killed, dirs removed); the `LaunchFunc` seam
+  still exercises the registry without a real Chromium.
+- [ ] **ISO-04** *(folded from red-team B1/M7 — the net-new Phase-15 deliverable)*: The
+  session **records every top-level origin it navigates to** into a new `Session` field, by
+  hooking the existing SSRF `HijackRouter` (`internal/browser/hijack.go`) or top-level
+  navigation events. This visited-origins list is the **precondition** for per-origin
+  capture/restore (STATE-01/03); without it "every visited origin" is unbuildable.
 
-- [x] **XPORT-01**: Frames are sent as Option B — a `frame_meta` JSON control message (carrying `seq` + server timestamp so PERF-04 survives the wire-format change) immediately followed by a binary (`MessageBinary`) JPEG payload — replacing base64-in-JSON.
-- [x] **XPORT-02**: The client decodes binary frames off the main thread (`createImageBitmap(Blob)` → `drawImage`) and renders pixel-identically to the base64 path.
-- [x] **XPORT-03**: The binary transport measurably reduces per-frame bytes (~33% base64 overhead) and names the CPU it cuts (client decode + server JSON-marshal/base64) versus the frozen Phase-8 baseline; numbers recorded.
-- [x] **XPORT-04**: The single-writer WS discipline is preserved — the frame mailbox carries a `{meta, payload}` pair written back-to-back within ONE writePump select case (`MessageText` meta then `MessageBinary` payload, no other write interleaved), latest-wins drops the **pair atomically** (seq matches), and `SetReadLimit(1<<20)` is preserved on the reworked accept path and any Go measurement client (a >32 KiB frame survives end-to-end); `-race` clean.
-- [x] **XPORT-05**: The transport is negotiated via a forward-compatible **capability handshake** — the server advertises a `caps` control message on connect (`binary`/`base64` now, `webrtc:false` until Phase 13), the client selects the wire format, transport mode (`auto`/`ws-binary`/`ws-base64`) is config/CLI-selectable, `ws-base64` remains a working fallback, and the seam extends to WebRTC **without a protocol change** (WS-wire-format and transport-family are orthogonal axes).
+### State Capture & Restore (STATE)
 
-### Codec Tuning (CODEC)
+- [ ] **STATE-01** *(restated per red-team B2/m2)*: A `BrowserState` value captures **all-origin
+  cookies** via the browser-context cookie API (`Browser.GetCookies`/`SetCookies`, full
+  `NetworkCookieParam` incl. `Secure`/`SameSite`/`HttpOnly`/expiry — **not** `page.Cookies`,
+  which is current-URL-only) and **per-origin localStorage** over the ISO-04 visited-origins
+  list — via navigate-per-origin at teardown and/or `DOMStorage.getDOMStorageItems` keyed by
+  securityOrigin for live capture. Session cookies (no expiry) are the auth-bearing ones and
+  are persisted deliberately.
+- [ ] **STATE-02** *(restated per red-team M1/B2/m3)*: State is captured on every **graceful**
+  teardown (idle, absolute, grace, disconnect, explicit) — via a **graceful/liveness
+  discriminator** on the teardown path, running **after** the graceful decision but **before**
+  the browser is stopped, on a context **not derived** from the already-canceled session
+  context — and additionally via **periodic snapshots** (config interval, on a `s.ctx`-bound
+  goroutine). The doc states the fidelity difference: a teardown capture (user gone) can
+  navigate-per-origin for complete localStorage; a live periodic snapshot cannot navigate, so
+  per-origin localStorage comes from `DOMStorage`. A crash (no live page) loses at most the
+  last snapshot (last-snapshot-wins).
+- [ ] **STATE-03** *(restated per red-team M2/m2)*: Restoring a `BrowserState` into a fresh
+  session runs **before** the kiosk start-url navigation (gating that fire-and-forget
+  goroutine, `internal/server/websocket.go`), injects **cookies before navigation** (full
+  `NetworkCookieParam` round-trip), then for **each** persisted origin navigates to that origin
+  first (Chrome rejects `localStorage` on `about:blank`), injects that origin's localStorage,
+  and reloads — via the error-returning API. It **defines SSRF-guard handling** for restore
+  navigations (honor or bypass) + blocked-origin behavior, **suppresses client
+  streaming/input until restore completes**, and defines the final landing page.
+- [ ] **STATE-04** *(restated per red-team m1/M9)*: A restored session is **functionally
+  equivalent** — proven against a **controlled local `httptest` fixture** (sets an auth
+  cookie + writes localStorage + renders "logged in as X") as the falsifiable acceptance gate,
+  exercised via a **test-injected seam key** (the client-facing restore-token flow is
+  STORE-02). A real-site run is a manual smoke, not the gate.
 
-- [x] **CODEC-01**: Frame codec, quality, and FPS cap are configurable (config file + CLI) and take effect; defaults are fixed/configurable only (adaptive quality is out of scope).
-- [x] **CODEC-02**: A measured JPEG-vs-WebP comparison on the fixed workload (bandwidth via netem, encode CPU, and a semi-objective quality proxy — SSIM/PSNR at matched bitrate — WebP via cgo libwebp) informs a defensible default; the decision + evidence are documented, and if the default codec/quality changes, a **new baseline record is re-captured and committed**.
-- [x] **CODEC-03**: cgo (libwebp, and libvpx from Phase 12) is isolated behind build tags — the default build enables it, and a `CGO_ENABLED=0` build still compiles and streams the WS/JPEG fallback path (no silent whole-build cgo flip); the C-toolchain + libvpx/libwebp requirement is documented.
+### Persistent Store (STORE)
 
-### WebRTC — Feasibility Gate (RTC · Phase 11)
+- [ ] **STORE-01**: Persisted state lives in a **SQLite** database via a **pure-Go driver
+  (no cgo)** with a documented schema keyed by restore token; the database path is
+  config/CLI-selectable and the DB is created on first use. Persistence is **off unless
+  configured** (no key → no store).
+- [ ] **STORE-02**: State is keyed by an **opaque restore token** (no user accounts) — the
+  server issues a token, the client presents it (documented transport channel) to bind a new
+  session to prior persisted state, and an **absent or unknown token yields a clean new
+  session** (never an error).
+- [ ] **STORE-03**: The store enforces **bounded retention** — a configurable TTL after which
+  expired rows are purged and a documented cap on total persisted states — so the credential
+  store cannot grow without limit.
 
-- [x] **RTC-01**: A feasibility spike measures per-session JPEG→VP8 transcode cost (CPU-ms/frame, via the PERF-05 helper + JPEG corpus) against the PERF-05 published budget and records a **go/adjust decision** plus a per-session CPU ceiling and a target concurrent-WebRTC-session cap. *"Adjust" tunes the ceiling/cap; it never cancels WebRTC delivery (locked).*
+### Persistence Security (PSEC)
 
-### WebRTC — Server Transcode & Lifecycle (RTC · Phase 12)
+- [ ] **PSEC-01** *(restated per red-team M5)*: The `BrowserState` blob is **encrypted at
+  rest** with AES-256-GCM (Go stdlib) before it is written to the database, using a **fresh
+  random 96-bit nonce per encryption** (`crypto/rand`) stored alongside the ciphertext
+  (re-encrypted on every graceful teardown and periodic snapshot); never stored in cleartext;
+  the DB alone, without the key, discloses no cookies or localStorage.
+- [ ] **PSEC-02** *(restated per red-team M6)*: The encryption **key is supplied out-of-band**
+  (config/env/file), never hard-coded and never persisted with the ciphertext; a
+  **missing/invalid key fails closed = persistence disabled** (the default, ephemeral posture)
+  with a clear log — never a plaintext write; a key-rotation approach is stated.
+- [ ] **PSEC-03** *(restated per red-team M6)*: A **threat model** documents the store's assets
+  (credential-bearing cookies/localStorage), trust boundaries, at-rest/in-memory posture, and
+  residual risks — headlining the **POC posture inversion** (a durable credential store vs the
+  SPEC §4/§8 ephemeral-by-design guarantee), the **co-located-key limitation** (encryption
+  defends DB-file/backup theft, not host compromise), the **restore-token transport channel +
+  bearer-theft = full multi-site hijack**, and **nonce management** as a documented control —
+  tied to SPEC §4/§7/§22.
+- [ ] **PSEC-04**: The store's boundaries are **adversarially verified** — persisted
+  credentials never reach the client and never appear in logs; a restore token grants access
+  to **only its own** state (proven with a wrong/forged token); token entropy/format resists
+  guessing; and the fail-closed key behavior (PSEC-02) is exercised.
 
-- [x] **RTC-02**: The server transcodes CDP JPEG stills → I420 → VP8 (cgo libvpx) with **wall-clock `media.Sample.Duration`** and an **idle keepalive** (repeat the last encoded frame on a timer so a static page stays live), feeds pion `WriteSample` gated on connection state, and handles RTCP keyframes (MediaEngine advertises `nack/pli` + `ccm/fir`; initial keyframe on connect; a forced PLI is answered on the next still) — verified via a **no-client loopback**.
-- [x] **RTC-03**: The measured ceiling is **enforced** as a runtime config cap (max concurrent WebRTC sessions) that sheds overflow sessions to WS-binary at negotiation; the per-session PeerConnection, encoder, and RTCP-reader goroutines tear down leak-free on every session-end trigger (idle/absolute/grace/disconnect/explicit/**crash→Close→stopWebRTC**), mirroring the v1.0 lifecycle.
+### Invariant Re-verification & Leak Audit (INV)
 
-### WebRTC — Signaling, Negotiation & Client (RTC · Phase 13)
-
-- [x] **RTC-04**: SDP offer/answer and ICE candidates ride the **existing** WebSocket control channel (no second socket); capability negotiation (built on the XPORT-05 `caps` seam — flip `webrtc:true`, add the Connected-gated sink switch, no new protocol) selects WS-binary vs WebRTC; WebRTC enable/disable and encoder params (bitrate, keyframe interval) are set via config file + CLI and take effect.
-- [x] **RTC-05**: The client renders the VP8 track (`RTCPeerConnection` `ontrack` → `<video>`), **coexisting** with and falling back to the WS binary path; WebRTC glass-to-glass latency is measured against the PERF-04 hook (RTP-timestamp→rAF or webrtc-internals `inbound-rtp` jitterBufferDelay/framesDecoded) so the flagship low-latency claim is falsifiable.
-
-### Invariant Re-verification & Leak Audit (INV · Phase 14)
-
-- [x] **INV-01**: The v1.0 invariants are re-verified to survive the rework — single-writer WS (`-race`), no remote-page HTML in the client DOM (UI-01), download quarantine (DL), SSRF guard (SEC-01), the `SetReadLimit(1<<20)` large-frame fix (commit 17dbe0c) — and the `CGO_ENABLED=0` fallback build still compiles and streams the WS/JPEG path.
-- [x] **INV-02**: A leak audit (pprof + pgrep) after many sessions per transport (base64, ws-binary, WebRTC) confirms goroutine, process, and PeerConnection counts return to baseline across all six teardown triggers — explicitly including a Chromium **crash → Manager.Close → stopWebRTC** — with no regression in the v1.0 MVP acceptance criteria (SPEC §20) under any transport mode.
+- [ ] **INV-03**: All v1.0 + v2.0 safety invariants are **re-verified** to survive the
+  incognito/persistence rework — single-writer WS (`-race`), no remote HTML in the client DOM
+  (UI-01), download quarantine (DL), SSRF guard (SEC-01), `SetReadLimit(1<<20)`, WebRTC
+  coexistence + WS fallback — exercised under **both** the isolated-context path and the
+  save/restore path; both build legs (default + `CGO_ENABLED=0`) compile and stream.
+- [ ] **INV-04** *(restated per red-team M8/m3)*: A **leak audit** (pprof + pgrep) after many
+  isolated sessions with capture/restore confirms goroutine (**incl. the named periodic-snapshot
+  goroutine**), Chromium-process, and DB-handle counts return to baseline across all six
+  teardown triggers (incl. crash), with **no regression** in the SPEC §20 MVP acceptance
+  criteria. The **browser-context** metric is defined against the Phase-15 architecture choice:
+  process-per-session → assert `getBrowserContexts()==1` per process (else subsumed by the
+  process count); shared-browser → count via `Target.getBrowserContexts` and baseline it.
 
 ## Future Requirements (Deferred)
 
-- [ ] Adaptive bitrate / dynamic quality-FPS under network/backpressure feedback (explicitly out of this milestone).
-- [ ] Input-over-DataChannel (input stays on the WS in v2.0; the v1.0 path works).
-- [ ] H264/AV1 codecs and simulcast (VP8-first this milestone).
-- [ ] Clipboard sync; download release-to-client (SPEC §21/§22 — carried from v1.0).
+- [ ] sessionStorage + IndexedDB (+ Cache API / Service Worker) persistence — true
+  local-storage-object breadth (v3.0 does cookies + localStorage only).
+- [ ] Real authentication / user accounts replacing the opaque restore token (SPEC §22).
+- [ ] Cross-node / shared persistence backend (Postgres/Redis) — v3.0's SQLite store is single-node.
+- [ ] Off-host / KMS-managed encryption key (v3.0's key is co-located on the appliance).
+- [ ] Restore-token / persisted-state management UI (list, revoke, export/import).
 - [ ] SSRF rebinding TOCTOU hardening (v1.0 accepted debt, SPEC §22).
 
 ## Out of Scope
 
-- **Adaptive/rate-controlled quality** — fixed/configurable only this milestone.
-- **A second WebSocket or separate signaling server** — signaling rides the existing WS.
-- **TURN/STUN infrastructure** — localhost/trusted-network → host ICE candidates only.
-- **WebRTC replacing the WS path** — coexist only; WS binary is the permanent fallback.
-- All v1.0 out-of-scope items remain out of scope (auth, container/microVM isolation, DLP, audio, upload, clustering, etc. — SPEC §3, §22).
-
-> Note: the pure-Go-static-binary *constraint* is dropped (cgo is acceptable — user decision), but cgo is isolated behind build tags (CODEC-03) so the WS/JPEG fallback stays cgo-free and shippable.
+- **User accounts / login / real authentication** — v3.0 keys persistence by an opaque
+  restore token only; accounts stay SPEC §22 future work.
+- **sessionStorage, IndexedDB, Cache API, Service Worker state** — cookies + localStorage only.
+- **Multi-node / clustered persistence** — single-node SQLite this milestone.
+- **Off-host key management (KMS/HSM)** — the encryption key is co-located on the single-host
+  appliance; this is a documented residual risk (PSEC-03), not solved here.
+- **Cross-Chromium-major-version state portability shims** — best-effort only.
+- **Adaptive/rate-controlled streaming, WebRTC changes** — v2.0 transport is unchanged; v3.0
+  must not regress it.
+- All v1.0 + v2.0 out-of-scope items remain out of scope (container/microVM isolation, DLP,
+  audio, upload passthrough, clustering, admin UI — SPEC §3, §22).
 
 ## Traceability
 
-Requirement → phase mapping (from `.planning/ROADMAP.md`). Every v2.0 requirement maps to exactly one phase.
+Requirement → phase mapping (from `.planning/ROADMAP.md`). Every v3.0 requirement maps to
+exactly one phase.
 
 | REQ-ID | Phase |
 | ------ | ----- |
-| PERF-01 | Phase 8 — Performance Instrumentation & Baseline |
-| PERF-02 | Phase 8 — Performance Instrumentation & Baseline |
-| PERF-03 | Phase 8 — Performance Instrumentation & Baseline |
-| PERF-04 | Phase 8 — Performance Instrumentation & Baseline |
-| PERF-05 | Phase 8 — Performance Instrumentation & Baseline |
-| XPORT-01 | Phase 9 — Binary Frame Transport (Option B) |
-| XPORT-02 | Phase 9 — Binary Frame Transport (Option B) |
-| XPORT-03 | Phase 9 — Binary Frame Transport (Option B) |
-| XPORT-04 | Phase 9 — Binary Frame Transport (Option B) |
-| XPORT-05 | Phase 9 — Binary Frame Transport (Option B) |
-| CODEC-01 | Phase 10 — Codec Tuning |
-| CODEC-02 | Phase 10 — Codec Tuning |
-| CODEC-03 | Phase 10 — Codec Tuning |
-| RTC-01 | Phase 11 — WebRTC Feasibility Gate |
-| RTC-02 | Phase 12 — WebRTC Server Transcode & Lifecycle |
-| RTC-03 | Phase 12 — WebRTC Server Transcode & Lifecycle |
-| RTC-04 | Phase 13 — WebRTC Signaling, Negotiation & Client |
-| RTC-05 | Phase 13 — WebRTC Signaling, Negotiation & Client |
-| INV-01 | Phase 14 — Invariant Re-verification & Leak Audit |
-| INV-02 | Phase 14 — Invariant Re-verification & Leak Audit |
+| ISO-01 | Phase 15 — Isolated Contexts & Origin Tracking |
+| ISO-02 | Phase 15 — Isolated Contexts & Origin Tracking |
+| ISO-03 | Phase 15 — Isolated Contexts & Origin Tracking |
+| ISO-04 | Phase 15 — Isolated Contexts & Origin Tracking |
+| STATE-01 | Phase 16 — State Capture & Restore Mechanics |
+| STATE-03 | Phase 16 — State Capture & Restore Mechanics |
+| STATE-02 | Phase 17 — Persistence Integration & Lifecycle |
+| STATE-04 | Phase 17 — Persistence Integration & Lifecycle |
+| STORE-01 | Phase 18 — Encrypted Persistent Store |
+| STORE-02 | Phase 18 — Encrypted Persistent Store |
+| STORE-03 | Phase 18 — Encrypted Persistent Store |
+| PSEC-01 | Phase 18 — Encrypted Persistent Store |
+| PSEC-02 | Phase 18 — Encrypted Persistent Store |
+| PSEC-03 | Phase 19 — Persistence Threat Model & Hardening |
+| PSEC-04 | Phase 19 — Persistence Threat Model & Hardening |
+| INV-03 | Phase 20 — Invariant Re-verification & Leak Audit |
+| INV-04 | Phase 20 — Invariant Re-verification & Leak Audit |

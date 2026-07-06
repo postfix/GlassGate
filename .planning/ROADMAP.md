@@ -16,8 +16,8 @@ status: active
 ## Milestones
 
 - ✅ **v1.0 POC** — Phases 1–7 (shipped 2026-07-05)
-- 🚧 **v2.0 Streaming Performance & WebRTC** — Phases 8–14 (planned)
-- 🎯 **v3.0 Session Persistence via Isolated Contexts** — next milestone target (seeded, not yet decomposed)
+- ✅ **v2.0 Streaming Performance & WebRTC** — Phases 8–14 (shipped 2026-07-06)
+- 🚧 **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (planned)
 
 ## Phases
 
@@ -37,6 +37,12 @@ status: active
 - [x] **Phase 12: WebRTC Server Transcode & Lifecycle** (v2.0, 2026-07-06) - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
 - [x] **Phase 13: WebRTC Signaling, Negotiation & Client** (v2.0, 2026-07-06) - SDP/ICE over the existing WS, capability negotiation, client `<video>`, fallback, measured latency (GAP #2)
 - [x] **Phase 14: Invariant Re-verification & Leak Audit** (v2.0, 2026-07-06) - v1.0 invariants re-verified (-race, both build legs); six-trigger WebRTC leak matrix; no SPEC §20 regression
+- [ ] **Phase 15: Isolated Contexts & Origin Tracking** (v3.0) - isolation-mechanism decision + origin-tracking (hook the SSRF `HijackRouter`) + capture/restore hook seam; existing wipe/lifecycle guarantees regression-checked
+- [ ] **Phase 16: State Capture & Restore Mechanics** (v3.0) - all-origin cookies (`Browser.GetCookies`) + per-origin localStorage over tracked origins; restore ordering + SSRF/kiosk sequencing; proven vs a controlled local fixture
+- [ ] **Phase 17: Persistence Integration & Lifecycle** (v3.0) - graceful-only capture hook (pre-`Stop`, non-canceled ctx) + ctx-bound periodic snapshots + in-process `Store` seam + restore-on-create + E2E
+- [ ] **Phase 18: Encrypted Persistent Store** (v3.0) - pure-Go SQLite + AES-256-GCM (nonce-per-record) at rest; restore-token flow; bounded retention; crypto-design note up front; off-by-default; `CGO_ENABLED=0` intact
+- [ ] **Phase 19: Persistence Threat Model & Hardening** (v3.0) - threat model (posture inversion, co-located key, bearer-theft, nonce) + adversarial verification (no client/log leak, token-scoping, fail-closed key)
+- [ ] **Phase 20: Invariant Re-verification & Leak Audit** (v3.0) - v1.0/v2.0 invariants re-verified under both paths; leak audit across six triggers (named snapshot goroutine, DB handles, context metric per arch); no SPEC §20 regression
 
 ## Phase Details
 
@@ -55,7 +61,7 @@ Full per-phase detail is in each `phases/0N-*/0N-CONTEXT.md` + git history; audi
 
 </details>
 
-### 🚧 v2.0 Streaming Performance & WebRTC (Phases 8–14)
+### ✅ v2.0 Streaming Performance & WebRTC (Phases 8–14) — SHIPPED 2026-07-06
 
 **Milestone goal:** cut streaming latency/bandwidth/CPU on a measured, incremental path (binary WS transport + codec tuning) then land a coexisting **WebRTC** high-performance path (WS binary retained as the always-available fallback). Measure-first; cgo acceptable; WebRTC = server-side JPEG→VP8 transcode (CDP emits jpeg/png only; pion is transport-only). An independent roadmap red-team pre-mortem is folded into the success criteria below.
 
@@ -161,40 +167,101 @@ Plans:
 Plans:
 - [x] 14-01: invariant re-verification suite (across transports) + six-trigger leak matrix (incl. crash path) + `CGO_ENABLED=0` fallback-build check + SPEC §20 regression pass
 
-### 🎯 v3.0 Session Persistence via Isolated Contexts (next milestone target — seeded, not yet decomposed)
+### 🚧 v3.0 Session Persistence via Isolated Contexts (Phases 15–20)
 
-**Status:** target captured 2026-07-06 from a co-driver directive; **not yet
-run through milestone intake / decomposition / red-team.** Full design seed +
-the co-driver's draft (Save/LoadFullSession) + open questions:
-`.planning/research/v3.0-session-persistence-seed.md`.
+**Milestone goal:** Give each session a clean isolated browser context, and persist per-user browser state (cookies + per-origin localStorage) to an **encrypted SQLite** store keyed by an opaque **restore token**, so a returning user's session is restored — **persistence off by default** (no key → the ephemeral POC posture is unchanged). Locked: identity = restore-token (no accounts); storage = SQLite (pure-Go) + app-level AES-256-GCM (fresh nonce per record, key out-of-band); breadth = cookies + per-origin localStorage; Rod error-returning API. The v1.0/v2.0 safety invariants MUST survive the rework. **An independent roadmap red-team pre-mortem (2026-07-06) is folded into the requirements + success criteria below** (2 BLOCKER + 9 MAJOR + 3 MINOR — origin-tracking, all-origin capture APIs, the graceful-capture discriminator, restore/kiosk sequencing, the 16→16/17 split, nonce-per-record, off-by-default posture, and the Phase-15 net-new criterion).
 
-**Milestone goal (draft):** Give each session a **Rod incognito / isolated
-context** (isolated cookie jar, no shared history, instant full wipe on close —
-the clean alternative to manual file deletion) while **persisting per-user
-session state** (cookies + per-origin localStorage, ideally other LSO) to a
-**database** and **restoring** it when the user returns. Save reads cookies +
-`localStorage` before teardown; restore injects cookies, navigates to the origin
-FIRST (Chrome refuses `localStorage` on `about:blank`), injects `localStorage`,
-then reloads.
+**Premise note (resolve in discuss-phase 15):** GlassGate already isolates each session (own Chromium process + ephemeral `--user-data-dir`, deleted on `Manager.Close`) — so per-session isolation + wipe **already exist**. Phase 15's net-new is **origin-tracking + a capture/restore hook seam** and an explicit **incognito-vs-keep-profiles decision** (process-per-session + a context = overhead; shared-browser + N contexts = a real change to crash blast radius + per-`Launched` re-wiring). The net-new milestone value is the persistence (Phases 16–19).
 
-**Not yet decided (see seed for full list):** identity/auth to key persistence
-to a "user" (sessions are anonymous ULIDs today — likely a prerequisite phase);
-storage backend + schema (SQLite default); **per-origin** localStorage capture
-(the draft covers one origin only) + sessionStorage/IndexedDB scope; **at-rest
-security of a credential-bearing store** (this milestone is security-relevant —
-persisted auth cookies are secrets); survival of the v1.0 isolation invariants
-(SSRF/UI-01/download/single-writer) under incognito contexts; save-across-all-
-six-teardown-triggers (crash gives no live-page save → periodic snapshots?);
-error-returning API (not the draft's `Must*`).
+#### Phase 15: Isolated Contexts & Origin Tracking
+**Goal**: Decide and apply the per-session isolation mechanism (incognito context vs the existing ephemeral profile), add **origin-tracking** (record every top-level origin the session visits, hooking the SSRF `HijackRouter`) as the precondition for per-origin capture/restore, and expose the capture/restore hook seam — while regression-checking the existing wipe + lifecycle guarantees.
+**Depends on**: Phase 14 (v2.0 complete)
+**Requirements**: ISO-01, ISO-02, ISO-03, ISO-04
+**Success Criteria** (what must be TRUE):
+  1. **[net-new]** The session records every top-level origin it navigates to into a `Session` field (via the SSRF `HijackRouter` / nav events); a test asserts the visited-origins list after a multi-origin navigation.
+  2. **[net-new]** An explicit isolation-mechanism decision is recorded (incognito context vs keep-ephemeral-profile), with a capture/restore hook seam present on the session's browser handle for Phase 16.
+  3. **[regression]** Two concurrent sessions share no cookies/localStorage/cache, and ending a session leaves no residual on-disk artifacts across all six triggers — verified, not assumed.
+  4. `Manager.Create` still registers only on successful launch; `Manager.Close` stays idempotent + leak-free; the `LaunchFunc` seam still runs the registry lifecycle without a real Chromium; `-race` clean.
+**Plans**: 2 plans
 
-**Indicative phases (to be red-teamed):** incognito context per session ·
-state capture/restore (cookies + per-origin localStorage) · DB-backed store
-(depends on identity/auth) · store security hardening + threat model ·
-invariant re-verification + leak audit with incognito contexts.
+Plans:
+- [ ] 15-01: isolation-mechanism decision + apply (error-returning); origin-tracking `Session` field hooked into the SSRF `HijackRouter`/nav events; capture/restore hook seam
+- [ ] 15-02: cross-session isolation + six-trigger wipe regression checks + `Manager.Create`/`Close`/`LaunchFunc` guarantees preserved; `-race`
+
+#### Phase 16: State Capture & Restore Mechanics
+**Goal**: Build the correct capture + restore mechanics against a controlled local fixture — all-origin cookies via `Browser.GetCookies` (full `NetworkCookieParam`), per-origin localStorage over the ISO-04 origin list, and the cookies-before-nav / navigate-per-origin-before-localStorage restore ordering with the kiosk/SSRF sequencing resolved — isolated from any durable backend.
+**Depends on**: Phase 15 (isolated context + origin-tracking + hook seam)
+**Requirements**: STATE-01, STATE-03
+**Success Criteria** (what must be TRUE):
+  1. Capture produces a `BrowserState` = all-origin cookies (`Browser.GetCookies`, full `NetworkCookieParam` incl. `Secure`/`SameSite`/`HttpOnly`/expiry + session cookies) + localStorage for **every** ISO-04-tracked origin (navigate-per-origin and/or `DOMStorage.getDOMStorageItems`), via the error-returning API.
+  2. Restore into a fresh session runs **before** the kiosk start-url nav (gating that goroutine), injects cookies before navigation, then per persisted origin navigates→injects localStorage→reloads; SSRF-guard handling for restore navs + blocked-origin behavior are defined; client streaming/input is suppressed until restore completes; the landing page is defined.
+  3. Correctness is proven against a **controlled local `httptest` fixture** (auth cookie + localStorage) exercised via a test-injected seam key — no durable store yet.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 16-01: `BrowserState` capture — `Browser.GetCookies` all-origin (full `NetworkCookieParam`) + per-origin localStorage over the ISO-04 origin list (navigate-per-origin / `DOMStorage`)
+- [ ] 16-02: restore ordering (cookies→per-origin nav→localStorage→reload) + kiosk-start-url + SSRF sequencing + input/stream gating; proven vs a local fixture (seam-key injected)
+
+#### Phase 17: Persistence Integration & Lifecycle
+**Goal**: Integrate capture/restore into the real session lifecycle — a graceful-only capture hook (via a `Manager.Close` graceful/liveness discriminator, before browser `Stop`, on a non-canceled context), a `s.ctx`-bound periodic-snapshot goroutine, an in-process `Store` seam Phase 18 backs durably, restore-on-create wiring, and an end-to-end functional-equivalence demo.
+**Depends on**: Phase 16 (capture/restore mechanics)
+**Requirements**: STATE-02, STATE-04
+**Success Criteria** (what must be TRUE):
+  1. Capture fires on the five graceful triggers only (idle/absolute/grace/disconnect/explicit) — after the graceful decision, before `launched.Stop()`, on a context not derived from the canceled `s.ctx`; a crash does NOT attempt live capture.
+  2. A `s.ctx`-bound periodic-snapshot goroutine snapshots at a config interval (canceled by `Close` like every other per-session goroutine); the teardown-vs-snapshot localStorage fidelity difference is documented; a crash loses at most the last snapshot.
+  3. Capture/restore go through an in-process `Store` seam (Phase 18 backs it durably); restore-on-create is wired; a restored session is **functionally equivalent** against the controlled local fixture (the falsifiable acceptance gate).
+**Plans**: 2 plans
+
+Plans:
+- [ ] 17-01: `Manager.Close` graceful/liveness discriminator + pre-`Stop` capture on a non-canceled ctx + `s.ctx`-bound periodic-snapshot goroutine + in-process `Store` seam
+- [ ] 17-02: restore-on-create wiring + E2E functional-equivalence demo vs the local fixture
+
+#### Phase 18: Encrypted Persistent Store (SQLite + AES-GCM)
+**Goal**: Back the `Store` seam with a durable pure-Go SQLite store — AES-256-GCM at rest with a fresh nonce per record (key out-of-band, off by default), keyed by an opaque restore token with a client-facing issue/present flow, bounded retention — preceded by a lightweight crypto/security-design note so the crypto is shaped before it is coded.
+**Depends on**: Phase 17 (`Store` seam + BrowserState lifecycle)
+**Requirements**: STORE-01, STORE-02, STORE-03, PSEC-01, PSEC-02
+**Success Criteria** (what must be TRUE):
+  1. A lightweight **crypto/security-design note** (nonce-per-record, key-never-with-ciphertext, token entropy, retention window) is authored **before** the store is coded.
+  2. State persists to a pure-Go SQLite DB (config/CLI path, created on first use), keyed by an opaque restore token (server issues + client presents; documented transport); an absent/unknown token yields a clean session; state survives a server restart; schema documented.
+  3. The blob is AES-256-GCM-encrypted with a fresh random 96-bit nonce per encryption (`crypto/rand`, stored with the ciphertext) before insert; the DB alone leaks nothing; a missing/invalid key **fails closed = persistence off** (the default posture) — never a plaintext write.
+  4. Retention is bounded (configurable TTL purge + documented cap); the `CGO_ENABLED=0` build still compiles + streams.
+**Plans**: 3 plans
+
+Plans:
+- [ ] 18-01: crypto/security-design note (nonce, key handling, token entropy, retention) — precondition
+- [ ] 18-02: pure-Go SQLite `Store` impl + schema (token→nonce+ciphertext, timestamps) + config/CLI path + off-by-default + `CGO_ENABLED=0` check; AES-256-GCM (nonce-per-record) + out-of-band key + fail-closed
+- [ ] 18-03: restore-token issue/present flow (transport; unknown→clean session) + retention (TTL purge + cap)
+
+#### Phase 19: Persistence Threat Model & Hardening
+**Goal**: Treat the store as the credential store it is — a threat model headlining the POC posture inversion, the co-located-key limitation, bearer-token theft, and nonce management; plus adversarial verification that credentials never reach the client or logs, a token reads only its own state, and the key fail-closed holds.
+**Depends on**: Phase 18 (encrypted store)
+**Requirements**: PSEC-03, PSEC-04
+**Success Criteria** (what must be TRUE):
+  1. A threat model documents assets, trust boundaries, at-rest/in-memory posture, and residual risks — explicitly the posture inversion (durable credential store vs SPEC §4/§8 ephemeral), co-located key (defends DB/backup theft, not host compromise), restore-token transport + bearer-theft = full multi-site hijack, and nonce management — tied to SPEC §4/§7/§22.
+  2. Adversarial tests prove persisted credentials never appear in any client-bound message or log line, and a wrong/forged restore token cannot read another token's state.
+  3. Token entropy/format resists guessing; the fail-closed key behavior (missing/invalid → persistence off) is exercised.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 19-01: persistence threat model doc (posture inversion, co-located key, bearer-theft, nonce, residual risks)
+- [ ] 19-02: adversarial verification (no client/log credential leak; forged-token scoping; token entropy; fail-closed key)
+
+#### Phase 20: Invariant Re-verification & Leak Audit
+**Goal**: Prove every v1.0 + v2.0 safety invariant survived the incognito/persistence rework and that isolated sessions with capture/restore leak nothing across all triggers — no MVP regression.
+**Depends on**: Phases 15, 16, 17, 18, 19
+**Requirements**: INV-03, INV-04
+**Success Criteria** (what must be TRUE):
+  1. v1.0+v2.0 invariants re-verified under **both** the isolated-context path and the save/restore path: single-writer WS (`-race`), no remote HTML in the client DOM (UI-01), download quarantine (DL), SSRF (SEC-01), `SetReadLimit(1<<20)`, WebRTC coexistence + WS fallback; both build legs compile + stream.
+  2. A leak audit (pprof + pgrep) after many isolated sessions with capture/restore shows goroutine (incl. the named periodic-snapshot goroutine), Chromium-process, and DB-handle counts return to baseline across all six triggers (incl. crash); the browser-context metric is defined per the Phase-15 architecture choice.
+  3. No regression in the SPEC §20 MVP acceptance criteria.
+**Plans**: 1 plan
+
+Plans:
+- [ ] 20-01: invariant re-verification (both paths, both build legs, `-race`) + six-trigger leak matrix (named snapshot goroutine + DB handles + context metric per arch) + SPEC §20 regression pass
 
 ## Progress
 
-**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14
+**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -212,6 +279,12 @@ invariant re-verification + leak audit with incognito contexts.
 | 12. WebRTC Server Transcode & Lifecycle | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 13. WebRTC Signaling, Negotiation & Client | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 1/1 | Complete | 2026-07-06 |
+| 15. Isolated Contexts & Origin Tracking | v3.0 | 0/2 | Not started | — |
+| 16. State Capture & Restore Mechanics | v3.0 | 0/2 | Not started | — |
+| 17. Persistence Integration & Lifecycle | v3.0 | 0/2 | Not started | — |
+| 18. Encrypted Persistent Store | v3.0 | 0/3 | Not started | — |
+| 19. Persistence Threat Model & Hardening | v3.0 | 0/2 | Not started | — |
+| 20. Invariant Re-verification & Leak Audit | v3.0 | 0/1 | Not started | — |
 
 ## Future Optimizations (for discussion — not scheduled)
 
@@ -230,6 +303,27 @@ invariant re-verification + leak audit with incognito contexts.
   works this way" parts before building anything.
 
 ## Records
+
+```yaml
+gate_result:
+  record_author: architect
+  accountable_owner: architect
+  id: G-v3.0-roadmap-redteam
+  kind: design_gate
+  gates_subject: roadmap-v3.0
+  evaluator: V3RoadmapRedTeam (independent pre-mortem subagent)
+  verdict: pass
+  status: accepted
+  method:
+    - "independent adversarial pre-mortem of the drafted phases 15-19 (5), grounded in the actual lifecycle code (internal/browser, internal/session, internal/server); verdict sound-with-folds; restructured to 15-20 (6) after the fold"
+    - "2 BLOCKER + 9 MAJOR + 3 MINOR findings, all folded before approval"
+    - "B1 'every visited origin' had no producer -> new ISO-04 (hook the SSRF HijackRouter) in Phase 15; B2 page.Cookies/page.Eval are current-origin-only -> STATE-01 names Browser.GetCookies (all-origin) + per-origin localStorage (navigate-per-origin + DOMStorage)"
+    - "M1 Manager.Close has no trigger + cancels ctx before browser kill -> STATE-02 graceful/liveness discriminator, capture pre-Stop on a non-canceled ctx; M2 restore races the kiosk start-url goroutine + SSRF guard -> STATE-03 sequencing/gating; M3 Phase 16 was two phases -> split into 16 (mechanics) + 17 (integration)"
+    - "M4 threat model too late -> crypto-design note precedes the store phase; M5 unspecified GCM nonce -> PSEC-01 fresh-nonce-per-record; M6 POC posture inversion + co-located key -> persistence OFF by default + PSEC-03 headlines inversion/co-located-key/bearer-theft; M7/M8 Phase 15 re-asserted existing guarantees -> net-new origin-tracking + mechanism decision + arch-conditional INV-04 context metric"
+    - "minors: STATE-04 pinned to a controlled httptest fixture; full NetworkCookieParam cookie round-trip; ctx-bound snapshot goroutine named in the Phase-20 leak matrix"
+  evidence_refs:
+    - agent://V3RoadmapRedTeam
+```
 
 ```yaml
 gate_result:

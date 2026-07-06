@@ -36,25 +36,35 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Milestones: v2.0 SHIPPED · v3.0 next
+## Current Milestone: v3.0 Session Persistence via Isolated Contexts
 
-**v2.0 Streaming Performance & WebRTC — SHIPPED 2026-07-06.** Cut streaming
-latency/bandwidth/CPU on a measured, incremental path (binary WS transport + codec
-tuning) and landed a **coexisting WebRTC VP8 media pipeline** — the high-performance
-primary when negotiated, with the WS transport retained as the always-available
-fallback. Proven end-to-end in a real browser. See `MILESTONES.md`,
-`MILESTONE-AUDIT.md` (verdict COMPLETE), `MILESTONE-SECURITY-REVIEW.md`
-(`pass_with_debt`), and `perf/BENCHMARKS.md`.
+**Goal:** Give every session a clean, isolated browser context (Rod incognito) with an
+instant full wipe on close, while persisting per-user browser state (cookies + per-origin
+localStorage) to a database so a returning user's session can be **restored**.
 
-**Locked decisions honored (v2.0):** WebRTC coexists (primary negotiated, WS binary
-fallback); measure-first (every change baselined); cgo acceptable but build-tag
-isolated so the `CGO_ENABLED=0` WS/JPEG fallback stays shippable; WebRTC =
-server-side JPEG→VP8 (pion transport-only).
+**Target features:**
+- Isolated (incognito) context per session in the browser-lifecycle layer — its own cookie
+  jar, no shared history/cache; closing the context wipes everything.
+- State capture/restore (`BrowserState`: cookies + per-origin localStorage) with the
+  navigate-before-localStorage ordering, via the repo's error-returning API (not `Must*`).
+- DB-backed persistent store (SQLite), state blob keyed by an opaque **restore token**.
+- At-rest security — the store holds credential-bearing cookies/tokens, so the blob is
+  encrypted (app-level AES-256-GCM, pure Go) + a threat model + retention/expiry.
+- Invariant re-verification + leak audit under incognito contexts (Phase-14-style).
 
-**Next target: v3.0 Session Persistence via Isolated Contexts** — seeded, **not yet
-decomposed** (Rod incognito context per session + persist/restore per-user cookies +
-per-origin localStorage to a DB). Security-relevant (credential-bearing store; needs
-an identity/auth story). See `.planning/research/v3.0-session-persistence-seed.md`.
+**Locked decisions (v3.0):**
+- **Identity = restore-token, no accounts** — persistence keyed by an opaque bearer token,
+  not user accounts/login; real auth stays deferred (SPEC §22); anonymous-POC posture holds.
+- **Storage = SQLite (pure-Go driver) + app-level AES-256-GCM** (key out-of-band via
+  config/env) — keeps the `CGO_ENABLED=0` fallback shippable; encryption is mandatory.
+- **Breadth = cookies + per-origin localStorage**; sessionStorage + IndexedDB deferred.
+- **Rod error-returning API** (not `Must*`), matching `internal/browser`.
+
+Requirements: `REQUIREMENTS.md` (ISO / STATE / STORE / PSEC / INV). Seed:
+`.planning/research/v3.0-session-persistence-seed.md`.
+
+**Shipped:** v1.0 POC (2026-07-05) · v2.0 Streaming Performance & WebRTC (2026-07-06,
+WebRTC primary + WS fallback). See `MILESTONES.md`, `MILESTONE-AUDIT.md`.
 
 ## Requirements
 
@@ -75,8 +85,10 @@ legs, `-race`).
 
 ### Active
 
-None — between milestones. Next: **v3.0 Session Persistence** (seeded, awaiting
-intake / decomposition / red-team).
+**v3.0 Session Persistence** — requirements grouped as ISO (isolated contexts) / STATE
+(capture & restore) / STORE (encrypted SQLite store) / PSEC (persistence security) / INV
+(re-verification). See `REQUIREMENTS.md`. Isolated incognito contexts + cookie/per-origin-
+localStorage capture/restore + encrypted store keyed by an opaque restore token + threat model.
 
 ### Out of Scope (POC)
 
@@ -89,6 +101,8 @@ intake / decomposition / red-team).
 - Clipboard sync beyond POC scope, persistent user profiles, multi-tab UI (SPEC §3)
 - Browser crash recovery, cluster/horizontal scaling, egress routing, abuse/rate controls, admin UI (SPEC §3, §21, §22)
 - Mobile touch optimization, censorship-resistance hardening (SPEC §3)
+- Real authentication / user accounts / login — v3.0 persistence uses an opaque restore token, **not** accounts (SPEC §22 stays future work)
+- sessionStorage + IndexedDB persistence — v3.0 persists cookies + per-origin localStorage only (deferred)
 
 ## Key Decisions
 
@@ -106,6 +120,10 @@ intake / decomposition / red-team).
 | **v2.0** Measure-first: baseline→after on every perf change | "Faster" must be a measured result, not a claim | Locked (v2.0) |
 | **v2.0** cgo is acceptable (VP8/H264/WebP encoders) | User decision; removes the pure-Go-static-binary constraint | Locked (v2.0) |
 | **v2.0** WebRTC = server-side JPEG→VP8 transcode (CDP emits jpeg/png only; pion is transport-only) | Research-verified; correctness GO, gated on per-session CPU | Locked (v2.0) |
+| **v3.0** Session persistence keyed by an opaque **restore token** (no user accounts/login) | Stays within the anonymous-POC posture; real auth stays SPEC §22 future work | Locked (v3.0) |
+| **v3.0** Isolated **incognito context** per session (Rod, error-returning API) | Clean per-session isolation + instant full wipe on close; no shared on-disk profile | Locked (v3.0) |
+| **v3.0** Persistence = **SQLite (pure-Go driver) + app-level AES-256-GCM** at rest | Credential-bearing store must be encrypted; pure-Go keeps the `CGO_ENABLED=0` fallback shippable | Locked (v3.0) |
+| **v3.0** Persist **cookies + per-origin localStorage** only | Core of the persistence goal; sessionStorage (ephemeral) + IndexedDB (async/large) deferred | Locked (v3.0) |
 
 ## Context
 
@@ -137,4 +155,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-06 — v2.0 Streaming Performance & WebRTC SHIPPED (WebRTC primary + WS fallback); v3.0 Session Persistence is the next (seeded) target.*
+*Last updated: 2026-07-06 — v3.0 Session Persistence via Isolated Contexts STARTED (restore-token identity, encrypted SQLite store, cookies + per-origin localStorage). v2.0 SHIPPED.*
