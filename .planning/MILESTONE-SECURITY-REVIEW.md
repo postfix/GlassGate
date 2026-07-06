@@ -1,94 +1,107 @@
 ---
 phase: close
-name: v1.0 POC Security Review
+name: v2.0 Streaming Performance & WebRTC — Security Review
 author: security-engineer
 responsible: security-engineer
 artifact_kind: security-report
 status: locked
 verdict: pass_with_debt
+milestone: v2.0
 parent_artifacts:
   - .planning/ROADMAP.md
-  - .planning/phases/03-navigation-ssrf-safety/03-VERIFICATION.md
-  - .planning/phases/06-downloads/06-VERIFICATION.md
+  - .planning/phases/12-webrtc-server-transcode-lifecycle/12-VERIFICATION.md
+  - .planning/phases/13-webrtc-signaling-negotiation-client/13-VERIFICATION.md
+  - .planning/phases/14-invariant-reverification-leak-audit/14-VERIFICATION.md
+  - .planning/MILESTONE-SECURITY-REVIEW.md
   - SPEC.md
 ---
 
-# Milestone Security Review — GlassGate v1.0 POC
+# Milestone Security Review — GlassGate v2.0 Streaming Performance & WebRTC
 
-**Verdict: PASS_WITH_DEBT.** The POC meets its stated security posture (SPEC §4:
-localhost/trusted-network, anonymous sessions, not a production boundary). One
-accepted, documented residual (SSRF rebinding TOCTOU) tracked as security debt for
-future hardening (SPEC §22).
+**Verdict: PASS_WITH_DEBT.** An independent review of the new v2.0 attack surface
+(WebRTC signaling + media pipeline + binary WS transport) found **no blocker** for
+the stated POC posture (SPEC §4/§7: localhost/trusted-network, anonymous sessions,
+not a production boundary). Two findings were **fixed in-milestone**; the rest are
+accepted debt mapping to SPEC §22 production hardening.
+
+## Controls that hold (sound)
+- **Concurrent-WebRTC cap enforced before allocation:** `webrtc.Manager.TryStart`
+  calls `Gate.TryAcquire()` before `New()` (no pion/encoder built at capacity →
+  `ErrAtCapacity` → shed to WS); `Conn.Close` is `closeOnce` → exactly-once slot
+  release (`wg.Wait` + encoder close). Phase-14 leak matrix proves exactly-once
+  release across all six teardown triggers.
+- **Malformed signaling is error-handled, not panicking:** `SetRemoteDescription`
+  /`AddICECandidate` errors are logged + degraded on (`webrtc_signal.go`), nil-safe
+  when no Conn; every inbound message bounded by `SetReadLimit(1<<20)`.
+- **RTCP path bounded:** PLI/FIR only set an atomic `forceKey` consumed ≤ once per
+  encode; keyframe cadence bounded by MaxFPS + keepalive (no goroutine/mem DoS).
+- **cgo boundary clean:** the live server path feeds the VP8 **encoder** only
+  server-side CDP JPEG (decoded first by pure-Go `image/jpeg`); the VP8 **decoder**
+  + libwebp decode never receive attacker-controlled bytes (decoder is perf/test
+  only). No untrusted data reaches any C decoder.
+- **v1.0 invariants preserved:** single-writer WS (all signaling egress via
+  `sess.Send`/`OnICECandidate`→`sess.Send`; no socket writes in the handlers);
+  UI-01 (WebRTC delivers a VP8 media track → `<video>.srcObject`; no remote HTML in
+  the DOM; SDP consumed by the browser stack, not injected); `SetReadLimit`
+  preserved; navigation-SSRF unchanged.
 
 ## Findings
 
-### F1: SSRF rebinding TOCTOU — ACCEPTED DEBT (medium)
-**What:** The browser-path SSRF guard (Rod HijackRequests, Phase 3) resolves the host
-and blocks private/metadata IPs, but Chromium re-resolves at connect time and may
-reach a different IP (DNS rebinding). Common vectors (literal private IP, hostname→
-private, metadata, redirect-to-private, private sub-resource) are blocked — proven
-adversarially.
-**Risk:** medium (a determined adversary with a rebinding DNS setup could reach a
-private target from the server-side browser).
-**Disposition:** accepted — SPEC §7 explicitly states the POC is not a production
-security boundary; SPEC §22 lists container/netns isolation as future work.
-**Remediation (future):** resolve-and-dial proxy or per-session netns (SPEC §22).
+### F-1: unbounded pre-answer ICE buffer — FIXED (was medium)
+`webrtcSignaler.onRemoteICE` buffered client trickle-ICE candidates without bound
+while awaiting the answer — a local client could flood `webrtc_ice` (never
+answering) to grow per-session memory. **Fixed:** `pendingICE` is now capped at
+`maxPendingICE=64`; excess candidates are dropped with a debug log
+(`internal/server/webrtc_signal.go`).
 
-### F2: WebSocket origin check disabled — ACCEPTED (low)
-**What:** `websocket.AcceptOptions{InsecureSkipVerify: true}` — no Origin check.
-**Risk:** low (localhost/trusted-network POC; SPEC §4).
-**Disposition:** accepted — documented as not-for-production.
-**Remediation (future):** enforce Origin when a deployment surface is defined.
+### F-2: reconnect orphaned the prior WebRTC Conn + accumulated cap slots — FIXED (was medium)
+A WS disconnect did not close the WebRTC Conn (only armed grace); a reconnect built
+a fresh signaler that minted a NEW Conn and overwrote the session's lone
+`webrtcStop` hook without closing the prior one — a repeatedly-reconnecting client
+could hold multiple live Conns for one session (bounded by the cap of 4), consuming
+the shared cap and detaching the prior Conn from deterministic teardown. This
+undermined the milestone's own INV-02 (leak-free) / RTC-03 (enforced cap)
+guarantees, so it was fixed rather than accepted. **Fixed:** `handleWS` teardown now
+calls `sess.StopWebRTC()` on disconnect (prompt slot + goroutine release), and
+`signaler.start()` defensively closes any lingering Conn before minting a new one
+(`internal/server/websocket.go`, `internal/server/webrtc_signal.go`). Regression
+test: `TestWebRTCReconnectDoesNotLeakCapSlots` / `TestWebRTCRenegotiationClosesPriorConn`.
 
-### F3: /debug/sessions exposes profile_dir path — ACCEPTED (low)
-**What:** `GET /debug/sessions` returns `profile_dir` (a filesystem path).
-**Risk:** low (dev-only endpoint, localhost, no auth per SPEC §14.1).
-**Disposition:** accepted — SPEC §14.1 defines /debug as a development endpoint.
-**Remediation (future):** omit `profile_dir` or gate /debug behind auth when deployed.
+### F-3: ICE offer discloses server local-interface IPs — ACCEPTED DEBT (low POC / medium prod)
+`api.NewPeerConnection(Configuration{})` uses no `SettingEngine` → pion gathers HOST
+candidates carrying the server's local IPs, trickled to the client. Standard WebRTC
+local-IP disclosure; strongly mitigated by the `127.0.0.1` default bind (only a
+local client negotiates). **Future hardening (SPEC §22 network policy):** mDNS
+candidate obfuscation (`SetICEMulticastDNSMode`) and/or a `SettingEngine` IP filter.
 
-## Invariants verified (no findings)
+### F-4: ICE connectivity checks emit outbound UDP to client-specified addresses — ACCEPTED DEBT (low POC / medium prod)
+Client-supplied remote ICE candidates feed pion's ICE agent, which sends STUN
+binding-requests (outbound UDP) to each candidate address — a **new** egress vector
+the v1.0 navigation-SSRF guard does not cover (blind, UDP-only, no readable
+response without matching ICE creds). Mitigated by the `127.0.0.1` bind (attacker
+must be local) and no configured ICEServers. **Future hardening (SPEC §22):**
+`SettingEngine.SetIPFilter` / candidate policy + per-session netns egress control.
+Compounds the v1.0 accepted low (WS Origin check disabled).
 
-- **Downloads no-auto-forward (DL-01..03):** no HTTP route serves download file content; only WS metadata (`download_captured`/`download_blocked`); quarantine/block proven (Phase 6 integration). ✓
-- **Chromium sandbox ON by default** (SPEC §8); `--no-sandbox` is a dev flag. ✓
-- **Session IDs:** ULID with `crypto/rand` entropy (unpredictable). ✓
-- **Client HTML injection (UI-01):** `textContent` only, no `innerHTML`/`document.write`/`insertAdjacentHTML` — remote page HTML never enters the client DOM. ✓
-- **URL safety (NAV/SEC):** Normalize rejects empty/control chars/non-http(s) schemes; belt-and-suspenders pre-nav + hijack guard. ✓
-- **Per-session isolation:** ephemeral profile, deleted on close, no cross-session state. ✓
-- **Process cleanup:** Leakless ON + kill-on-close + startup orphan sweep — no orphaned Chromium. ✓
+### F-5: PLI/FIR flood → per-session keyframe amplification — ACCEPTED DEBT (low)
+A sustained RTCP PLI flood makes every emitted frame a (larger) keyframe — a
+bandwidth/CPU amplification **bounded by the frame rate** (no memory/goroutine DoS;
+the decoupling is sound). Acceptable for the single trusted local client; prod
+rate-limiting is SPEC §22 future work.
 
-## Records
+### F-6: `--webrtc` flag help vs default-on mismatch — FIXED (informational)
+WebRTC is on by default (`config.Defaults().Enabled=true`) but the `--webrtc` flag
+defaulted false and its help said only "enable". **Fixed:** help now reads
+"enable/disable … ON by default, pass `--webrtc=false` to disable"
+(`internal/config/config.go`).
 
-```yaml
-finding:
-  record_author: security-engineer
-  accountable_owner: security-engineer
-  id: F-close-1
-  subject_ref: SEC-01
-  finder: security-engineer
-  kind: security_finding
-  severity: medium
-  statement: "SSRF rebinding TOCTOU residual — browser may re-resolve to a different IP than the guard's check"
-  disposition: accepted
-  evidence_refs:
-    - E3-1
-```
+## Carried v1.0 debt (unchanged)
+SSRF DNS-rebinding TOCTOU (medium) · WS Origin check disabled (low) · `/debug`
+`profile_dir` exposure (low) — all still accepted for the POC posture (SPEC §22).
+Also: no live Chromium-crash watcher (F14-1) — the sweeper reaps crashed sessions.
 
-```yaml
-gate_result:
-  record_author: security-engineer
-  accountable_owner: security-engineer
-  id: G-close-security
-  kind: security_review
-  gates_subject: milestone-v1.0
-  evaluator: security-engineer
-  verdict: pass_with_debt
-  status: accepted
-  method:
-    - "cross-cutting review: SSRF guard, download no-auto-forward, sandbox, session IDs, WS origin, client HTML injection, /debug exposure"
-    - "adversarial Phase 3 evidence + Phase 6 no-auto-forward confirmed"
-  pass_with_debt_details: "F1 (SSRF rebinding TOCTOU, medium, accepted — SPEC §7/§22 future); F2 (WS origin, low, accepted); F3 (/debug profile_dir, low, accepted)"
-  remediation_owner: security-engineer
-  evidence_refs:
-    - E3-1
-    - E6-1
-```
+## Disposition
+`PASS_WITH_DEBT`: 2 findings fixed in-milestone (F-1, F-2), 1 clarified (F-6), 3
+accepted as SPEC §22 production hardening (F-3, F-4, F-5). No blocker for the v2.0
+POC. The residual debt is bounded by the concurrent cap (4), the `127.0.0.1`
+default bind, and the documented not-a-production-boundary posture.

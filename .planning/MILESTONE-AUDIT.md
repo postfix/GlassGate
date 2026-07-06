@@ -46,7 +46,7 @@ fallback) ✓; measure-first ✓; cgo acceptable but build-tag isolated so the
 `CGO_ENABLED=0` fallback stays shippable ✓; WebRTC = server-side JPEG→VP8 (pion
 transport-only) ✓.
 
-## Requirement traceability (18 of 18 met)
+## Requirement traceability (20 of 20 met)
 
 | Reqs | Phase | Reality (grounded) |
 |---|---|---|

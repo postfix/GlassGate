@@ -54,3 +54,45 @@ localhost/trusted-network POC posture (SPEC §4, §7); production hardening is S
 **Post-close increments (committed after audit):** kiosk mode (`GET /` → session, `--start-url`),
 client physical-resolution + DPR rendering, browser-window CSS viewport mirroring. These
 hardened usability toward an appliance shape; they do not change the v1.0 verdict.
+
+## v2.0 Streaming Performance & WebRTC — SHIPPED 2026-07-06
+
+**Goal:** Cut streaming latency/bandwidth/CPU on a measured, incremental path
+(binary WS transport + codec tuning), then land a coexisting **WebRTC** VP8 media
+pipeline as the high-performance primary — with the WS transport retained as the
+always-available fallback.
+
+**Phases (7, all verified — 8–14):**
+
+8. Performance Instrumentation & Baseline — `internal/metrics` + frozen base64 baseline + WebRTC CPU budget + PERF-04 latency hook.
+9. Binary Frame Transport (Option B) — `stream.Sink` seam + `WSBinarySink` + `caps` handshake; ~33% fewer wire bytes; the permanent fallback.
+10. Codec Tuning — `internal/codec` jpeg/webp (cgo libwebp, build-tag); measured default = jpeg (webp opt-in).
+11. WebRTC Feasibility Gate — JPEG→VP8 transcode measured GO (p95 26.2 ≤ 33.33 CPU-ms/frame); ceiling + cap 4.
+12. WebRTC Server Transcode & Lifecycle — `internal/webrtc` per-session pion VP8 track + transcode + keepalive + RTCP + enforced cap + `stopWebRTC`; loopback-decode + leak proven.
+13. WebRTC Signaling, Negotiation & Client — server-offer SDP/ICE over the existing WS + Connected-gated sink swap + browser `<video>` + WS fallback + CLI knobs + falsifiable latency (GAP #2).
+14. Invariant Re-verification & Leak Audit — v1.0 invariants re-verified (-race, both build legs); six-trigger WebRTC leak matrix; no SPEC §20 regression.
+
+**Requirements:** 20 v2.0 requirements (PERF-01..05, XPORT-01..05, CODEC-01..03, RTC-01..05, INV-01..02), 100% mapped + verified.
+
+**Verdict:** COMPLETE (`MILESTONE-AUDIT.md`) — WebRTC ships end-to-end (real-browser
+`<video>` renders live VP8; `--webrtc=false` falls back to the WS canvas), proven by
+an in-process pion loopback, a Go-pion-client-over-WS E2E, and a real headless-Chromium
+smoke. Both build legs green; `-race` clean.
+
+**Performance (measure-first, `perf/BENCHMARKS.md`):** binary WS ~33% fewer wire bytes;
+JPEG→VP8 transcode p95 26.2 ms/frame (< 33.33 budget); WebRTC receiver jitter-buffer
+latency ~9 ms/frame @13fps (localhost). Default codec jpeg (webp opt-in).
+
+**Security:** `pass_with_debt` (`MILESTONE-SECURITY-REVIEW.md`) — no blocker; 2 findings
+fixed in-milestone (unbounded pre-answer ICE buffer; reconnect Conn-orphan/cap leak),
+1 clarified (`--webrtc` help), 3 accepted as SPEC §22 prod hardening (ICE local-IP
+disclosure, ICE UDP egress, PLI keyframe amplification).
+
+**Stack added:** `pion/webrtc/v4` v4.2.16 (pure Go) · cgo `libvpx` (VP8) + `libwebp`
+(WebP), build-tag isolated so the `CGO_ENABLED=0` WS/JPEG fallback stays shippable.
+
+**Accepted debt carried forward (SPEC §22):** v1.0 debt (SSRF rebinding TOCTOU, WS
+Origin check, `/debug` exposure) unchanged · WebRTC ICE local-IP disclosure + UDP
+egress (needs SettingEngine IP filter / mDNS / per-session netns) · PLI-flood rate
+limiting · no live Chromium-crash watcher (sweeper reaps) · rigorous `tc netem`
+cross-transport wall-clock glass-to-glass (shared-clock harness).
