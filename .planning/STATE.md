@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: executing
-stopped_at: Phase 12 complete + verified (RTC-02/03; internal/webrtc engine loopback-proven VP8, concurrent cap, leak-free stopWebRTC lifecycle). Phase 13 (WebRTC Signaling, Negotiation & Client) next.
-last_updated: "2026-07-06T12:10:00.000Z"
-last_activity: "2026-07-06 - Phase 12 complete: internal/webrtc (pion v4) per-session PeerConnection + VP8 track + JPEG->VP8 transcode + keepalive + RTCP keyframes + concurrent cap + stopWebRTC lifecycle; no-client pion loopback decodes VP8 (moving/static/PLI); -race clean, both build legs green."
+stopped_at: Phase 13 complete + verified (RTC-04/05; WebRTC signaling over WS + client <video> + fallback, real-browser E2E, latency GAP #2 addressed). Phase 14 (Invariant Re-verification & Leak Audit) next — the final v2.0 phase.
+last_updated: "2026-07-06T13:25:00.000Z"
+last_activity: "2026-07-06 - Phase 13 complete: server-offer WS signaling + Connected-gated sink swap + browser RTCPeerConnection/<video> + WS fallback + --webrtc CLI; real headless-Chromium E2E renders live VP8; Go-pion-over-WS E2E decodes VP8; WebRTC jitter-buffer latency ~9ms/frame @13fps recorded (GAP #2). Fixed 2 engine bugs (frame-cache replay, adaptive encoder)."
 progress:
   total_phases: 7
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 14
-  completed_plans: 11
-  percent: 71
+  completed_plans: 13
+  percent: 86
 ---
 
 # Project State
@@ -19,23 +19,23 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–12 done; next: Phase 13 WebRTC Signaling, Negotiation & Client).
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–13 done; next: Phase 14 Invariant Re-verification & Leak Audit — the final phase).
 
 ## Current Position
 
-Phase: 13 of 14 — Not started (next up)
-Plan: 13-01, 13-02 authored (ready_for_execution)
-Status: Phases 8–12 complete + verified. Phase 12 = `internal/webrtc` engine loopback-proven (VP8 decode of moving/static/PLI frames, enforced cap, leak-free `stopWebRTC` lifecycle); pion/webrtc v4.2.16 added; both build legs green.
-Last activity: 2026-07-06 - Phase 12 complete + verified
+Phase: 14 of 14 — Not started (next up, final v2.0 phase)
+Plan: 14-01 authored (ready_for_execution)
+Status: Phases 8–13 complete + verified. WebRTC ships end-to-end: server transcode+lifecycle (12), signaling+client+latency (13). Real-browser smoke renders live VP8; `--webrtc=false` falls back to the WS canvas. pion/webrtc v4.2.16; both build legs green.
+Last activity: 2026-07-06 - Phase 13 complete + verified
 
 Total Phases (v2.0): 7 (phases 8–14)
-Completed Phases (v2.0): 5
+Completed Phases (v2.0): 6
 
-Progress: [███████░░░] 71% (5/7 v2.0 phases)
+Progress: [█████████░] 86% (6/7 v2.0 phases)
 
 ## ▶ Next Up
 
-**Phase 13: WebRTC Signaling, Negotiation & Client** — SDP/ICE over the existing WS (server-offer), `caps.webrtc:true`, Connected-gated sink swap to `webrtc.Sink`, browser `RTCPeerConnection`→`<video>` with WS fallback, `--webrtc`/bitrate/keyframe config+CLI knobs, and a falsifiable glass-to-glass latency measurement (closes bench GAP #2 — needs the live client). CONTEXT + plans 13-01/13-02 authored (`.planning/phases/13-*`).
+**Phase 14: Invariant Re-verification & Leak Audit** (final) — re-verify every v1.0 safety invariant survived the transport rework (single-writer WS `-race`, UI-01 no remote HTML, download quarantine, SSRF SEC-01, `SetReadLimit`, `CGO_ENABLED=0` fallback build+stream) and run a six-trigger leak matrix across all three transports (base64/ws-binary/WebRTC) incl. the crash→Close→stopWebRTC path; no SPEC §20 regression. Then milestone close (security review + docs + MILESTONE-AUDIT). CONTEXT + plan 14-01 authored (`.planning/phases/14-*`).
 
 ### Phase 11 gate result (parameterizes 12–13)
 - **GO.** Measured JPEG→VP8 transcode: streaming p50 18.0 / **p95 26.2 ms/frame** (keyframe upper bound p95 29.2) — under the 33.33 ms/frame ceiling. `internal/vp8` (cgo libvpx 1.15.0) + `perf/cmd/vp8bench` + `perf/vp8-transcode-gate.json`. Per-session ceiling 33.33 ms/frame; concurrent-session cap 4.

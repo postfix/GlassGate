@@ -35,7 +35,7 @@ status: active
 - [x] **Phase 10: Codec Tuning** (v2.0, 2026-07-06) - configurable codec/quality/FPS; measured JPEG-vs-WebP (default stays jpeg, webp opt-in); cgo behind a build tag
 - [x] **Phase 11: WebRTC Feasibility Gate** (v2.0, 2026-07-06) - JPEG→VP8 transcode-cost measured; **GO** (p95 26.2 ≤ 33.33 ms/frame); CPU ceiling + 4-session cap recorded
 - [x] **Phase 12: WebRTC Server Transcode & Lifecycle** (v2.0, 2026-07-06) - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
-- [ ] **Phase 13: WebRTC Signaling, Negotiation & Client** - SDP/ICE over the existing WS, capability negotiation, client `<video>`, fallback, measured latency
+- [x] **Phase 13: WebRTC Signaling, Negotiation & Client** (v2.0, 2026-07-06) - SDP/ICE over the existing WS, capability negotiation, client `<video>`, fallback, measured latency (GAP #2)
 - [ ] **Phase 14: Invariant Re-verification & Leak Audit** - prove v1.0 invariants survived the rework; leak matrix across transports/triggers
 
 ## Phase Details
@@ -145,8 +145,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 13-01: WS signaling (offer/answer/ice control messages) + `caps` `webrtc:true` + Connected-gated sink switch + config/CLI knobs
-- [ ] 13-02: client `RTCPeerConnection`/`ontrack`/`<video>` + fallback-to-WS + WebRTC latency measurement + comparison
+- [x] 13-01: WS signaling (offer/answer/ice control messages) + `caps` `webrtc:true` + Connected-gated sink switch + config/CLI knobs
+- [x] 13-02: client `RTCPeerConnection`/`ontrack`/`<video>` + fallback-to-WS + WebRTC latency measurement + comparison
 
 #### Phase 14: Invariant Re-verification & Leak Audit
 **Goal**: Prove every v1.0 safety invariant survived the transport rework and no resource leaks across transports/triggers; no MVP regression.
@@ -210,7 +210,7 @@ invariant re-verification + leak audit with incognito contexts.
 | 10. Codec Tuning | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 11. WebRTC Feasibility Gate | v2.0 | 1/1 | Complete | 2026-07-06 |
 | 12. WebRTC Server Transcode & Lifecycle | v2.0 | 2/2 | Complete | 2026-07-06 |
-| 13. WebRTC Signaling, Negotiation & Client | v2.0 | 0/2 | Not started | - |
+| 13. WebRTC Signaling, Negotiation & Client | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 0/1 | Not started | - |
 
 ## Future Optimizations (for discussion — not scheduled)
