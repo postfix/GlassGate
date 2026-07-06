@@ -246,8 +246,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 19-01: persistence threat model doc (posture inversion, co-located key, bearer-theft, nonce, residual risks)
-- [ ] 19-02: adversarial verification (no client/log credential leak; forged-token scoping; token entropy; fail-closed key)
+- [x] 19-01: persistence threat model doc (posture inversion, co-located key, bearer-theft, nonce, residual risks)
+- [x] 19-02: adversarial verification (no client/log credential leak; forged-token scoping; token entropy; fail-closed key) + M1-hash-PK hardening (hash(token) PK)
 
 #### Phase 20: Invariant Re-verification & Leak Audit
 **Goal**: Prove every v1.0 + v2.0 safety invariant survived the incognito/persistence rework and that isolated sessions with capture/restore leak nothing across all triggers — no MVP regression.
@@ -286,7 +286,7 @@ Plans:
 | 16. State Capture & Restore Mechanics | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 17. Persistence Integration & Lifecycle | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 18. Encrypted Persistent Store | v3.0 | 3/3 | Complete | 2026-07-06 |
-| 19. Persistence Threat Model & Hardening | v3.0 | 0/2 | Not started | — |
+| 19. Persistence Threat Model & Hardening | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 20. Invariant Re-verification & Leak Audit | v3.0 | 0/1 | Not started | — |
 
 ## Future Optimizations (for discussion — not scheduled)

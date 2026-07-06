@@ -3,7 +3,9 @@ package persistence
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +18,14 @@ import (
 
 	"github.com/postfix/GlassGate/internal/browserstate"
 )
+
+// testTokenHash mirrors the unexported tokenHash(token) = hex(sha256(token)) used
+// as the states PK (M1, Phase 19). Tests that do direct SQL must key on the hash,
+// not the raw token — the raw token is never persisted.
+func testTokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
 
 // randKey returns a fresh 32-byte AES-256 key.
 func randKey(t *testing.T) []byte {
@@ -83,7 +93,7 @@ func rawBlob(t *testing.T, path, token string) []byte {
 	t.Helper()
 	var blob []byte
 	withRaw(t, path, func(db *sql.DB) {
-		if err := db.QueryRow(`SELECT blob FROM states WHERE token=?`, token).Scan(&blob); err != nil {
+		if err := db.QueryRow(`SELECT blob FROM states WHERE token_hash=?`, testTokenHash(token)).Scan(&blob); err != nil {
 			t.Fatalf("read blob %q: %v", token, err)
 		}
 	})
@@ -239,11 +249,11 @@ func TestSQLiteStoreTamperedBlob(t *testing.T) {
 
 	withRaw(t, path, func(db *sql.DB) {
 		var blob []byte
-		if err := db.QueryRow(`SELECT blob FROM states WHERE token=?`, "rt_tamper").Scan(&blob); err != nil {
+		if err := db.QueryRow(`SELECT blob FROM states WHERE token_hash=?`, testTokenHash("rt_tamper")).Scan(&blob); err != nil {
 			t.Fatalf("read blob: %v", err)
 		}
 		blob[len(blob)-1] ^= 0xFF // corrupt the GCM tag/ciphertext
-		if _, err := db.Exec(`UPDATE states SET blob=? WHERE token=?`, blob, "rt_tamper"); err != nil {
+		if _, err := db.Exec(`UPDATE states SET blob=? WHERE token_hash=?`, blob, testTokenHash("rt_tamper")); err != nil {
 			t.Fatalf("tamper update: %v", err)
 		}
 	})
@@ -282,13 +292,13 @@ func TestSQLiteStoreAADBinding(t *testing.T) {
 	// Copy A's exact ciphertext blob into a new row keyed by token B.
 	withRaw(t, path, func(db *sql.DB) {
 		var blob []byte
-		if err := db.QueryRow(`SELECT blob FROM states WHERE token=?`, "rt_A").Scan(&blob); err != nil {
+		if err := db.QueryRow(`SELECT blob FROM states WHERE token_hash=?`, testTokenHash("rt_A")).Scan(&blob); err != nil {
 			t.Fatalf("read A blob: %v", err)
 		}
 		now := time.Now().Unix()
 		if _, err := db.Exec(
-			`INSERT INTO states (token, blob, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-			"rt_B", blob, now, now,
+			`INSERT INTO states (token_hash, blob, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+			testTokenHash("rt_B"), blob, now, now,
 		); err != nil {
 			t.Fatalf("insert B: %v", err)
 		}

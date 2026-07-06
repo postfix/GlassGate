@@ -4,8 +4,10 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -69,14 +71,44 @@ func NewSQLiteStore(path string, key []byte, ttl time.Duration, maxStates int) (
 			return nil, fmt.Errorf("sqlite %s: %w", pragma, err)
 		}
 	}
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS states (
-		token      TEXT PRIMARY KEY,
-		blob       BLOB NOT NULL,
-		created_at INTEGER NOT NULL,
-		updated_at INTEGER NOT NULL
-	)`); err != nil {
+	// Schema migration (P19-S1): a pre-Phase-19 DB has a `token` (not `token_hash`)
+	// PRIMARY KEY. CREATE TABLE IF NOT EXISTS is a no-op on an existing table, so a
+	// stale Phase-18 DB would break every query (no such column: token_hash). The
+	// stale rows are encrypted under an old key and fail-closed on Load anyway
+	// (decrypt error -> clean session), so recreating the table loses nothing of
+	// value. user_version 1 = the current (token_hash) schema.
+	var uv int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("sqlite schema: %w", err)
+		return nil, fmt.Errorf("sqlite user_version: %w", err)
+	}
+	if uv < 1 {
+		// Detect the old schema (a `token` column) and drop the stale table; then
+		// recreate under the current schema. A fresh DB has no table — no-op.
+		var hasOldCol bool
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('states') WHERE name='token'`).Scan(&hasOldCol); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("sqlite schema probe: %w", err)
+		}
+		if hasOldCol {
+			if _, err := db.Exec(`DROP TABLE states`); err != nil {
+				_ = db.Close()
+				return nil, fmt.Errorf("sqlite drop stale schema: %w", err)
+			}
+		}
+		if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS states (
+			token_hash TEXT PRIMARY KEY,
+			blob       BLOB NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("sqlite schema: %w", err)
+		}
+		if _, err := db.Exec(`PRAGMA user_version = 1`); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("sqlite user_version set: %w", err)
+		}
 	}
 	// Owner-only perms on the credential-bearing DB + its WAL/SHM sidecars (M1).
 	_ = os.Chmod(path, 0o600)
@@ -102,9 +134,9 @@ func (s *SQLiteStore) Save(token string, state *browserstate.BrowserState) error
 	blob := s.gcm.Seal(nonce, nonce, plaintext, []byte(token))
 	now := time.Now().Unix()
 	if _, err := s.db.Exec(
-		`INSERT INTO states (token, blob, created_at, updated_at) VALUES (?, ?, ?, ?)
-		 ON CONFLICT(token) DO UPDATE SET blob=excluded.blob, updated_at=excluded.updated_at`,
-		token, blob, now, now,
+		`INSERT INTO states (token_hash, blob, created_at, updated_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(token_hash) DO UPDATE SET blob=excluded.blob, updated_at=excluded.updated_at`,
+		tokenHash(token), blob, now, now,
 	); err != nil {
 		return fmt.Errorf("save state: %w", err)
 	}
@@ -118,7 +150,7 @@ func (s *SQLiteStore) Save(token string, state *browserstate.BrowserState) error
 // like an unknown token (a clean session), never a plaintext read.
 func (s *SQLiteStore) Load(token string) (*browserstate.BrowserState, error) {
 	var blob []byte
-	err := s.db.QueryRow(`SELECT blob FROM states WHERE token = ?`, token).Scan(&blob)
+	err := s.db.QueryRow(`SELECT blob FROM states WHERE token_hash = ?`, tokenHash(token)).Scan(&blob)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -152,11 +184,21 @@ func (s *SQLiteStore) enforceRetention(now int64) {
 	if s.maxStates > 0 {
 		// Keep the newest maxStates rows (by updated_at); delete the rest.
 		_, _ = s.db.Exec(
-			`DELETE FROM states WHERE token IN (
-				SELECT token FROM states ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET ?
+			`DELETE FROM states WHERE token_hash IN (
+				SELECT token_hash FROM states ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET ?
 			)`, s.maxStates)
 	}
 }
 
 // Close closes the underlying database.
 func (s *SQLiteStore) Close() error { return s.db.Close() }
+
+// tokenHash returns the hex SHA-256 of the raw restore token — the stored
+// PRIMARY KEY (M1 hardening, Phase 19). A stolen DB file yields only hashes
+// (unreplayable) + ciphertext (undecryptable without the key); the raw token
+// (the client-held bearer) is never persisted. The raw token remains the GCM
+// AAD, so a ciphertext is still cryptographically bound to its token.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
