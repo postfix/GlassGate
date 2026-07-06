@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 status: executing
 stopped_at: Phase 11 complete + verified (RTC-01, gate = GO); Phase 12 (WebRTC Server Transcode & Lifecycle) next — now unblocked (libvpx installed).
-last_updated: "2026-07-06T02:35:00.000Z"
-last_activity: "2026-07-06 - Phase 11 executed + verified: cgo libvpx VP8 encoder (internal/vp8) + JPEG→VP8 transcode feasibility gate = GO (streaming p95 26.2 <= 33.33 ms/frame; ~5 sessions achievable @15fps >= target 4)"
+last_updated: "2026-07-06T03:30:00.000Z"
+last_activity: "2026-07-06 - Bench GAP #1 closed: cgo VP8 decoder (internal/vp8) + 3-way JPEG/WebP/VP8 matched-bitrate quality table (perf/cmd/codec). VP8 @2000k = SSIM 0.9994 / PSNR 56.8 dB / 17.2 KB, best luma fidelity of the three. GAP #2 (glass-to-glass latency) still blocked until Phase 13."
 progress:
   total_phases: 7
   completed_phases: 4
@@ -44,6 +44,7 @@ Progress: [██████░░░░] 57% (4/7 v2.0 phases)
 - F8/F9: client-decode CPU sits at the browser timer floor; clean measured transport wins are server-side. Non-blocking.
 - **F10 (Phase 10):** WebP transcode ~44 ms/frame → `--codec webp` is an opt-in (cgo builds), NOT the default. Default stays `jpeg` (0-cost passthrough + cgo-free-fallback safety). See `perf/codec-comparison.md`.
 - **F11 (Phase 11):** the VP8 gate's VP8 byte sizes (~14.8 KB/frame) are CONSERVATIVE — the corpus is a busy *animated* page so P-frames carry large residuals; a static/typical page yields far smaller P-frames. The CPU gate (the actual metric) passed with headroom regardless.
+- **GAP #1 CLOSED (2026-07-06):** VP8 perceptual quality is now measured — a 3-way JPEG/WebP/VP8 matched-bitrate quality+size+CPU table (`perf/codec-comparison.{json,md}`) backed by a new cgo VP8 decoder in `internal/vp8`. VP8 @2000k = best luma fidelity of the three at the incumbent bitrate. GAP #2 (glass-to-glass latency) stays deferred to Phase 13 (needs a live WebRTC client). See RESUME.md.
 
 ## Shipped Milestones
 

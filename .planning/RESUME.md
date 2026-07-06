@@ -30,27 +30,17 @@ complete + verified.** Next scheduled phase is **Phase 12 (WebRTC Server Transco
 
 ## THE TASK ON RESUME: close the two bench gaps
 
-### GAP #1 — VP8 perceptual quality (do this first; self-contained)
-No SSIM/PSNR on VP8 output yet → no apples-to-apples quality-per-byte vs JPEG/WebP.
-Plan:
-1. Add a **cgo VP8 decoder** to `internal/vp8` (new `//go:build cgo` fn, e.g.
-   `Decode(vp8Frame []byte) (image.Image, error)` via `vpx_codec_vp8_dx` /
-   `vpx_codec_decode` / `vpx_codec_get_frame`, converting the returned I420
-   `vpx_image_t` back to an `image.Image`). Mirror the encoder's cgo-helper style
-   (C wrappers for macros/unions). Add a matching `!cgo` stub in `vp8_nocgo.go`.
-2. Add a validity test: encode a still → decode → non-nil image of the right dims
-   (round-trip), reusing the `internal/vp8` test harness.
-3. Extend **`perf/cmd/codec`** (or a new `perf/cmd/quality3way`) to add a **VP8**
-   column: for the matched-bitrate point, encode each corpus frame as a VP8 keyframe
-   at a quality/bitrate that matches the JPEG/WebP byte budget, decode it, run
-   `perf/imgquality.SSIM/PSNR` vs the decoded corpus JPEG reference → a **3-way
-   (JPEG/WebP/VP8) matched-bitrate quality+size+CPU table**. VP8 rate control is
-   stream-oriented; for a still, encode ONE keyframe and sweep bitrate to hit the
-   target bytes.
-4. Update `perf/codec-comparison.{json,md}` (or a new `perf/quality-3way.{json,md}`)
-   + `perf/BENCHMARKS.md` GAP #1 row → ✅. Keep the double-lossy caveat.
-Reuse: `perf/imgquality` (PSNR/SSIM, fast YCbCr/RGBA luma), `internal/vp8` encoder,
-`internal/codec` (webp), `perf/cpumsframe`.
+### GAP #1 — VP8 perceptual quality — ✅ CLOSED (2026-07-06)
+Done. A cgo VP8 decoder (`Decode(frame []byte) (image.Image, error)` via
+`vpx_codec_vp8_dx` / `vpx_codec_decode` / `vpx_codec_get_frame`, I420→*image.YCbCr)
+was added to `internal/vp8/vp8_decode.go` (matching `!cgo` stub in `vp8_nocgo.go`,
+round-trip test in `vp8_test.go`). `perf/cmd/codec` now sweeps VP8 keyframe bitrate
+and emits a 3-way (JPEG/WebP/VP8) matched-bitrate quality+size+CPU table into
+`perf/codec-comparison.{json,md}`; `perf/BENCHMARKS.md` GAP #1 row → ✅.
+**Result:** at the ~16.5 KB incumbent bitrate, VP8 (2000 kbps) = 17.2 KB, SSIM
+0.9994, PSNR 56.8 dB (best luma fidelity of the three), transcode p95 29.7 ms/frame
+(~2.3× cheaper than WebP). Sweep plateaus ≥3000 kbps (min quantizer). Luma-only +
+double-lossy caveats documented in the md.
 
 ### GAP #2 — cross-transport glass-to-glass latency
 WS-base64 / WS-binary / WebRTC end-to-end latency. **Blocked until Phase 13** (needs a
