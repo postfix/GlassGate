@@ -1,0 +1,45 @@
+{
+  "corpus": "perf/corpus",
+  "frames": 48,
+  "width": 1366,
+  "height": 768,
+  "iterations": 30,
+  "encoder": {
+    "cpuUsed": 8,
+    "bitrateKbps": 2000,
+    "fps": 15
+  },
+  "vp8Bytes": {
+    "keyframeBytes": 15612,
+    "pFrameMeanBytes": 14758.744680851063,
+    "meanBytes": 14776.520833333334
+  },
+  "streamingCpuMsPerFrame": {
+    "p50": 18.032287,
+    "p95": 26.203467,
+    "mean": 18.70400156018522,
+    "min": 10.575918,
+    "max": 32.81009
+  },
+  "keyframeCpuMsPerFrame": {
+    "p50": 18.274774999999998,
+    "p95": 29.2154825,
+    "mean": 19.96865671604938,
+    "min": 13.645884,
+    "max": 32.614642
+  },
+  "budget": {
+    "perSessionCpuMsPerFrameCeiling": 33.333333333333336,
+    "aggregateCpuMsPerSecond": 2000,
+    "targetConcurrency": 4,
+    "fpsCap": 15
+  },
+  "metric": "jpeg_to_vp8_cpu_ms_per_frame_p95 (streaming)",
+  "metricValue": 26.203467,
+  "achievableConcurrencyAtFps": 5,
+  "verdict": "GO",
+  "recommendedPerSessionCeilingMsPerFrame": 33.333333333333336,
+  "recommendedConcurrentSessionCap": 4,
+  "reasoning": "streaming p95 26.203 ms/frame \u003c= ceiling 33.333; target concurrency 4 at 15 fps is viable (headroom: achievable ~5 sessions).",
+  "generatedAt": "2026-07-06T02:16:15Z"
+}
