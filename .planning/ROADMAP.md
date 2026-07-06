@@ -202,8 +202,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 16-01: `BrowserState` capture — `Browser.GetCookies` all-origin (full `NetworkCookieParam`) + per-origin localStorage over the ISO-04 origin list (navigate-per-origin / `DOMStorage`)
-- [ ] 16-02: restore ordering (cookies→per-origin nav→localStorage→reload) + kiosk-start-url + SSRF sequencing + input/stream gating; proven vs a local fixture (seam-key injected)
+- [x] 16-01: `BrowserState` capture — `Browser.GetCookies` all-origin (full `NetworkCookieParam`) + per-origin localStorage over the ISO-04 origin list (navigate-per-origin)
+- [x] 16-02: restore ordering (cookies→per-origin nav→localStorage→reload) + SSRF-honored + proven vs a local httptest fixture (capture→wipe→restore round-trip, cookie + localStorage)
 
 #### Phase 17: Persistence Integration & Lifecycle
 **Goal**: Integrate capture/restore into the real session lifecycle — a graceful-only capture hook (via a `Manager.Close` graceful/liveness discriminator, before browser `Stop`, on a non-canceled context), a `s.ctx`-bound periodic-snapshot goroutine, an in-process `Store` seam Phase 18 backs durably, restore-on-create wiring, and an end-to-end functional-equivalence demo.
@@ -283,7 +283,7 @@ Plans:
 | 13. WebRTC Signaling, Negotiation & Client | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 1/1 | Complete | 2026-07-06 |
 | 15. Isolated Contexts & Origin Tracking | v3.0 | 3/3 | Complete | 2026-07-06 |
-| 16. State Capture & Restore Mechanics | v3.0 | 0/2 | Not started | — |
+| 16. State Capture & Restore Mechanics | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 17. Persistence Integration & Lifecycle | v3.0 | 0/2 | Not started | — |
 | 18. Encrypted Persistent Store | v3.0 | 0/3 | Not started | — |
 | 19. Persistence Threat Model & Hardening | v3.0 | 0/2 | Not started | — |
