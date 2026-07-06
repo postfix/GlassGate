@@ -128,14 +128,16 @@ decision:
   record_author: architect
   accountable_owner: architect
   id: D-13-server-offer-signaling
-  subject: phase-13-webrtc-signaling-direction
-  choice: "server-offer: server creates the SDP offer from Conn.PC() on client opt-in; client answers; trickle ICE both ways over the existing WS control channel"
-  rationale:
-    - "server owns the sendonly VP8 track — the offer's m-line makes the browser ontrack fire with no client-side transceiver/renegotiation"
-    - "reuses the existing single-writer WS (sess.Send) for signaling — no second socket, no protocol-family change (XPORT-05 seam)"
-  alternatives_considered:
-    - "client-offer — rejected: forces the client to declare a recvonly transceiver and a renegotiation round-trip for a track it does not originate"
+  subject_ref: phase-13-webrtc-signaling-direction
+  statement: "WebRTC signaling is server-offer over the existing WS control channel"
+  author: architect
+  chosen: "server creates the SDP offer from Conn.PC() on client opt-in; client answers; trickle ICE both ways over the existing WS"
+  why: "the server owns the sendonly VP8 track, so the offer's m-line makes the browser ontrack fire with no client-side transceiver/renegotiation; it reuses the single-writer WS (sess.Send) for signaling — no second socket, no protocol-family change (XPORT-05 seam)"
   status: locked
+  dependency_scope: local_only
+  rejected_alternatives:
+    - alternative: "client-offer"
+      reason: "forces the client to declare a recvonly transceiver and a renegotiation round-trip for a track it does not originate"
 ```
 </specifics>
 

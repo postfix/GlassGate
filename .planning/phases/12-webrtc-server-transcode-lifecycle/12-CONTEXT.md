@@ -158,15 +158,16 @@ decision:
   record_author: architect
   accountable_owner: architect
   id: D-12-transcode-goroutine
-  subject: phase-12-webrtc-transcode-placement
-  choice: "JPEG->I420->VP8 transcode + WriteSample run in a dedicated per-session encoder goroutine fed by a 1-slot latest-wins channel from WebRTCSink.SendFrame"
-  rationale:
-    - "the idle-keepalive ticker must own a goroutine regardless (re-encode last frame on a static page)"
-    - "keeps the p95~26ms VP8 encode off the CDP screencast event loop, which must stay responsive to ack frames (Pitfall 2)"
-    - "latest-wins forwarding means the sink never blocks the frame producer (SPEC 14.5)"
-  alternatives_considered:
-    - "transcode synchronously in SendFrame on the screencast goroutine — rejected: no home for the keepalive timer and couples encode latency to the CDP loop"
+  subject_ref: phase-12-webrtc-transcode-placement
+  statement: "the JPEG->VP8 transcode + WriteSample run in a dedicated per-session encoder goroutine, not on the screencast goroutine"
+  author: architect
+  chosen: "a dedicated per-session encoder goroutine fed by a 1-slot latest-wins channel from WebRTCSink.SendFrame"
+  why: "the idle-keepalive ticker must own a goroutine regardless; it keeps the p95~26ms VP8 encode off the CDP screencast event loop (Pitfall 2); latest-wins forwarding means the sink never blocks the frame producer (SPEC 14.5)"
   status: locked
+  dependency_scope: local_only
+  rejected_alternatives:
+    - alternative: "transcode synchronously in SendFrame on the screencast goroutine"
+      reason: "no home for the keepalive timer and couples encode latency to the CDP loop"
 ```
 </specifics>
 

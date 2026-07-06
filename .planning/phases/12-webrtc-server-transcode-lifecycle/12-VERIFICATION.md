@@ -53,7 +53,7 @@ gate_result:
   record_author: qa
   accountable_owner: architect
   id: G-12-webrtc-server-transcode
-  kind: verification_gate
+  kind: phase_verification
   gates_subject: phase-12-webrtc-server-transcode-lifecycle
   evaluator: go-test-race
   verdict: pass

@@ -254,22 +254,16 @@ gate_result:
   record_author: architect
   accountable_owner: architect
   id: G-11-webrtc-feasibility
-  kind: feasibility_gate
+  kind: implementation_gate
   gates_subject: phase-11-jpeg-to-vp8-transcode
   evaluator: perf/cmd/vp8bench
-  metric: jpeg_to_vp8_cpu_ms_per_frame_p95_streaming
-  measured: 26.203
-  ceiling: 33.333
-  verdict: go
+  verdict: pass
   status: accepted
   method:
-    - "real cgo libvpx VP8 transcode (jpeg.Decode→I420→VP8, single-thread) over the committed 48-frame 1366x768 corpus via perf/cpumsframe (warm-up trim + p50/p95)"
-    - "streaming p50=18.03/p95=26.20 ms/frame; keyframe upper-bound p50=18.28/p95=29.22; both under the 33.33 ms/frame ceiling"
+    - "real cgo libvpx VP8 transcode (jpeg.Decode->I420->VP8, single-thread) over the committed 48-frame 1366x768 corpus via perf/cpumsframe (warm-up trim + p50/p95)"
+    - "metric jpeg_to_vp8_cpu_ms_per_frame_p95_streaming = 26.203 ms/frame, under the 33.333 ms/frame ceiling (keyframe upper-bound p95 29.22) — GO"
+    - "recorded per-session CPU ceiling 33.333 ms/frame + concurrent-session cap 4; Phases 12-13 build to these (adjust only tunes them, never cancels WebRTC)"
     - "achievable ~5 concurrent sessions @15fps >= target 4"
-  decision:
-    per_session_cpu_ms_per_frame_ceiling: 33.333
-    concurrent_session_cap: 4
-    note: "Phases 12-13 build to these; adjust would only tune them, never cancel WebRTC (locked). Gate is GO."
   evidence_refs:
     - perf/vp8-transcode-gate.json
     - .planning/phases/11-webrtc-feasibility-gate/11-01-SUMMARY.md

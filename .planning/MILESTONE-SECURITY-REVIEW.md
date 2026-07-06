@@ -105,3 +105,30 @@ Also: no live Chromium-crash watcher (F14-1) — the sweeper reaps crashed sessi
 accepted as SPEC §22 production hardening (F-3, F-4, F-5). No blocker for the v2.0
 POC. The residual debt is bounded by the concurrent cap (4), the `127.0.0.1`
 default bind, and the documented not-a-production-boundary posture.
+
+## Records
+
+```yaml
+gate_result:
+  record_author: security-engineer
+  accountable_owner: security-engineer
+  id: G-v2.0-security-review
+  kind: security_review
+  gates_subject: milestone-v2.0-transport-rework
+  evaluator: reviewer
+  verdict: pass_with_debt
+  status: accepted
+  remediation_owner: architect
+  method:
+    - "independent review of the v2.0 WebRTC attack surface (signaling, media pipeline, cgo boundary, v1.0 invariants)"
+    - "no blocker for the POC posture; 2 findings fixed in-milestone (F-1 ICE buffer cap, F-2 reconnect Conn release), 1 clarified (F-6), 3 accepted as SPEC §22 debt"
+  pass_with_debt_details:
+    accepted_debt:
+      - "F-3 ICE host-candidate local-IP disclosure (mDNS / SettingEngine IP filter — SPEC §22)"
+      - "F-4 ICE connectivity-check UDP egress (candidate policy / per-session netns — SPEC §22)"
+      - "F-5 PLI-flood keyframe amplification (prod rate limiting — SPEC §22)"
+    acceptance_basis: "localhost/trusted-network POC posture (SPEC §4/§7); all residuals bounded by the concurrent cap of 4 + the 127.0.0.1 default bind; each maps to SPEC §22 production hardening"
+  evidence_refs:
+    - agent://V20SecReview
+    - internal/server/webrtc_reconnect_test.go
+```

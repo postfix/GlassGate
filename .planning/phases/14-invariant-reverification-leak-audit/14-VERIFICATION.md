@@ -57,7 +57,7 @@ gate_result:
   record_author: qa
   accountable_owner: architect
   id: G-14-invariant-reverification-leak-audit
-  kind: verification_gate
+  kind: phase_verification
   gates_subject: phase-14-invariant-reverification-leak-audit
   evaluator: go-test-race-both-legs+real-browser-smoke
   verdict: pass
@@ -67,8 +67,6 @@ gate_result:
     - "CGO_ENABLED=0 build + test PASS (WS/JPEG fallback intact; WebRTC -> vp8.ErrNoCGO)"
     - "six-trigger leak matrix: every trigger -> Manager.Close -> stopWebRTC exactly once; -race; Gate().Live()==0; goroutine baseline held"
     - "SPEC §20 no regression: green behavior suite + real-browser render + click round-trip smoke"
-  findings:
-    - "F14-1 low/pre-existing: no live Chromium-crash watcher; sweeper reaps crashed sessions -> Close -> stopWebRTC (release always happens, not instant). Future work."
   evidence_refs:
     - internal/session/leak_matrix_test.go
     - internal/webrtc/webrtc_nocgo_test.go

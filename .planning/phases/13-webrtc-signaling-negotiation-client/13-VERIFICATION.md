@@ -68,7 +68,7 @@ gate_result:
   record_author: qa
   accountable_owner: architect
   id: G-13-webrtc-signaling-client
-  kind: verification_gate
+  kind: phase_verification
   gates_subject: phase-13-webrtc-signaling-negotiation-client
   evaluator: go-test-race+real-browser-smoke
   verdict: pass
