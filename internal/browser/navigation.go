@@ -23,6 +23,14 @@ var navTimeout = 30 * time.Second
 // real boundary and independently blocks redirects, sub-resources, and the
 // resolve-time cases the string check cannot see (decision D3-ssrf).
 func Navigate(page *rod.Page, allowPrivate bool, rawURL string) (finalURL, title string, err error) {
+	return navigateWithin(page, allowPrivate, rawURL, navTimeout)
+}
+
+// navigateWithin is Navigate bounded by an explicit per-navigation timeout. The
+// interactive path uses navTimeout (SPEC §7); the capture/restore paths use a
+// shorter bound so a hostile or slow origin cannot stall session teardown /
+// creation (and thus the shared sweeper) for the full 30s.
+func navigateWithin(page *rod.Page, allowPrivate bool, rawURL string, timeout time.Duration) (finalURL, title string, err error) {
 	if page == nil {
 		return "", "", fmt.Errorf("nil page")
 	}
@@ -38,14 +46,14 @@ func Navigate(page *rod.Page, allowPrivate bool, rawURL string) (finalURL, title
 		}
 	}
 
-	p := page.Timeout(navTimeout)
+	p := page.Timeout(timeout)
 	if err := p.Navigate(normalized); err != nil {
 		return normalized, "", err
 	}
 	if err := p.WaitLoad(); err != nil {
 		return normalized, "", err
 	}
-	info, err := page.Info()
+	info, err := p.Info()
 	if err != nil {
 		return normalized, "", err
 	}
@@ -56,5 +64,9 @@ func Navigate(page *rod.Page, allowPrivate bool, rawURL string) (finalURL, title
 // bounded by navTimeout. Stop aborts in-flight loading immediately (no wait).
 func Back(page *rod.Page) error    { return page.Timeout(navTimeout).NavigateBack() }
 func Forward(page *rod.Page) error { return page.Timeout(navTimeout).NavigateForward() }
-func Reload(page *rod.Page) error  { return page.Timeout(navTimeout).Reload() }
+func Reload(page *rod.Page) error  { return reloadWithin(page, navTimeout) }
+
+// reloadWithin is Reload bounded by an explicit timeout (capture/restore use a
+// shorter bound than the interactive navTimeout).
+func reloadWithin(page *rod.Page, timeout time.Duration) error { return page.Timeout(timeout).Reload() }
 func Stop(page *rod.Page) error    { return page.StopLoading() }

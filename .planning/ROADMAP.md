@@ -216,8 +216,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 17-01: `Manager.Close` graceful/liveness discriminator + pre-`Stop` capture on a non-canceled ctx + `s.ctx`-bound periodic-snapshot goroutine + in-process `Store` seam
-- [ ] 17-02: restore-on-create wiring + E2E functional-equivalence demo vs the local fixture
+- [x] 17-01: `Manager.Close` graceful/liveness discriminator + pre-`Stop` capture on a non-canceled ctx + `s.ctx`-bound periodic-snapshot goroutine + in-process `Store` seam
+- [x] 17-02: restore-on-create wiring + E2E functional-equivalence demo vs the local fixture
 
 #### Phase 18: Encrypted Persistent Store (SQLite + AES-GCM)
 **Goal**: Back the `Store` seam with a durable pure-Go SQLite store — AES-256-GCM at rest with a fresh nonce per record (key out-of-band, off by default), keyed by an opaque restore token with a client-facing issue/present flow, bounded retention — preceded by a lightweight crypto/security-design note so the crypto is shaped before it is coded.
@@ -284,7 +284,7 @@ Plans:
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 1/1 | Complete | 2026-07-06 |
 | 15. Isolated Contexts & Origin Tracking | v3.0 | 3/3 | Complete | 2026-07-06 |
 | 16. State Capture & Restore Mechanics | v3.0 | 2/2 | Complete | 2026-07-06 |
-| 17. Persistence Integration & Lifecycle | v3.0 | 0/2 | Not started | — |
+| 17. Persistence Integration & Lifecycle | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 18. Encrypted Persistent Store | v3.0 | 0/3 | Not started | — |
 | 19. Persistence Threat Model & Hardening | v3.0 | 0/2 | Not started | — |
 | 20. Invariant Re-verification & Leak Audit | v3.0 | 0/1 | Not started | — |

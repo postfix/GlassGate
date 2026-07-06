@@ -83,6 +83,10 @@ type SessionsConfig struct {
 	IdleTimeout     Duration `yaml:"idle_timeout"`
 	AbsoluteTimeout Duration `yaml:"absolute_timeout"`
 	DisconnectGrace Duration `yaml:"disconnect_grace"`
+	// SnapshotInterval is the cadence of the per-session periodic state snapshot
+	// (v3.0 persistence, STATE-02) when a persistence Store is configured. It
+	// bounds crash loss (last-snapshot-wins). Ignored when persistence is off.
+	SnapshotInterval Duration `yaml:"snapshot_interval"`
 }
 
 // StreamingConfig describes the screencast parameters (consumed from Phase 4).
@@ -163,7 +167,8 @@ func Defaults() Config {
 			RootDir:         "/tmp/ssbp/sessions",
 			IdleTimeout:     Duration(10 * time.Minute),
 			AbsoluteTimeout: Duration(60 * time.Minute),
-			DisconnectGrace: Duration(30 * time.Second),
+			DisconnectGrace:  Duration(30 * time.Second),
+			SnapshotInterval: Duration(30 * time.Second),
 		},
 		Streaming: StreamingConfig{
 			Format:             "jpeg",

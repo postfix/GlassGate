@@ -14,9 +14,11 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/postfix/GlassGate/internal/browser"
+	"github.com/postfix/GlassGate/internal/browserstate"
 	"github.com/postfix/GlassGate/internal/config"
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/metrics"
+	"github.com/postfix/GlassGate/internal/persistence"
 )
 
 // LaunchFunc is the browser-launch seam (research/ARCHITECTURE §2.6: session
@@ -62,6 +64,15 @@ type Manager struct {
 	// "process" mode and whenever a test injects a fake launcher via
 	// SetLauncher. Torn down by Shutdown.
 	shared *browser.Shared
+
+	// store persists per-session BrowserState under a restore token (v3.0). Nil
+	// = persistence OFF (the default posture): no token, no snapshot goroutine,
+	// no teardown capture. Set via SetStore (Phase 18 wires the durable SQLite
+	// store when a key is configured; Phase 17 uses an in-memory store for E2E).
+	store persistence.Store
+	// snapshotInterval is the periodic-snapshot cadence (STATE-02), used only
+	// when store is set. Read once per snapshot loop start.
+	snapshotInterval time.Duration
 }
 
 // New builds an empty session manager whose sessions launch a real Chromium via
@@ -87,6 +98,7 @@ func New(cfg config.Config, logger *slog.Logger) *Manager {
 			return m.shared.NewSession(downloadDir)
 		}
 	}
+	m.snapshotInterval = time.Duration(cfg.Sessions.SnapshotInterval)
 	m.sweepIntervalNanos.Store(int64(defaultSweepInterval))
 	m.sweepCtx, m.sweepCancel = context.WithCancel(context.Background())
 	m.sweepReset = make(chan struct{}, 1)
@@ -100,6 +112,18 @@ func New(cfg config.Config, logger *slog.Logger) *Manager {
 // It is intended for tests that exercise the registry lifecycle without spawning
 // a real Chromium; production leaves the browser.Launch default from New.
 func (m *Manager) SetLauncher(fn LaunchFunc) { m.launch = fn }
+
+// SetStore installs the persistence Store (v3.0). Nil (the default) = persistence
+// OFF: no restore token, no snapshot goroutine, no teardown capture — the v1/v2
+// ephemeral posture. Phase 18 wires the durable SQLite store when a key is
+// configured; tests / the Phase-17 E2E inject an in-memory store. Call before
+// creating sessions.
+func (m *Manager) SetStore(store persistence.Store) { m.store = store }
+
+// SetSnapshotInterval overrides the periodic-snapshot cadence (v3.0). Tests
+// shorten it to observe a snapshot within the test window. Call before creating
+// the sessions whose snapshots you want to observe.
+func (m *Manager) SetSnapshotInterval(d time.Duration) { m.snapshotInterval = d }
 
 // SetSweepInterval overrides the sweeper cadence (Phase 7). The sweeper re-reads
 // it each iteration and is woken immediately, so a change takes effect on the
@@ -193,15 +217,19 @@ func isSessionID(name string) bool {
 	return err == nil
 }
 
-// Create mints a new session with an "s_"-prefixed ULID, launches an isolated
-// Chromium under {RootDir}/{id} (own profile + download dirs), registers the
-// session, and logs session_created + browser_started. Idle/absolute/grace
-// timeouts are enforced by the sweeper goroutine (Phase 7), not a per-session
-// timer. If the launch fails it removes any partial dirs, logs
-// browser_launch_failed, and returns the error WITHOUT registering a
-// half-session (SPEC §14.2 / PITFALLS Pitfall 1). crypto/rand is the ULID
-// entropy source and is safe for concurrent use.
-func (m *Manager) Create() (*Session, error) {
+// Create mints a new session with a fresh ephemeral browser (v1/v2 behavior). It
+// is CreateWithToken with no restore token: a fresh session, plus — when a
+// persistence Store is configured — a freshly-minted restore token.
+func (m *Manager) Create() (*Session, error) { return m.CreateWithToken("") }
+
+// CreateWithToken mints a session (as Create) and, when a persistence Store is
+// configured (v3.0), assigns a restore token and RESTORES any prior state for a
+// presented token into the fresh session BEFORE it is registered/returned — so
+// restore is atomic w.r.t. the session's usability (STATE-03 gating without
+// touching the kiosk goroutine). An empty or unknown token yields a clean new
+// session with a freshly-minted token (STORE-02). A launch failure removes any
+// partial dirs and returns the error WITHOUT registering a half-session.
+func (m *Manager) CreateWithToken(token string) (*Session, error) {
 	now := time.Now()
 	id := "s_" + ulid.MustNew(ulid.Timestamp(now), rand.Reader).String()
 
@@ -248,6 +276,26 @@ func (m *Manager) Create() (*Session, error) {
 	}
 	s.SetDownloadStop(launched.DownloadStop())
 
+	// Persistence (v3.0): when a Store is configured, assign the restore token
+	// (mint for a new session, or adopt the presented token) and restore any
+	// prior state BEFORE the session is registered — so no client can interact
+	// mid-restore (D17-2). Restore honors the SSRF guard and is best-effort; a
+	// failure yields a clean session. Store nil = persistence OFF: skip all of
+	// this (v1/v2 ephemeral posture preserved).
+	if m.store != nil {
+		if token == "" {
+			token = "rt_" + ulid.MustNew(ulid.Timestamp(now), rand.Reader).String()
+		}
+		s.restoreToken = token
+		if state, lerr := m.store.Load(token); lerr != nil {
+			m.log.Warn("restore load failed", slog.String("session_id", id), slog.String("err", lerr.Error()))
+		} else if state != nil {
+			if rerr := browser.Restore(s.Browser, s.Page, s.AllowPrivateTargets, state, m.log); rerr != nil {
+				m.log.Warn("restore failed", slog.String("session_id", id), slog.String("err", rerr.Error()))
+			}
+		}
+	}
+
 	// Register atomically under the lock: the session becomes visible in the
 	// registry at the same instant its fields are fully set, so the sweeper
 	// and Close never observe a half-built session. No per-session timer is
@@ -255,6 +303,13 @@ func (m *Manager) Create() (*Session, error) {
 	m.mu.Lock()
 	m.sessions[id] = s
 	m.mu.Unlock()
+
+	// Periodic-snapshot goroutine (STATE-02), only when persistence is on. Bound
+	// to s.Context() (canceled by Close like every per-session goroutine), so it
+	// is reaped at teardown across all six triggers.
+	if m.store != nil {
+		go m.snapshotLoop(s)
+	}
 
 	applog.Event(m.log, "session_created", slog.String("session_id", id))
 	applog.Event(m.log, "browser_started",
@@ -317,6 +372,13 @@ func (m *Manager) Close(id string) {
 	// session. Nil-safe/idempotent: a session with no downloads wired is a no-op.
 	s.stopDownloads()
 
+	// Graceful teardown capture (v3.0, STATE-02): persist the final complete
+	// state BEFORE the browser is killed, gated on a liveness probe (a crash
+	// skips it). Runs on the page's browser-rooted context, not the canceled
+	// s.ctx. No-op when persistence is off. Placed after the per-session
+	// goroutines stop and before launched.Stop() disposes/kills the browser.
+	m.captureOnClose(s)
+
 	// Stop + kill the browser (waits for the process to exit). launched is nil
 	// only for a session that failed mid-construction, which Create never
 	// registers; guarded anyway.
@@ -367,6 +429,109 @@ func (m *Manager) Close(id string) {
 			slog.Float64("bandwidth_bytes_per_sec", snap.NetworkDependent.BandwidthBytesPerSec),
 		)
 	}
+}
+
+// captureOnClose persists a graceful teardown's final state (STATE-02): when a
+// Store is configured and the page is still LIVE (a liveness probe — the
+// graceful/crash discriminator, since Close carries no reason enum), it captures
+// the complete all-origin state (navigate-per-origin) and Saves it. A crash
+// (probe fails) does NOT attempt live capture. Called after the per-session
+// goroutines stop but BEFORE the browser is killed, on the page's browser-rooted
+// context (never the canceled s.ctx). No-op when persistence is off.
+func (m *Manager) captureOnClose(s *Session) {
+	if m.store == nil || s.restoreToken == "" || s.Browser == nil || s.Page == nil {
+		return
+	}
+	// Liveness probe: a short-timeout CDP call. Page dead (crash) -> skip capture.
+	if _, err := s.Page.Timeout(2 * time.Second).Info(); err != nil {
+		m.log.Warn("skip capture on close: page not live",
+			slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		return
+	}
+	state, err := browser.Capture(s.Browser, s.Page, s.AllowPrivateTargets, s.VisitedOrigins(), m.log)
+	if err != nil {
+		m.log.Warn("capture on close failed",
+			slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		return
+	}
+	// Save the COMPLETE captured state unconditionally on success — even an empty
+	// state. A genuine logout / storage clear MUST overwrite prior credentials in
+	// the store, not leave them to be resurrected on the next restore (F2). The
+	// teardown capture is authoritative + complete (navigate-per-origin).
+	if err := m.store.Save(s.restoreToken, state); err != nil {
+		m.log.Warn("save on close failed",
+			slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
+}
+
+// snapshotLoop periodically snapshots a live session's state (STATE-02) to the
+// Store, bounding crash loss (last-snapshot-wins). Bound to s.Context(): it exits
+// when Close cancels the session context, so it is reaped at teardown across all
+// six triggers. Started by Create only when a Store is configured. The live
+// snapshot is cookies (all-origin) + current-origin localStorage (DOMStorage, no
+// navigation); the complete per-origin capture happens at graceful teardown.
+func (m *Manager) snapshotLoop(s *Session) {
+	interval := m.snapshotInterval
+	if interval <= 0 {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.Context().Done():
+			return
+		case <-t.C:
+			snap, err := browser.SnapshotLive(s.Browser, s.Page, s.VisitedOrigins(), m.log)
+			if err != nil {
+				m.log.Warn("snapshot failed",
+					slog.String("session_id", s.ID), slog.String("err", err.Error()))
+				continue
+			}
+			// If Close began while we were snapshotting (SnapshotLive is slow),
+			// skip this Save: captureOnClose is the authoritative final write, and
+			// a late PARTIAL snapshot must not clobber the COMPLETE teardown
+			// capture (F3). This narrows the window to a Load+Save; the durable
+			// Phase-18 store widens the raw window, so guard it here.
+			select {
+			case <-s.Context().Done():
+				return
+			default:
+			}
+			// Merge, don't replace: the live snapshot's localStorage is
+			// current-origin-only (DOMStorage), so overlay it onto the prior
+			// stored state — refreshing cookies (all-origin authoritative) + the
+			// current origin WITHOUT dropping other origins captured by an earlier
+			// snapshot or the create-time restore (F2 / partial-snapshot loss).
+			prior, _ := m.store.Load(s.restoreToken)
+			if err := m.store.Save(s.restoreToken, mergeSnapshot(prior, snap)); err != nil {
+				m.log.Warn("snapshot save failed",
+					slog.String("session_id", s.ID), slog.String("err", err.Error()))
+			}
+		}
+	}
+}
+
+// mergeSnapshot overlays a live snapshot onto the prior stored state: cookies are
+// taken wholesale from the snapshot (all-origin authoritative — a logout is
+// reflected), while localStorage is the prior map with the snapshot's
+// (current-origin) entries overlaid. So a partial live snapshot refreshes what it
+// can without dropping origins captured by an earlier snapshot or the create-time
+// restore. The graceful teardown capture (complete) supersedes this on close.
+func mergeSnapshot(prior, snap *browserstate.BrowserState) *browserstate.BrowserState {
+	merged := &browserstate.BrowserState{
+		Cookies:      snap.Cookies,
+		LocalStorage: make(map[string]map[string]string),
+	}
+	if prior != nil {
+		for origin, kv := range prior.LocalStorage {
+			merged.LocalStorage[origin] = kv
+		}
+	}
+	for origin, kv := range snap.LocalStorage {
+		merged.LocalStorage[origin] = kv
+	}
+	return merged
 }
 
 // List returns a snapshot of the live sessions.

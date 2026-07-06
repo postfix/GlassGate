@@ -179,6 +179,13 @@ type Session struct {
 	// no-op) and is written once by Manager.Create before the session is
 	// published, then only read via Metrics(), so it needs no lock.
 	metrics metrics.Recorder
+
+	// restoreToken is the opaque key under which this session's BrowserState is
+	// persisted (v3.0). Zero unless a persistence Store is configured; set once
+	// by Manager.Create (minted for a new session, or adopted from a presented
+	// token on restore) before the session is published. Read by the snapshot
+	// goroutine + teardown capture. Credential-adjacent: never logged.
+	restoreToken string
 }
 
 // newSession allocates a Session with its outbound mailbox, 1-slot screencast
@@ -397,6 +404,11 @@ func (s *Session) VisitedOrigins() []string {
 	}
 	return s.launched.Origins.List()
 }
+
+// RestoreToken returns the opaque persistence key for this session (v3.0), or ""
+// when persistence is off. Set by Manager.Create; exposed so the server (Phase
+// 18) can surface it to the client for a later restore.
+func (s *Session) RestoreToken() string { return s.restoreToken }
 
 // GraceDeadline returns the disconnect-grace expiry (Phase 7). A zero time
 // means the session is not in a grace window (no client has disconnected, or a
