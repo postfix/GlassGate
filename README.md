@@ -1,15 +1,20 @@
 # GlassGate
 
 GlassGate is a proof-of-concept server-side browser gateway for JS-heavy websites.
-It launches a fresh Chromium profile per session, renders the target website on the
-server, streams browser frames to a thin HTML client over WebSocket, and forwards
-user input back through Rod/CDP. The local browser acts only as a terminal.
-Target-site JavaScript, cookies, storage, tracking, and downloads remain inside the
-server-controlled browser session.
+It launches a per-session Chromium (isolated context — process-per-session or a
+shared process with per-session incognito contexts), renders the target website
+on the server, streams browser frames to a thin HTML client over WebRTC (VP8,
+primary when negotiated) or WebSocket (JPEG/WebP, always-available fallback), and
+forwards user input back through Rod/CDP. The local browser acts only as a
+terminal. Target-site JavaScript, cookies, storage, tracking, and downloads
+remain inside the server-controlled browser session. **v3.0** adds optional,
+off-by-default session persistence: a returning client's cookies + per-origin
+localStorage can be restored from an encrypted store keyed by an opaque token.
 
 > **POC, not a production security boundary.** One server, localhost / trusted
-> network, anonymous ephemeral sessions. See `SPEC.md` §7 and
-> `.planning/MILESTONE-AUDIT.md`.
+> network, anonymous sessions (no accounts). See `SPEC.md` §7,
+> `.planning/MILESTONE-AUDIT.md`, and `docs/persistence-threat-model.md` (if
+> persistence is enabled).
 
 ## Prerequisites
 
@@ -56,8 +61,17 @@ the server-side Chromium.
 | `--headless` | `false` | Run Chromium headless (`--headless=new`) |
 | `--chromium <path>` | `/usr/bin/chromium` | Path to the Chromium binary |
 | `--config <path>` | `configs/ssbp.yaml` | YAML config file (optional — absent = built-in defaults) |
+| `--isolation <mode>` | `shared` | Per-session browser isolation: `shared` (one process, N incognito contexts — resource-efficient) or `process` (one process per session — stronger crash isolation) |
+| `--transport <mode>` | `auto` | Screencast wire format: `auto`, `ws-binary`, or `ws-base64` |
+| `--codec <fmt>` | `jpeg` | Frame codec: `jpeg` or `webp` (webp requires a cgo build) |
+| `--quality <1-100>` | `70` | Encoder quality (JPEG + WebP) |
+| `--max-fps <n>` | `15` | Max delivered frames per second (0 = uncapped) |
+| `--webrtc` | `true` | Enable/disable the WebRTC VP8 path (`--webrtc=false` to disable; coexists with WS) |
+| `--webrtc-bitrate <kbps>` | `2000` | WebRTC VP8 target bitrate |
+| `--webrtc-keyframe-sec <n>` | `2` | Max seconds between WebRTC keyframes |
 | `--allow-private-targets` | `false` | **Dev only**: allow navigation to private/loopback IPs (disables SSRF blocking) |
 | `--no-sandbox` | `false` | **Dev only**: disable Chromium sandbox (locked-down hosts) |
+| `--metrics` | `false` | Enable per-session performance metrics (`/debug/metrics`) |
 
 ## Config file (optional)
 
@@ -73,12 +87,14 @@ browser:
   default_width: 1366
   default_height: 768
   headless: false
+  isolation: "shared"       # "shared" (one process, N incognito contexts) or "process" (one process per session)
 
 sessions:
   root_dir: "/tmp/ssbp/sessions"
   idle_timeout: "10m"        # close if no input for 10 min
   absolute_timeout: "60m"    # hard cap on session lifetime
   disconnect_grace: "30s"    # keep browser alive 30s after WS disconnect (refresh survives)
+  snapshot_interval: "30s"   # periodic persistence snapshot cadence (only when persistence is on)
 
 streaming:
   format: "jpeg"
@@ -103,6 +119,13 @@ downloads:
 security:
   allow_private_targets: false   # SSRF protection: block private IPs
   allowed_schemes: [http, https]
+
+persistence:                # v3.0 session persistence — OFF unless a key is set (env GLASSGATE_PERSIST_KEY or key_file)
+  db_path: "/tmp/ssbp/persist.db"
+  key_file: ""               # path to a 32-byte AES-256 key (hex/base64) — or set GLASSGATE_PERSIST_KEY
+  ttl: "24h"                  # retention: rows older than this are purged
+  max_states: 1000            # retention cap: keep the newest N states
+  cookie_secure: false        # Secure flag on the restore-token cookie — MUST be true in production (TLS)
 ```
 
 **Precedence:** built-in defaults → YAML config → CLI flags (flags win).
@@ -149,15 +172,19 @@ Integration tests spawn a **real headless Chromium** and are time-bounded. They
 
 ## Session lifecycle
 
-- **Create** (`GET /session/new`): mints a ULID session ID, launches a fresh
-  isolated Chromium with its own `--user-data-dir` under
-  `/tmp/ssbp/sessions/{id}/profile`.
-- **Active**: WebSocket at `/ws/{id}` streams frames; input forwarded; URL/title/
-  status events pushed to the client.
+- **Create** (`GET /session/new`): mints a session ID, launches an isolated Chromium
+  context (shared-mode incognito context or a dedicated process, per `browser.isolation`).
+  If persistence is on and the client presents a known `ggrt` restore-token cookie,
+  its prior cookies + localStorage are restored **before** the session is usable.
+- **Active**: WebSocket at `/ws/{id}` streams frames (WebRTC or WS); input forwarded;
+  URL/title/status events pushed to the client. If persistence is on, a periodic
+  snapshot captures cookies + current-origin localStorage.
 - **Timeouts**: idle (10 min, no activity) → close; absolute (60 min hard cap) →
   close; disconnect grace (30 s after WS disconnect — a tab refresh survives) → close.
-- **Close**: kills the Chromium process tree, deletes the profile + download dirs,
-  deregisters the session.
+- **Close**: if persistence is on and the browser is still live, captures the
+  complete state (all origins) and persists it; then kills the Chromium
+  process/disposes the incognito context, deletes the profile + download dirs,
+  deregisters the session. A crash skips capture (last snapshot stands).
 - **Startup sweep**: on server start, stale session dirs from a previous crash are
   removed.
 
@@ -169,33 +196,42 @@ Chromium processes killed, dirs deleted.
 ## Architecture
 
 ```
-cmd/ssbp/         composition root: config → logger → manager → server
+cmd/ssbp/         composition root: config → logger → manager → persistence store (if keyed) → server
 internal/
   config/         YAML + CLI flag config; precedence: defaults → YAML → flags
   log/            slog JSON structured logging
-  server/         HTTP routes (stdlib ServeMux) + WebSocket (single-writer pump)
-  session/        session registry + lifecycle: Create, Close, sweeper, orphan sweep
-  browser/        Rod/CDP: launcher, navigation, SSRF guard (HijackRequests), downloads
+  server/         HTTP routes (stdlib ServeMux) + WebSocket (single-writer pump); restore-token cookie transport
+  session/        session registry + lifecycle: Create/CreateWithToken, Close (+ persistence capture), sweeper, orphan sweep
+  browser/        Rod/CDP: launcher (process mode) + shared (shared-mode incognito contexts), navigation, SSRF guard, downloads, state (capture/restore)
+  browserstate/    the serializable BrowserState type (cookies + per-origin localStorage)
+  persistence/     the Store seam: MemStore (tests) + SQLiteStore (pure-Go, AES-256-GCM at rest)
   stream/         CDP screencast: frame-ack, FPS cap, latest-wins backpressure
+  webrtc/         per-session pion PeerConnection + VP8 track (coexists with the WS fallback)
   input/          raw CDP input: mouse, keyboard (insert_text), resize
   download/       Browser-domain download manager: quarantine/block, metadata-only
   security/       URL normalization + scheme allow-list + private-IP/SSRF classification
-web/              thin client (go:embed): index.html, browser.html, client.js, style.css
+web/              thin client (go:embed): index.html, browser.html (+<video>), client.js, style.css
 configs/          default ssbp.yaml
+docs/             ARCHITECTURE.md, persistence-threat-model.md
 ```
 
 **Stack:** Go 1.26 · [go-rod/rod](https://github.com/go-rod/rod) v0.116.2 ·
 [coder/websocket](https://github.com/coder/websocket) v1.8.15 ·
+[pion/webrtc/v4](https://github.com/pion/webrtc) v4.2.16 ·
+[modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) v1.53.0 (pure-Go) ·
 [yaml.v3](https://gopkg.in/yaml.v3) · [oklog/ulid](https://github.com/oklog/ulid) v2 ·
-stdlib `flag` + `log/slog` + `net/http`.
+stdlib `flag` + `log/slog` + `net/http` + `crypto/{aes,cipher,rand,sha256}`.
 
 See `docs/ARCHITECTURE.md` for details and `SPEC.md` for the full specification.
 
 ## Accepted POC limitations
 
-SSRF DNS-rebinding TOCTOU · WS origin check disabled · no audio/WebRTC · no file
-upload · no clipboard sync · no multi-tab · no crash recovery · no server-compromise
-isolation. See `SPEC.md` §21 and `.planning/MILESTONE-AUDIT.md`.
+SSRF DNS-rebinding TOCTOU · WS origin check disabled · WebRTC ICE exposes host
+(local-IP) candidates · no file upload · no clipboard sync · no multi-tab · no
+server-compromise isolation · shared-isolation-mode crash affects all sessions
+(mitigated by persistence) · persistence key is co-located (not KMS-managed) ·
+restore token is a bearer credential. See `SPEC.md` §21, `.planning/MILESTONE-AUDIT.md`,
+and `docs/persistence-threat-model.md` (persistence threat model, if enabled).
 
 ## License
 

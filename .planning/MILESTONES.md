@@ -96,3 +96,71 @@ Origin check, `/debug` exposure) unchanged · WebRTC ICE local-IP disclosure + U
 egress (needs SettingEngine IP filter / mDNS / per-session netns) · PLI-flood rate
 limiting · no live Chromium-crash watcher (sweeper reaps) · rigorous `tc netem`
 cross-transport wall-clock glass-to-glass (shared-clock harness).
+
+## v3.0 Session Persistence via Isolated Contexts — SHIPPED 2026-07-07
+
+**Goal:** Give every session a clean, isolated browser context, and persist per-user
+browser state (cookies + per-origin localStorage) to an encrypted SQLite store keyed
+by an opaque restore token, so a returning user's session is restored — persistence
+off by default (no key → the ephemeral POC posture is unchanged).
+
+**Phases (6, all verified — 15–20):**
+
+15. Isolated Contexts & Origin Tracking — dual-mode isolation (`browser.isolation`
+    shared default / process), per-context download quarantine, origin-tracking
+    (ISO-04) + the capture/restore hook seam. **Design fork resolved by the
+    co-driver**: support both modes, default shared, for resource efficiency
+    (overriding the seed's incognito-only intent).
+16. State Capture & Restore Mechanics — `browserstate.BrowserState` (all-origin
+    cookies + per-origin localStorage) + `browser.Capture`/`Restore`, proven via a
+    controlled httptest fixture round-trip into a fresh incognito context.
+17. Persistence Integration & Lifecycle — `persistence.Store` seam, graceful
+    liveness-gated `captureOnClose`, the `s.ctx`-bound periodic `snapshotLoop`,
+    restore-on-create (atomic pre-registration); functional-equivalence E2E proven.
+18. Encrypted Persistent Store (SQLite + AES-GCM) — `persistence.SQLiteStore`
+    (pure-Go `modernc.org/sqlite`), AES-256-GCM at rest (fresh nonce/record, token
+    as AAD), fail-closed key handling, token issue/present (`ggrt` cookie), bounded
+    retention (TTL + cap).
+19. Persistence Threat Model & Hardening — `docs/persistence-threat-model.md`
+    (posture inversion, co-located key, bearer-token theft, nonce management);
+    M1-hash-PK hardening (`hash(token)` as the DB primary key); adversarial
+    verification (no client/log leak, forged-token scoping, entropy, fail-closed).
+20. Invariant Re-verification & Leak Audit — full v1/v2 suite green against v3.0
+    HEAD (both build legs); six-trigger leak matrix incl. the named `snapshotLoop`
+    goroutine + DB-handle no-leak; no SPEC §20 regression.
+
+**Requirements:** 18 v3.0 requirements (ISO-01..04, STATE-01..04, STORE-01..03,
+PSEC-01..04, INV-03..04), 100% mapped + verified.
+
+**Verdict:** COMPLETE (`MILESTONE-AUDIT.md`) — dual-mode isolation ships (shared
+default, process selectable); capture/restore round-trips cookies + localStorage
+through an encrypted store; persistence is off unless an operator configures a key.
+Both build legs green; `-race` clean; full v1/v2 invariant suite re-verified.
+
+**Security:** independent review across every phase (0 HIGH surviving at close) —
+MED-1 (shared-mode download size-cap bypass) fixed in Phase 15; H1 (session
+fixation via unknown-token adoption) + M1-hash-PK (plaintext replayable token PK)
+fixed in Phases 18–19; F1 (unbounded capture/restore Eval → sweeper wedge) fixed
+in Phase 17. Milestone-close review (full v3.0 diff): **MILESTONE SOUND**, 0
+HIGH/MEDIUM. See `docs/persistence-threat-model.md` for the accepted residual
+risks (co-located key, bearer-token theft, shared-mode crash blast radius).
+
+**Stack added:** `modernc.org/sqlite` v1.53.0 (pure-Go, cgo-free) · stdlib
+`crypto/{aes,cipher,rand,sha256}`.
+
+**Design fork (resolved, not a deviation):** the original seed specified incognito
+contexts as the sole isolation mechanism. During discuss-phase-15 the architect
+recommended keeping the existing ephemeral-profile/process-per-session model
+(zero rewrite, invariants unchanged). **The co-driver overruled this**: support
+BOTH modes, default to `shared` (one process + N incognito contexts) to save
+server resources. This grew Phase 15's scope (the shared-mode download-quarantine
+fix became load-bearing, not optional) and introduced a new residual risk (shared
+crash blast radius), accepted and documented, mitigated by persistence itself
+(a crashed session's state is restorable).
+
+**Accepted debt carried forward (SPEC §22):** v1.0 + v2.0 debt unchanged ·
+off-host/KMS key management (the persistence key is co-located on the appliance) ·
+real authentication/accounts (replacing the opaque restore token) · token binding
+(client IP/UA/device) · restore-token/persisted-state management UI · sessionStorage
+/IndexedDB persistence · shared-mode crash blast radius (mitigated by persistence,
+not eliminated) · cross-Chromium-major-version state portability.

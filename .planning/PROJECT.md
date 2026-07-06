@@ -36,35 +36,48 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v3.0 Session Persistence via Isolated Contexts
+## Shipped Milestone: v3.0 Session Persistence via Isolated Contexts (2026-07-07)
 
-**Goal:** Give every session a clean, isolated browser context (Rod incognito) with an
-instant full wipe on close, while persisting per-user browser state (cookies + per-origin
+**Goal:** Give every session a clean, isolated browser context with an instant full
+wipe on close, while persisting per-user browser state (cookies + per-origin
 localStorage) to a database so a returning user's session can be **restored**.
 
-**Target features:**
-- Isolated (incognito) context per session in the browser-lifecycle layer — its own cookie
-  jar, no shared history/cache; closing the context wipes everything.
+**Delivered:**
+- **Dual-mode isolation** per session — config-selectable `browser.isolation`:
+  `shared` (default; one Chromium process + one incognito `BrowserContext` per
+  session, resource-efficient) or `process` (one dedicated process per session, the
+  v1/v2 model, stronger crash isolation). **Fork resolved by the co-driver during
+  discuss-phase-15**: support both, default shared, to save server resources — a
+  material change from the original "incognito context only" seed intent, traded
+  for resource efficiency with the crash-blast-radius risk documented + mitigated
+  by persistence.
 - State capture/restore (`BrowserState`: cookies + per-origin localStorage) with the
-  navigate-before-localStorage ordering, via the repo's error-returning API (not `Must*`).
-- DB-backed persistent store (SQLite), state blob keyed by an opaque **restore token**.
-- At-rest security — the store holds credential-bearing cookies/tokens, so the blob is
-  encrypted (app-level AES-256-GCM, pure Go) + a threat model + retention/expiry.
-- Invariant re-verification + leak audit under incognito contexts (Phase-14-style).
+  navigate-before-localStorage ordering, via the error-returning API.
+- DB-backed persistent store (pure-Go SQLite), state blob keyed by an opaque
+  **restore token** (256-bit `crypto/rand`, `hash(token)` as the DB primary key).
+- At-rest security: AES-256-GCM (fresh nonce per record, token as AAD), key
+  out-of-band + fail-closed, a full threat model (`docs/persistence-threat-model.md`),
+  and adversarial verification (no client/log leak, forged-token scoping, entropy).
+- Invariant re-verification + six-trigger leak audit under both isolation modes +
+  the save/restore path.
 
-**Locked decisions (v3.0):**
+**Locked decisions (v3.0, as shipped):**
 - **Identity = restore-token, no accounts** — persistence keyed by an opaque bearer token,
   not user accounts/login; real auth stays deferred (SPEC §22); anonymous-POC posture holds.
+- **Isolation = dual-mode, default shared** (revised from the original seed's
+  incognito-only intent — co-driver decision, 2026-07-06).
 - **Storage = SQLite (pure-Go driver) + app-level AES-256-GCM** (key out-of-band via
-  config/env) — keeps the `CGO_ENABLED=0` fallback shippable; encryption is mandatory.
+  env/file) — keeps the `CGO_ENABLED=0` fallback shippable; encryption is mandatory.
 - **Breadth = cookies + per-origin localStorage**; sessionStorage + IndexedDB deferred.
 - **Rod error-returning API** (not `Must*`), matching `internal/browser`.
+- **Persistence OFF by default** — no key configured means no store, no token, no
+  capture; the v1/v2 ephemeral posture is unchanged unless an operator opts in.
 
-Requirements: `REQUIREMENTS.md` (ISO / STATE / STORE / PSEC / INV). Seed:
-`.planning/research/v3.0-session-persistence-seed.md`.
+Requirements: `REQUIREMENTS.md` (ISO / STATE / STORE / PSEC / INV), 18 of 18 met.
+See `MILESTONES.md`, `MILESTONE-AUDIT.md`, `docs/persistence-threat-model.md`.
 
-**Shipped:** v1.0 POC (2026-07-05) · v2.0 Streaming Performance & WebRTC (2026-07-06,
-WebRTC primary + WS fallback). See `MILESTONES.md`, `MILESTONE-AUDIT.md`.
+**Shipped:** v1.0 POC (2026-07-05) · v2.0 Streaming Performance & WebRTC (2026-07-06) ·
+v3.0 Session Persistence via Isolated Contexts (2026-07-07). See `MILESTONES.md`.
 
 ## Requirements
 
@@ -121,7 +134,7 @@ localStorage capture/restore + encrypted store keyed by an opaque restore token 
 | **v2.0** cgo is acceptable (VP8/H264/WebP encoders) | User decision; removes the pure-Go-static-binary constraint | Locked (v2.0) |
 | **v2.0** WebRTC = server-side JPEG→VP8 transcode (CDP emits jpeg/png only; pion is transport-only) | Research-verified; correctness GO, gated on per-session CPU | Locked (v2.0) |
 | **v3.0** Session persistence keyed by an opaque **restore token** (no user accounts/login) | Stays within the anonymous-POC posture; real auth stays SPEC §22 future work | Locked (v3.0) |
-| **v3.0** Isolated **incognito context** per session (Rod, error-returning API) | Clean per-session isolation + instant full wipe on close; no shared on-disk profile | Locked (v3.0) |
+| **v3.0** Dual-mode isolation: `shared` (one process, N incognito contexts, default) or `process` (one process per session) | Co-driver overrode incognito-only for resource efficiency (discuss-phase-15); crash-blast-radius risk documented + mitigated by persistence | Locked (v3.0) |
 | **v3.0** Persistence = **SQLite (pure-Go driver) + app-level AES-256-GCM** at rest | Credential-bearing store must be encrypted; pure-Go keeps the `CGO_ENABLED=0` fallback shippable | Locked (v3.0) |
 | **v3.0** Persist **cookies + per-origin localStorage** only | Core of the persistence goal; sessionStorage (ephemeral) + IndexedDB (async/large) deferred | Locked (v3.0) |
 
@@ -155,4 +168,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-06 — v3.0 Session Persistence via Isolated Contexts STARTED (restore-token identity, encrypted SQLite store, cookies + per-origin localStorage). v2.0 SHIPPED.*
+*Last updated: 2026-07-07 — v3.0 Session Persistence via Isolated Contexts SHIPPED (dual-mode isolation default-shared, encrypted SQLite store, cookies + per-origin localStorage, threat model). v1.0 + v2.0 also SHIPPED.*
