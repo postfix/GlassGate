@@ -34,7 +34,7 @@ status: active
 - [x] **Phase 9: Binary Frame Transport (Option B)** (v2.0, 2026-07-05) - binary WS transport + `stream.Sink` seam + capability handshake; the permanent fallback
 - [x] **Phase 10: Codec Tuning** (v2.0, 2026-07-06) - configurable codec/quality/FPS; measured JPEG-vs-WebP (default stays jpeg, webp opt-in); cgo behind a build tag
 - [x] **Phase 11: WebRTC Feasibility Gate** (v2.0, 2026-07-06) - JPEG→VP8 transcode-cost measured; **GO** (p95 26.2 ≤ 33.33 ms/frame); CPU ceiling + 4-session cap recorded
-- [ ] **Phase 12: WebRTC Server Transcode & Lifecycle** - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
+- [x] **Phase 12: WebRTC Server Transcode & Lifecycle** (v2.0, 2026-07-06) - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
 - [ ] **Phase 13: WebRTC Signaling, Negotiation & Client** - SDP/ICE over the existing WS, capability negotiation, client `<video>`, fallback, measured latency
 - [ ] **Phase 14: Invariant Re-verification & Leak Audit** - prove v1.0 invariants survived the rework; leak matrix across transports/triggers
 
@@ -130,8 +130,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 12-01: `internal/webrtc` — per-session PeerConnection + VP8 track + JPEG→I420→VP8 transcode + wall-clock Duration + idle keepalive + RTCP keyframe handling + `WebRTCSink`; no-client loopback verification
-- [ ] 12-02: session lifecycle (`stopWebRTC` between `cancel` and `launched.Stop`) + enforced concurrent-session cap (shed to WS-binary) + leak audit across triggers
+- [x] 12-01: `internal/webrtc` — per-session PeerConnection + VP8 track + JPEG→I420→VP8 transcode + wall-clock Duration + idle keepalive + RTCP keyframe handling + `WebRTCSink`; no-client loopback verification
+- [x] 12-02: session lifecycle (`stopWebRTC` between `cancel` and `launched.Stop`) + enforced concurrent-session cap (shed to WS-binary) + leak audit across triggers
 
 #### Phase 13: WebRTC Signaling, Negotiation & Client
 **Goal**: The client negotiates and renders the WebRTC VP8 stream (coexisting with the WS fallback) over the existing WS signaling, with config knobs and a falsifiable latency measurement.
@@ -209,7 +209,7 @@ invariant re-verification + leak audit with incognito contexts.
 | 9. Binary Frame Transport (Option B) | v2.0 | 3/3 | Complete | 2026-07-05 |
 | 10. Codec Tuning | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 11. WebRTC Feasibility Gate | v2.0 | 1/1 | Complete | 2026-07-06 |
-| 12. WebRTC Server Transcode & Lifecycle | v2.0 | 0/2 | Not started | - |
+| 12. WebRTC Server Transcode & Lifecycle | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 13. WebRTC Signaling, Negotiation & Client | v2.0 | 0/2 | Not started | - |
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 0/1 | Not started | - |
 

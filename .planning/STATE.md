@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: executing
-stopped_at: Phase 11 complete + verified (RTC-01, gate = GO); Phase 12 (WebRTC Server Transcode & Lifecycle) next — now unblocked (libvpx installed).
-last_updated: "2026-07-06T03:30:00.000Z"
-last_activity: "2026-07-06 - Bench GAP #1 closed: cgo VP8 decoder (internal/vp8) + 3-way JPEG/WebP/VP8 matched-bitrate quality table (perf/cmd/codec). VP8 @2000k = SSIM 0.9994 / PSNR 56.8 dB / 17.2 KB, best luma fidelity of the three. GAP #2 (glass-to-glass latency) still blocked until Phase 13."
+stopped_at: Phase 12 complete + verified (RTC-02/03; internal/webrtc engine loopback-proven VP8, concurrent cap, leak-free stopWebRTC lifecycle). Phase 13 (WebRTC Signaling, Negotiation & Client) next.
+last_updated: "2026-07-06T12:10:00.000Z"
+last_activity: "2026-07-06 - Phase 12 complete: internal/webrtc (pion v4) per-session PeerConnection + VP8 track + JPEG->VP8 transcode + keepalive + RTCP keyframes + concurrent cap + stopWebRTC lifecycle; no-client pion loopback decodes VP8 (moving/static/PLI); -race clean, both build legs green."
 progress:
   total_phases: 7
-  completed_phases: 4
-  total_plans: 9
-  completed_plans: 9
-  percent: 57
+  completed_phases: 5
+  total_plans: 14
+  completed_plans: 11
+  percent: 71
 ---
 
 # Project State
@@ -19,23 +19,23 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–11 done; next: Phase 12 WebRTC Server Transcode & Lifecycle).
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–12 done; next: Phase 13 WebRTC Signaling, Negotiation & Client).
 
 ## Current Position
 
-Phase: 12 of 14 — Not started (next up)
-Plan: -
-Status: Phases 8–11 complete + verified. Phase 11 gate = **GO** → the WebRTC build (12–13) is greenlit.
-Last activity: 2026-07-06 - Phase 11 VP8 feasibility gate GO
+Phase: 13 of 14 — Not started (next up)
+Plan: 13-01, 13-02 authored (ready_for_execution)
+Status: Phases 8–12 complete + verified. Phase 12 = `internal/webrtc` engine loopback-proven (VP8 decode of moving/static/PLI frames, enforced cap, leak-free `stopWebRTC` lifecycle); pion/webrtc v4.2.16 added; both build legs green.
+Last activity: 2026-07-06 - Phase 12 complete + verified
 
 Total Phases (v2.0): 7 (phases 8–14)
-Completed Phases (v2.0): 4
+Completed Phases (v2.0): 5
 
-Progress: [██████░░░░] 57% (4/7 v2.0 phases)
+Progress: [███████░░░] 71% (5/7 v2.0 phases)
 
 ## ▶ Next Up
 
-**Phase 12: WebRTC Server Transcode & Lifecycle** — per-session pion PeerConnection + VP8 track fed by `internal/vp8` (JPEG→I420→VP8), wall-clock `media.Sample.Duration`, idle keepalive, RTCP keyframe handling, **enforced concurrent-session cap = 4** (shed over-cap to WS-binary), leak-free teardown across all six triggers — verified no-client (loopback). Build to the Phase-11 gate values (ceiling 33.33 ms/frame, cap 4). Will add the `pion/webrtc` dependency.
+**Phase 13: WebRTC Signaling, Negotiation & Client** — SDP/ICE over the existing WS (server-offer), `caps.webrtc:true`, Connected-gated sink swap to `webrtc.Sink`, browser `RTCPeerConnection`→`<video>` with WS fallback, `--webrtc`/bitrate/keyframe config+CLI knobs, and a falsifiable glass-to-glass latency measurement (closes bench GAP #2 — needs the live client). CONTEXT + plans 13-01/13-02 authored (`.planning/phases/13-*`).
 
 ### Phase 11 gate result (parameterizes 12–13)
 - **GO.** Measured JPEG→VP8 transcode: streaming p50 18.0 / **p95 26.2 ms/frame** (keyframe upper bound p95 29.2) — under the 33.33 ms/frame ceiling. `internal/vp8` (cgo libvpx 1.15.0) + `perf/cmd/vp8bench` + `perf/vp8-transcode-gate.json`. Per-session ceiling 33.33 ms/frame; concurrent-session cap 4.
