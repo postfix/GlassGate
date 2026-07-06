@@ -18,7 +18,17 @@
   const canvas = document.getElementById("viewport");
   const ctx = canvas.getContext("2d");
 
+  // Server-injected UI config (window.__ggConfig; see browser.html). The
+  // connection indicator (#status overlay) shows by default and is hidden only
+  // when the operator sets ui.show_connection_indicator: false in the config.
+  const uiConfig = window.__ggConfig || {};
+  const showConnectionIndicator = uiConfig.showConnectionIndicator !== false;
+  if (statusEl && !showConnectionIndicator) {
+    statusEl.style.display = "none";
+  }
+
   function setStatus(text) {
+    if (!statusEl || !showConnectionIndicator) return;
     // textContent (never innerHTML): no remote or derived HTML is injected.
     statusEl.textContent = text;
   }

@@ -2,13 +2,27 @@ package server
 
 import (
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/postfix/GlassGate/internal/config"
 	"github.com/postfix/GlassGate/internal/metrics"
 	"github.com/postfix/GlassGate/web"
 )
+
+// browserTmpl is the thin-client page (browser.html) parsed as an html/template
+// so the server injects per-deployment UI config as window.__ggConfig. It is an
+// embedded asset fixed at build time, so a parse failure is a programmer error
+// (template.Must panics, caught by any test that renders it).
+var browserTmpl = template.Must(template.ParseFS(web.FS, "browser.html"))
+
+// browserPageData is the browser.html template payload. UI is emitted into the
+// page's window.__ggConfig by html/template's JS-context escaping (JSON).
+type browserPageData struct {
+	UI config.UIConfig
+}
 
 // sessionNewResponse is the JSON body returned by GET /session/new when the
 // client requests application/json (SPEC §6.1). Field order matches the spec.
@@ -72,14 +86,19 @@ func (s *Server) handleSessionNew(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, browserURL, http.StatusSeeOther)
 }
 
-// handleBrowser serves the thin client for a known session, else 404.
+// handleBrowser serves the thin client for a known session, else 404. The page
+// is rendered from browserTmpl so the operator's UI config (window.__ggConfig)
+// is injected at load time — e.g. hiding the connection indicator.
 func (s *Server) handleBrowser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
 	if _, ok := s.mgr.Get(id); !ok {
 		http.NotFound(w, r)
 		return
 	}
-	s.serveAsset(w, "browser.html", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := browserTmpl.Execute(w, browserPageData{UI: s.cfg.UI}); err != nil {
+		s.log.Error("render browser page failed", "err", err)
+	}
 }
 
 // serveAsset writes an embedded asset with the given content type.

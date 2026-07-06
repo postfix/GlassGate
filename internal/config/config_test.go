@@ -244,3 +244,39 @@ func TestQualityAndMaxFPSFlags(t *testing.T) {
 		t.Errorf("MaxFPS = %d, want 24", cfg.Streaming.MaxFPS)
 	}
 }
+
+func TestUIShowConnectionIndicatorDefaultOn(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.UI.ShowConnectionIndicator {
+		t.Error("UI.ShowConnectionIndicator = false, want true by default")
+	}
+}
+
+func TestUIShowConnectionIndicatorYAMLDisables(t *testing.T) {
+	path := writeConfig(t, "ui:\n  show_connection_indicator: false\n")
+	cfg, err := Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.UI.ShowConnectionIndicator {
+		t.Error("UI.ShowConnectionIndicator = true, want false from YAML")
+	}
+}
+
+// TestUIAbsentSectionKeepsDefault proves a config file with other sections but no
+// ui block leaves the indicator at its default (true) — yaml.Unmarshal only
+// overwrites keys that are present, so an absent field is never zeroed.
+func TestUIAbsentSectionKeepsDefault(t *testing.T) {
+	path := writeConfig(t, "metrics:\n  enabled: true\n")
+	cfg, err := Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.UI.ShowConnectionIndicator {
+		t.Error("UI.ShowConnectionIndicator = false, want true when the ui section is absent")
+	}
+}

@@ -26,8 +26,14 @@ func fakeLaunch(_ config.Config, profileDir, downloadDir string, _ *slog.Logger)
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return newTestServerWithConfig(t, config.Defaults())
+}
+
+// newTestServerWithConfig builds a test server from an explicit config so tests
+// can exercise config-driven behavior (e.g. the UI connection-indicator toggle).
+func newTestServerWithConfig(t *testing.T, cfg config.Config) *httptest.Server {
+	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	cfg := config.Defaults()
 	cfg.Sessions.RootDir = t.TempDir()
 	mgr := session.New(cfg, logger)
 	mgr.SetLauncher(fakeLaunch)
@@ -284,4 +290,45 @@ func TestDebugKillUnknownIs404(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", resp.StatusCode)
 	}
+}
+
+func TestBrowserPageInjectsUIConfig(t *testing.T) {
+	ts := newTestServer(t)
+	id := mintSession(t, ts)
+	body := browserBody(t, ts, id)
+	if !strings.Contains(body, "window.__ggConfig") {
+		t.Errorf("browser page missing window.__ggConfig; body:\n%s", body)
+	}
+	if !strings.Contains(body, `"showConnectionIndicator":true`) {
+		t.Errorf("default page should inject showConnectionIndicator:true; body:\n%s", body)
+	}
+}
+
+func TestBrowserPageHidesConnectionIndicatorWhenDisabled(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.UI.ShowConnectionIndicator = false
+	ts := newTestServerWithConfig(t, cfg)
+	id := mintSession(t, ts)
+	body := browserBody(t, ts, id)
+	if !strings.Contains(body, `"showConnectionIndicator":false`) {
+		t.Errorf("disabled config should inject showConnectionIndicator:false; body:\n%s", body)
+	}
+}
+
+// browserBody fetches the rendered thin-client page for a session.
+func browserBody(t *testing.T, ts *httptest.Server, id string) string {
+	t.Helper()
+	resp, err := http.Get(ts.URL + "/browser/" + id)
+	if err != nil {
+		t.Fatalf("GET /browser/%s: %v", id, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return string(data)
 }

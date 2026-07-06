@@ -22,6 +22,11 @@ streaming:
   drop_frames_when_slow: true
   transport: "auto"        # auto | ws-binary | ws-base64
 
+ui:
+  # Top-left connection-status overlay (connecting / connected / disconnected).
+  # Useful feedback, so it is shown by default; set false for a chromeless kiosk.
+  show_connection_indicator: true
+
 downloads:
   mode: "quarantine"
   max_file_size_mb: 100

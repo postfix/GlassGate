@@ -48,6 +48,7 @@ type Config struct {
 	Downloads DownloadsConfig `yaml:"downloads"`
 	Security  SecurityConfig  `yaml:"security"`
 	Metrics   MetricsConfig   `yaml:"metrics"`
+	UI        UIConfig        `yaml:"ui"`
 }
 
 // ServerConfig is the HTTP listener configuration + the kiosk start URL (SPEC §2:
@@ -110,6 +111,15 @@ type MetricsConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+// UIConfig toggles thin-client display elements the server injects into the
+// browser page (window.__ggConfig). ShowConnectionIndicator controls the
+// top-left connection-status overlay (#status): on by default because it is
+// genuinely useful (connecting/connected/disconnected feedback); set false to
+// hide it for a chromeless kiosk.
+type UIConfig struct {
+	ShowConnectionIndicator bool `yaml:"show_connection_indicator" json:"showConnectionIndicator"`
+}
+
 // Defaults returns the built-in configuration (the SPEC §17 defaults). The
 // server is fully runnable from these values with no config file present.
 func Defaults() Config {
@@ -149,6 +159,9 @@ func Defaults() Config {
 		},
 		Metrics: MetricsConfig{
 			Enabled: false,
+		},
+		UI: UIConfig{
+			ShowConnectionIndicator: true,
 		},
 	}
 }

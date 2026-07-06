@@ -86,6 +86,9 @@ streaming:
   max_fps: 15                # frame rate cap
   drop_frames_when_slow: true
 
+ui:
+  show_connection_indicator: true   # top-left connection status overlay (default on)
+
 downloads:
   mode: "quarantine"         # "quarantine" (save server-side) or "block" (cancel)
   max_file_size_mb: 100
