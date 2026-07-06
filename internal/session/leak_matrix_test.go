@@ -124,7 +124,7 @@ var triggerCases = []triggerCase{
 			cfg.Sessions.IdleTimeout = hour
 			cfg.Sessions.AbsoluteTimeout = config.Duration(40 * time.Millisecond)
 		},
-		fire: func(_ *testing.T, _ *Manager, _ *Session) {},
+		fire:          func(_ *testing.T, _ *Manager, _ *Session) {},
 		sweeperDriven: true,
 	},
 	{

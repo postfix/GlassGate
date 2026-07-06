@@ -278,7 +278,7 @@ func (m *Manager) Close(id string) {
 	// pion goroutines are gone at teardown across EVERY trigger — including the
 	// crash path (Manager.Close -> stopWebRTC). Nil-safe/idempotent: a session
 	// that never negotiated WebRTC is a no-op.
-	s.stopWebRTC()
+	s.StopWebRTC()
 
 	// Stop the CDP screencast (PageStopScreencast + unsubscribe) BEFORE killing
 	// the browser, so no frame arrives after the page is torn down (Pitfall 2).

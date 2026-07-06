@@ -146,6 +146,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	<-pumpDone
 	_ = c.Close(websocket.StatusNormalClosure, "session closed")
 
+	// Close this connection's WebRTC engine on disconnect: release its cap slot +
+	// goroutines promptly, and prevent a reconnect (which builds a fresh signaler
+	// and re-negotiates a NEW Conn) from orphaning this one. Nil-safe/idempotent —
+	// Manager.Close's StopWebRTC is then a no-op. The WS/screencast path survives
+	// the grace window unchanged; a reconnecting client re-negotiates WebRTC fresh.
+	sess.StopWebRTC()
+
 	applog.Event(s.log, "client_disconnected", slog.String("session_id", id))
 	if grace := time.Duration(s.cfg.Sessions.DisconnectGrace); grace > 0 {
 		sess.SetGraceDeadline(time.Now().Add(grace))

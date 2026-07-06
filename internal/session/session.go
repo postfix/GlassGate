@@ -338,11 +338,14 @@ func (s *Session) SetWebRTCStop(stop func()) {
 	s.webrtcMu.Unlock()
 }
 
-// stopWebRTC invokes and clears the recorded WebRTC stop function. It is
-// nil-safe (no WebRTC negotiated) and idempotent (a subsequent call is a no-op).
-// Manager.Close calls it between the context cancel and the browser kill so the
-// pion PeerConnection/encoder/RTCP goroutines are gone before teardown.
-func (s *Session) stopWebRTC() {
+// StopWebRTC invokes and clears the recorded WebRTC stop function (closing the
+// PeerConnection + encoder + RTCP reader and releasing the concurrent-session
+// slot). It is nil-safe (no WebRTC negotiated) and idempotent (a subsequent call
+// is a no-op). Called by the server on WS disconnect (so a reconnect re-negotiates
+// a fresh Conn instead of orphaning this one) and by Manager.Close at teardown —
+// between the context cancel and the browser kill, so the pion goroutines are gone
+// before the process is killed.
+func (s *Session) StopWebRTC() {
 	s.webrtcMu.Lock()
 	stop := s.webrtcStop
 	s.webrtcStop = nil

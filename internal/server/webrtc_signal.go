@@ -72,6 +72,12 @@ func (w *webrtcSignaler) start() {
 		return
 	}
 
+	// Defensively close any WebRTC Conn still attached to this session (e.g. a
+	// prior connection's) before minting a new one, so a re-negotiation never
+	// orphans a Conn or accumulates a concurrent-session slot. Normally a no-op —
+	// a disconnect already closed it. (Security F-2.)
+	w.sess.StopWebRTC()
+
 	opts := webrtc.Options{
 		Width:            w.sess.Width,
 		Height:           w.sess.Height,
@@ -147,6 +153,12 @@ func (w *webrtcSignaler) onAnswer(sdp string) {
 	}
 }
 
+// maxPendingICE bounds the pre-answer remote ICE candidate buffer so a client
+// that opts into WebRTC (minting a Conn) then floods webrtc_ice without ever
+// sending an answer cannot grow per-session memory without bound. A well-behaved
+// client sends the answer before its handful of host candidates. (Security F-1.)
+const maxPendingICE = 64
+
 // onRemoteICE adds a client trickle ICE candidate, buffering it until the answer
 // (remote description) has been applied.
 func (w *webrtcSignaler) onRemoteICE(raw json.RawMessage) {
@@ -165,7 +177,11 @@ func (w *webrtcSignaler) onRemoteICE(raw json.RawMessage) {
 		return
 	}
 	if !w.remoteSet {
-		w.pendingICE = append(w.pendingICE, cand)
+		if len(w.pendingICE) < maxPendingICE {
+			w.pendingICE = append(w.pendingICE, cand)
+		} else {
+			w.srv.log.Debug("webrtc ice buffer full; dropping candidate", slog.String("session_id", w.sess.ID))
+		}
 		w.mu.Unlock()
 		return
 	}
