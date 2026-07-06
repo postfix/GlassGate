@@ -470,6 +470,13 @@ func oneLeakCycle(t *testing.T, release func()) {
 // lazy pion/interceptor globals) the goroutine count returns near baseline across
 // many create/close cycles. It also proves the Manager gate returns to zero live
 // after every Conn is closed (no capacity leak).
+//
+// This is the Phase-14 leak matrix's real-Conn goroutine baseline across
+// teardown cycles: internal/session's TestAllTriggersReleaseWebRTC proves each
+// of the six teardown triggers reaches Manager.Close -> stopWebRTC (the hook
+// that invokes this Conn.Close), and this test proves that Close leaks no
+// goroutine or cap slot across ~15 create/negotiate/close cycles. No separate
+// per-trigger goroutine-baseline test is needed — every trigger funnels here.
 func TestConnCloseNoGoroutineLeak(t *testing.T) {
 	// Warm-up so lazy globals are up before the baseline snapshot.
 	oneLeakCycle(t, func() {})
