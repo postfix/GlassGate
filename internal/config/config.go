@@ -49,6 +49,7 @@ type Config struct {
 	Security  SecurityConfig  `yaml:"security"`
 	Metrics   MetricsConfig   `yaml:"metrics"`
 	UI        UIConfig        `yaml:"ui"`
+	WebRTC    WebRTCConfig    `yaml:"webrtc"`
 }
 
 // ServerConfig is the HTTP listener configuration + the kiosk start URL (SPEC §2:
@@ -120,6 +121,21 @@ type UIConfig struct {
 	ShowConnectionIndicator bool `yaml:"show_connection_indicator" json:"showConnectionIndicator"`
 }
 
+// WebRTCConfig configures the server-side WebRTC media pipeline (Phase 12,
+// RTC-02/RTC-03). Enabled turns the negotiated WebRTC path on (it coexists with
+// the WS transport as the always-available fallback). BitrateKbps and
+// KeyframeIntervalSec drive the per-session VP8 encoder; MaxSessions is the
+// enforced concurrent-session cap (the Phase-11 gate value = 4);
+// KeepaliveInterval is the static-page re-encode cadence that keeps a still
+// page's RTP flow alive. CLI knobs (--webrtc, bitrate) land in Phase 13 (RTC-04).
+type WebRTCConfig struct {
+	Enabled             bool     `yaml:"enabled"`
+	BitrateKbps         int      `yaml:"bitrate_kbps"`
+	KeyframeIntervalSec int      `yaml:"keyframe_interval_sec"`
+	MaxSessions         int      `yaml:"max_sessions"`
+	KeepaliveInterval   Duration `yaml:"keepalive_interval"`
+}
+
 // Defaults returns the built-in configuration (the SPEC §17 defaults). The
 // server is fully runnable from these values with no config file present.
 func Defaults() Config {
@@ -162,6 +178,13 @@ func Defaults() Config {
 		},
 		UI: UIConfig{
 			ShowConnectionIndicator: true,
+		},
+		WebRTC: WebRTCConfig{
+			Enabled:             true,
+			BitrateKbps:         2000,
+			KeyframeIntervalSec: 2,
+			MaxSessions:         4,
+			KeepaliveInterval:   Duration(time.Second),
 		},
 	}
 }
@@ -250,6 +273,23 @@ func Load(args []string) (Config, error) {
 			return Config{}, fmt.Errorf("streaming.format %q requires a cgo build with libwebp (this binary is cgo-free); available codecs are %v", cfg.Streaming.Format, codec.Available())
 		}
 		return Config{}, fmt.Errorf("invalid streaming.format %q: available codecs are %v", cfg.Streaming.Format, codec.Available())
+	}
+
+	// Validate the WebRTC config after all overlays, same fail-loud discipline
+	// as transport/codec: these bound the per-session encoder and the enforced
+	// concurrent-session cap, so a nonsensical value (0 sessions, 0 bitrate) is
+	// an operator error, not a silent default.
+	if cfg.WebRTC.MaxSessions < 1 {
+		return Config{}, fmt.Errorf("invalid webrtc.max_sessions %d: want >= 1", cfg.WebRTC.MaxSessions)
+	}
+	if cfg.WebRTC.BitrateKbps < 1 {
+		return Config{}, fmt.Errorf("invalid webrtc.bitrate_kbps %d: want >= 1", cfg.WebRTC.BitrateKbps)
+	}
+	if cfg.WebRTC.KeyframeIntervalSec < 1 {
+		return Config{}, fmt.Errorf("invalid webrtc.keyframe_interval_sec %d: want >= 1", cfg.WebRTC.KeyframeIntervalSec)
+	}
+	if cfg.WebRTC.KeepaliveInterval <= 0 {
+		return Config{}, fmt.Errorf("invalid webrtc.keepalive_interval %s: want > 0", time.Duration(cfg.WebRTC.KeepaliveInterval))
 	}
 
 	return cfg, nil

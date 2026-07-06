@@ -208,3 +208,68 @@ func TestConcurrentCreateClose(t *testing.T) {
 		t.Errorf("List() = %d sessions, want 0 after all closed", got)
 	}
 }
+
+// TestCloseInvokesWebRTCStopOnce proves Manager.Close invokes the recorded
+// WebRTC stop exactly once, before the browser Stop (Phase 12 teardown order:
+// cancel -> stopWebRTC -> stopStream -> stopDownloads -> launched.Stop), and that
+// a second Close does not invoke it again (idempotent — stopWebRTC clears the
+// hook and the session is deregistered).
+func TestCloseInvokesWebRTCStopOnce(t *testing.T) {
+	m := testManager(t)
+	s := mustCreate(t, m)
+
+	var (
+		mu       sync.Mutex
+		order    []string
+		webrtcN  int
+		browserN int
+	)
+	s.SetWebRTCStop(func() {
+		mu.Lock()
+		webrtcN++
+		order = append(order, "webrtc")
+		mu.Unlock()
+	})
+	// The Launched.SetStop test seam lets us observe the browser-teardown order
+	// without a real Chromium (the fake launcher leaves stop unset -> no-op).
+	s.launched.SetStop(func() error {
+		mu.Lock()
+		browserN++
+		order = append(order, "browser")
+		mu.Unlock()
+		return nil
+	})
+
+	m.Close(s.ID)
+
+	if webrtcN != 1 {
+		t.Fatalf("webrtc stop invoked %d times, want 1", webrtcN)
+	}
+	if browserN != 1 {
+		t.Fatalf("browser stop invoked %d times, want 1", browserN)
+	}
+	if len(order) < 2 || order[0] != "webrtc" || order[1] != "browser" {
+		t.Errorf("teardown order = %v, want webrtc before browser", order)
+	}
+
+	// Idempotent: a second Close must not re-invoke the (cleared) stop.
+	m.Close(s.ID)
+	if webrtcN != 1 {
+		t.Fatalf("webrtc stop invoked %d times after second Close, want still 1", webrtcN)
+	}
+}
+
+// TestCloseNoWebRTCStopIsNoop proves a session that never negotiated WebRTC
+// closes cleanly: stopWebRTC is a nil-safe no-op.
+func TestCloseNoWebRTCStopIsNoop(t *testing.T) {
+	m := testManager(t)
+	s := mustCreate(t, m)
+	// No SetWebRTCStop call: Close must not panic.
+	m.Close(s.ID)
+	if !s.Closed.Load() {
+		t.Error("session not marked Closed after Close")
+	}
+	if _, ok := m.Get(s.ID); ok {
+		t.Error("session still registered after Close")
+	}
+}

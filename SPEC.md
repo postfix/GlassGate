@@ -957,6 +957,13 @@ streaming:
   max_fps: 15
   drop_frames_when_slow: true
 
+webrtc:
+  enabled: true              # negotiated VP8 path (coexists with the WS fallback)
+  bitrate_kbps: 2000         # per-session VP8 target bitrate
+  keyframe_interval_sec: 2   # max seconds between keyframes
+  max_sessions: 4            # concurrent-WebRTC cap; over-cap sheds to ws-binary
+  keepalive_interval: "1s"   # re-encode cadence so a static page stays live
+
 ui:
   show_connection_indicator: true   # top-left connection status overlay (default on)
 

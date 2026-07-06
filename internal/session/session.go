@@ -115,6 +115,16 @@ type Session struct {
 	streamStop func()
 	streamMu   sync.Mutex
 
+	// webrtcStop stops this session's WebRTC engine (PeerConnection + VP8
+	// encoder + RTCP reader) and releases its concurrent-session slot (Phase 12).
+	// The server stores it via SetWebRTCStop when a WebRTC session negotiates
+	// (Phase 13); Manager.Close invokes it between the context cancel and the
+	// browser kill so the pion goroutines stop before teardown — covering every
+	// teardown trigger including the crash path. webrtcMu guards the field
+	// against the SetWebRTCStop / teardown race. Nil until WebRTC is wired.
+	webrtcStop func()
+	webrtcMu   sync.Mutex
+
 	// downloadStop stops this session's Browser-domain download event
 	// subscription (Phase 6). The browser layer stores it via SetDownloadStop at
 	// Launch; Manager.Close invokes it before killing the browser so no download
@@ -275,6 +285,31 @@ func (s *Session) stopStream() {
 	stop := s.streamStop
 	s.streamStop = nil
 	s.streamMu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// SetWebRTCStop records the WebRTC engine stop function so teardown can halt the
+// PeerConnection + encoder + RTCP reader (and free the concurrent-session slot)
+// before the browser is killed (Phase 12). The server calls it once when a
+// WebRTC session negotiates; passing nil clears it. Mutex-guarded against the
+// Manager.Close teardown that reads it. Mirrors SetStreamStop.
+func (s *Session) SetWebRTCStop(stop func()) {
+	s.webrtcMu.Lock()
+	s.webrtcStop = stop
+	s.webrtcMu.Unlock()
+}
+
+// stopWebRTC invokes and clears the recorded WebRTC stop function. It is
+// nil-safe (no WebRTC negotiated) and idempotent (a subsequent call is a no-op).
+// Manager.Close calls it between the context cancel and the browser kill so the
+// pion PeerConnection/encoder/RTCP goroutines are gone before teardown.
+func (s *Session) stopWebRTC() {
+	s.webrtcMu.Lock()
+	stop := s.webrtcStop
+	s.webrtcStop = nil
+	s.webrtcMu.Unlock()
 	if stop != nil {
 		stop()
 	}

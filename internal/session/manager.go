@@ -272,6 +272,14 @@ func (m *Manager) Close(id string) {
 		s.cancel()
 	}
 
+	// Stop the WebRTC engine (PeerConnection + VP8 encoder + RTCP reader) and
+	// release its concurrent-session slot BEFORE killing the browser (Phase 12).
+	// Placed right after the context cancel and before the browser kill so the
+	// pion goroutines are gone at teardown across EVERY trigger — including the
+	// crash path (Manager.Close -> stopWebRTC). Nil-safe/idempotent: a session
+	// that never negotiated WebRTC is a no-op.
+	s.stopWebRTC()
+
 	// Stop the CDP screencast (PageStopScreencast + unsubscribe) BEFORE killing
 	// the browser, so no frame arrives after the page is torn down (Pitfall 2).
 	// Nil-safe/idempotent: a session whose WS never connected has no stream.

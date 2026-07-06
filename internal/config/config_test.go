@@ -280,3 +280,57 @@ func TestUIAbsentSectionKeepsDefault(t *testing.T) {
 		t.Error("UI.ShowConnectionIndicator = false, want true when the ui section is absent")
 	}
 }
+
+// TestWebRTCDefaults pins the built-in WebRTC defaults (SPEC §17 / Phase 12).
+func TestWebRTCDefaults(t *testing.T) {
+	got := Defaults().WebRTC
+	want := WebRTCConfig{
+		Enabled:             true,
+		BitrateKbps:         2000,
+		KeyframeIntervalSec: 2,
+		MaxSessions:         4,
+		KeepaliveInterval:   Duration(time.Second),
+	}
+	if got != want {
+		t.Errorf("Defaults().WebRTC = %+v, want %+v", got, want)
+	}
+}
+
+// TestLoadRejectsBadWebRTC proves Load fails loud on nonsensical WebRTC values
+// (0 sessions / bitrate / keyframe interval / keepalive) rather than silently
+// degrading, and that a valid override loads and is applied. Each bad YAML sets
+// only one field; the rest stay at their valid defaults, so the named field is
+// the one that trips validation.
+func TestLoadRejectsBadWebRTC(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string
+		wantErr bool
+	}{
+		{"zero max_sessions", "webrtc:\n  max_sessions: 0\n", true},
+		{"zero bitrate_kbps", "webrtc:\n  bitrate_kbps: 0\n", true},
+		{"zero keyframe_interval_sec", "webrtc:\n  keyframe_interval_sec: 0\n", true},
+		{"zero keepalive_interval", "webrtc:\n  keepalive_interval: \"0s\"\n", true},
+		{"valid override", "webrtc:\n  max_sessions: 2\n  bitrate_kbps: 1500\n  keyframe_interval_sec: 3\n  keepalive_interval: \"500ms\"\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, tt.yaml)
+			cfg, err := Load([]string{"--config", path})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("Load(%s): want error, got nil", tt.name)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load(%s): unexpected error: %v", tt.name, err)
+			}
+			if cfg.WebRTC.MaxSessions != 2 || cfg.WebRTC.BitrateKbps != 1500 ||
+				cfg.WebRTC.KeyframeIntervalSec != 3 ||
+				time.Duration(cfg.WebRTC.KeepaliveInterval) != 500*time.Millisecond {
+				t.Errorf("valid WebRTC override not applied: %+v", cfg.WebRTC)
+			}
+		})
+	}
+}
