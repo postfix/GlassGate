@@ -1,88 +1,89 @@
 ---
-phase: close
-name: v1.0 POC Milestone Audit
 author: architect
 responsible: architect
+emitted_at: 2026-07-06T14:00:00.000Z
+phase: close
 artifact_kind: milestone-audit
+milestone: v2.0
 status: locked
+verdict: complete
 parent_artifacts:
   - .planning/ROADMAP.md
+  - .planning/REQUIREMENTS.md
   - .planning/PROJECT.md
-  - .planning/MILESTONE-SECURITY-REVIEW.md
-  - SPEC.md
+  - perf/BENCHMARKS.md
+  - .planning/phases/12-webrtc-server-transcode-lifecycle/12-VERIFICATION.md
+  - .planning/phases/13-webrtc-signaling-negotiation-client/13-VERIFICATION.md
+  - .planning/phases/14-invariant-reverification-leak-audit/14-VERIFICATION.md
 ---
 
-# Milestone Audit — GlassGate v1.0 POC
+# Milestone Audit — GlassGate v2.0 Streaming Performance & WebRTC
 
-**Does the built system match the milestone's stated intent?** YES.
+**Verdict: COMPLETE.** The built system matches the milestone's stated intent. This
+audit is grounded in a re-read of the code + `go test -race` on both build legs +
+real-browser end-to-end smokes (not the phase SUMMARYs alone).
 
-## Intent (from PROJECT.md + SPEC §1, §20)
+## Milestone intent (PROJECT.md) vs. built reality
 
-Build a proof-of-concept server-side browser proxy: the target website runs inside
-server-side Chromium (Go/Rod/CDP); the local browser is a thin terminal receiving
-rendered JPEG frames over WebSocket and forwarding input back. The POC demonstrates
-the interaction model, browser lifecycle, rendering pipeline, input forwarding, and
-server-side download control — **not a production security boundary**.
+> "Cut streaming latency, bandwidth, and CPU on a measured, incremental path —
+> binary WS frame transport and codec tuning — then land a full WebRTC media
+> pipeline as the high-performance primary streaming path, with the WS transport
+> retained as a robust always-available fallback."
 
-## MVP Acceptance Criteria (SPEC §20) — all 11 verified against the code
+- **Measured, incremental** — ✓ measure-first held: every change has a
+  baseline→after record in `perf/BENCHMARKS.md` (frozen Phase-8 base64 baseline).
+- **Binary WS transport** — ✓ `stream.WSBinarySink` (frame_meta + MessageBinary),
+  ~33% fewer wire bytes; the always-available fallback.
+- **Codec tuning** — ✓ `internal/codec` (jpeg passthrough default, webp opt-in via
+  cgo), measured JPEG/WebP/VP8 quality+size+CPU.
+- **Full WebRTC pipeline, primary + WS fallback** — ✓ `internal/webrtc` per-session
+  pion VP8 track (JPEG→VP8 transcode) negotiated over the existing WS; proven
+  end-to-end in a real browser (video renders) and falls back to the WS canvas when
+  disabled/failed.
 
-| # | Criterion | Verified |
-| --- | --- | --- |
-| 1 | User opens local web client | ✓ `GET /` serves `index.html` |
-| 2 | User creates a new session | ✓ `GET /session/new` mints `s_`+ULID |
-| 3 | Server launches fresh Chromium profile | ✓ `Launch` with per-session `--user-data-dir` |
-| 4 | User navigates to a JS-heavy website | ✓ `Navigate` + `Normalize` (scheme allow-list) |
-| 5 | Website JS runs only server-side | ✓ client renders frames only (`textContent`, no HTML injection) |
-| 6 | User sees rendered page in canvas | ✓ CDP screencast → base64 JPEG → `drawImage` |
-| 7 | User can click, scroll, type, navigate | ✓ raw CDP input (`InputDispatchMouseEvent/KeyEvent/InsertText`) + nav |
-| 8 | Downloads do not reach local browser | ✓ no route serves file content; only WS metadata |
-| 9 | Downloads blocked or quarantined server-side | ✓ `SetDownloadBehavior` allowAndName/deny |
-| 10 | Browser killed after timeout | ✓ sweeper (idle/absolute/grace) → `Close` → kill |
-| 11 | Profile directory deleted after session | ✓ `RemoveAll` in `Close` |
+**Locked decisions honored:** WebRTC coexists (primary when negotiated, WS binary
+fallback) ✓; measure-first ✓; cgo acceptable but build-tag isolated so the
+`CGO_ENABLED=0` fallback stays shippable ✓; WebRTC = server-side JPEG→VP8 (pion
+transport-only) ✓.
 
-## Refinement check (does the concrete system satisfy the abstract intent?)
+## Requirement traceability (18 of 18 met)
 
-The system is a faithful refinement of the SPEC — no drift. The 7-phase roadmap
-covered all 28 v1 requirements (100% mapped, each to exactly one phase), and every
-phase was independently verified (`-race` clean, real-Chromium integration tests
-where applicable, adversarial SSRF proof, typed witnesses). The two design decisions
-that shaped the build — SSRF via Rod HijackRequests (D3-ssrf) and the WS single-writer
-discipline — are load-bearing and proven.
+| Reqs | Phase | Reality (grounded) |
+|---|---|---|
+| PERF-01..05 | 8 | `internal/metrics` per-stage recorder + `perf/` baseline/corpus/budget + PERF-04 hook (`__ggMetrics`) |
+| XPORT-01..05 | 9 | `session.FrameSink` seam + `WSBinarySink` + `caps` handshake + atomic {meta,payload} pair (`-race`) + `SetReadLimit(1<<20)` |
+| CODEC-01..03 | 10 | `internal/codec` (jpeg/webp, build-tag) + measured default (jpeg) + `CGO_ENABLED=0` fallback |
+| RTC-01 | 11 | `perf/vp8-transcode-gate.json` GO (p95 26.2 ≤ 33.33 ms/frame); ceiling + cap 4 |
+| RTC-02..03 | 12 | `internal/webrtc.Conn` (transcode + keepalive + RTCP + Connected-gate) + `Gate` cap + `stopWebRTC` lifecycle; loopback-decode + leak proven |
+| RTC-04..05 | 13 | server-offer SDP/ICE over the WS + Connected-gated sink swap + CLI knobs + client `<video>`/fallback + latency (`__ggRTCStats`, ~9 ms/frame) |
+| INV-01..02 | 14 | full suite `-race` both legs green; six-trigger leak matrix (→Close→stopWebRTC once); no SPEC §20 regression |
 
-## What was built (7 phases, 18 plans)
+## Verification evidence
+- `go test -race -p 1 ./internal/...` → ALL packages PASS (cgo leg).
+- `CGO_ENABLED=0 go build ./... && go test -p 1 ./internal/...` → PASS (WS/JPEG
+  fallback; WebRTC → `vp8.ErrNoCGO`).
+- Real headless-Chromium E2E: WebRTC `<video>` renders live VP8 (readyState 4,
+  1365×768); `--webrtc=false` → WS canvas renders + click round-trips
+  (client→WS→server→CDP→repaint).
+- Go pion client over the real WS decodes VP8 (`TestWebRTCEndToEndDecodesFrame`).
+- `perf/BENCHMARKS.md`: binary ~33% byte win; VP8 transcode p95 26.2 ms/frame;
+  WebRTC jitter-buffer latency ~9 ms/frame @13fps (GAP #2 addressed).
 
-- **P1 Transport & Session Skeleton** — HTTP + WS single-writer + session registry + thin client + config + slog.
-- **P2 Per-Session Browser Lifecycle** — Rod launch, isolated profiles, kill+cleanup, /debug endpoints.
-- **P3 Navigation & SSRF Safety** — URL normalize + scheme allow-list + browser-path SSRF guard (adversarially proven).
-- **P4 Rendering Pipeline** — CDP screencast, mandatory frame-ack, FPS cap, latest-wins backpressure, canvas render.
-- **P5 Input** — mouse/keyboard/resize via raw CDP, 1:1 coords, non-US insert_text, Ctrl+L intercept.
-- **P6 Downloads** — Browser-domain quarantine/block, metadata-only client notify, no auto-forward.
-- **P7 Cleanup Hardening** — sweeper (idle/absolute/grace), orphan sweep, ctx-bound goroutines, leak audit.
+## Carried debt / observations (non-blocking)
+- **F14-1 (low, pre-existing):** no live Chromium-crash watcher; the sweeper reaps a
+  crashed session → `Close` → `stopWebRTC` (release always happens, not instant).
+  Future work (SPEC §22).
+- **WebRTC ICE** exposes host (local-IP) candidates — standard WebRTC, localhost POC
+  posture; mDNS obfuscation is future hardening (see MILESTONE-SECURITY-REVIEW).
+- **GAP #2 scope:** WebRTC latency is measured + falsifiable on localhost; a
+  rigorous `tc netem` cross-transport wall-clock glass-to-glass (shared-clock
+  visible-timestamp harness) remains the fully-rigorous follow-up.
+- v1.0 accepted debt (SSRF rebinding TOCTOU, WS origin check, `/debug` exposure)
+  unchanged — carried forward (SPEC §22).
 
-## Measurability
-
-- `debt query`: raw_debt=0, normalized=0 (no open coordination debt).
-- `measure refusal-rate`: clean_streak=7, 19 gates, 0 material findings, 0 refusals.
-- `ledger witnesses`: 7/7 phases, 0 missing required, 0 unwitnessed conditional.
-- Security review: pass_with_debt (1 accepted medium — SSRF rebinding TOCTOU; 2 accepted low — WS origin, /debug exposure).
-
-## Accepted debt (future work, SPEC §22)
-
-1. **SSRF rebinding TOCTOU** (medium) — resolve-and-dial proxy or netns (SPEC §22).
-2. **WS origin check** (low) — enforce when a deployment surface is defined.
-3. **/debug profile_dir exposure** (low) — omit or gate behind auth when deployed.
-4. **Binary frame transport (Option B)** (v2) — perf upgrade over base64.
-5. **Clipboard sync** (v2) — SPEC §2/§21/§22.
-6. **Production hardening** (SPEC §22) — container/microVM isolation, auth, DLP, malware scan, WebRTC, audio, upload, crash recovery, clustering.
-
-## Honest notes
-
-- Two engineer subagents (Phase 5 first attempt, Phase 7) stalled on the read tool and were cancelled; the work was re-delegated (P5) or completed in-band by the architect (P7 tests + the P6 `SetDownloadBehavior.Call` fix). These were process friction, not code defects — the code is verified.
-- The `phase complete` §13.2 close-gate is blocked on a missing `.pi/anvil/workflows/execute-phase.md` manifest (harness-provisioning gap — no `.pi/` exists in this target, `agents_installed: false`). Phases were marked Complete via `update-plan-progress` + typed witnesses + `ledger witnesses` (the portable, honest path).
-- `:8080` is occupied by the harness `smtc-mcp-server` in this environment; all smoke tests used alternate ports. Not a code defect.
-
-## Verdict
-
-**Milestone v1.0 POC: COMPLETE.** The built system satisfies the stated intent and all
-11 MVP acceptance criteria, with one accepted medium security debt (documented,
-SPEC §22 future) and the SPEC's explicitly accepted POC limitations (§21).
+## Conclusion
+v2.0 delivers a coexisting WebRTC (primary) + WS (fallback) streaming architecture
+on a measured, incremental path with the v1.0 safety invariants intact. All 18
+requirements met; the milestone's core value — a low-latency, bandwidth-efficient
+high-performance stream that never sacrifices the always-working fallback — is
+realized and proven end-to-end. **v2.0 is ready to ship.**
