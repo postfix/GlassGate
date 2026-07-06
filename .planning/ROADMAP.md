@@ -36,7 +36,7 @@ status: active
 - [x] **Phase 11: WebRTC Feasibility Gate** (v2.0, 2026-07-06) - JPEG→VP8 transcode-cost measured; **GO** (p95 26.2 ≤ 33.33 ms/frame); CPU ceiling + 4-session cap recorded
 - [x] **Phase 12: WebRTC Server Transcode & Lifecycle** (v2.0, 2026-07-06) - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
 - [x] **Phase 13: WebRTC Signaling, Negotiation & Client** (v2.0, 2026-07-06) - SDP/ICE over the existing WS, capability negotiation, client `<video>`, fallback, measured latency (GAP #2)
-- [ ] **Phase 14: Invariant Re-verification & Leak Audit** - prove v1.0 invariants survived the rework; leak matrix across transports/triggers
+- [x] **Phase 14: Invariant Re-verification & Leak Audit** (v2.0, 2026-07-06) - v1.0 invariants re-verified (-race, both build legs); six-trigger WebRTC leak matrix; no SPEC §20 regression
 
 ## Phase Details
 
@@ -159,7 +159,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 14-01: invariant re-verification suite (across transports) + six-trigger leak matrix (incl. crash path) + `CGO_ENABLED=0` fallback-build check + SPEC §20 regression pass
+- [x] 14-01: invariant re-verification suite (across transports) + six-trigger leak matrix (incl. crash path) + `CGO_ENABLED=0` fallback-build check + SPEC §20 regression pass
 
 ### 🎯 v3.0 Session Persistence via Isolated Contexts (next milestone target — seeded, not yet decomposed)
 
@@ -211,7 +211,7 @@ invariant re-verification + leak audit with incognito contexts.
 | 11. WebRTC Feasibility Gate | v2.0 | 1/1 | Complete | 2026-07-06 |
 | 12. WebRTC Server Transcode & Lifecycle | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 13. WebRTC Signaling, Negotiation & Client | v2.0 | 2/2 | Complete | 2026-07-06 |
-| 14. Invariant Re-verification & Leak Audit | v2.0 | 0/1 | Not started | - |
+| 14. Invariant Re-verification & Leak Audit | v2.0 | 1/1 | Complete | 2026-07-06 |
 
 ## Future Optimizations (for discussion — not scheduled)
 
