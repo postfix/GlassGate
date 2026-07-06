@@ -18,6 +18,7 @@ import (
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/server"
 	"github.com/postfix/GlassGate/internal/session"
+	"github.com/postfix/GlassGate/internal/persistence"
 )
 
 const shutdownTimeout = 5 * time.Second
@@ -38,6 +39,24 @@ func run(args []string) error {
 	logger := applog.New(slog.LevelInfo)
 
 	mgr := session.New(cfg, logger)
+
+	// Session persistence (v3.0, Phase 18): build the encrypted SQLite store ONLY
+	// when a key is resolvable out-of-band. No key -> persistence OFF (the default
+	// ephemeral posture). A configured-but-invalid key, or a store that fails to
+	// open, FAILS CLOSED: log loudly and run WITHOUT persistence — never a
+	// plaintext write, never a crash (PSEC-02).
+	if key, err := persistence.ResolveKey(cfg.Persistence.KeyFile); err != nil {
+		logger.Error("persistence key invalid; running WITHOUT persistence (fail-closed)", slog.String("err", err.Error()))
+	} else if key != nil {
+		store, err := persistence.NewSQLiteStore(cfg.Persistence.DBPath, key, time.Duration(cfg.Persistence.TTL), cfg.Persistence.MaxStates)
+		if err != nil {
+			logger.Error("persistence store init failed; running WITHOUT persistence (fail-closed)", slog.String("err", err.Error()))
+		} else {
+			mgr.SetStore(store)
+			defer func() { _ = store.Close() }()
+			logger.Info("session persistence ENABLED", slog.String("db_path", cfg.Persistence.DBPath))
+		}
+	}
 	srv := server.New(cfg, mgr, logger)
 
 	httpServer := &http.Server{

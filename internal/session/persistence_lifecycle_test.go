@@ -74,27 +74,31 @@ func TestPersistenceCreateCloseRestoreEquivalence(t *testing.T) {
 
 	fixture := persistenceFixture(t)
 
-	// --- Session A: mint under tok-1, seed the auth cookie + localStorage. ---
-	a, err := m.CreateWithToken("tok-1")
+	// --- Session A: mint a fresh restore token, seed the auth cookie + localStorage.
+	// (H1 session-fixation defense: an unknown/empty presented token mints a fresh
+	// one rather than adopting a client-chosen value, so seed A with an empty token
+	// and capture what the server mints.)
+	a, err := m.CreateWithToken("")
 	if err != nil {
 		t.Fatalf("create session A: %v", err)
 	}
-	if got := a.RestoreToken(); got != "tok-1" {
-		t.Fatalf("A RestoreToken() = %q, want %q — presented token not adopted", got, "tok-1")
+	tok := a.RestoreToken()
+	if tok == "" {
+		t.Fatalf("A RestoreToken() = \"\" — expected a minted token with the store set")
 	}
 	a.Navigate(fixture.URL) // synchronous: waits for load (cookie set, script ran)
 
-	// --- Close A: captureOnClose persists A's complete state under tok-1. ---
+	// --- Close A: captureOnClose persists A's complete state under tok. ---
 	m.Close(a.ID)
 
-	// --- Session B: present tok-1 again. Restore-on-create runs INSIDE Create,
+	// --- Session B: present tok again. Restore-on-create runs INSIDE Create,
 	// before B is registered, so B is usable-with-restored-state on return. ---
-	b, err := m.CreateWithToken("tok-1")
+	b, err := m.CreateWithToken(tok)
 	if err != nil {
 		t.Fatalf("create session B: %v", err)
 	}
-	if got := b.RestoreToken(); got != "tok-1" {
-		t.Fatalf("B RestoreToken() = %q, want %q", got, "tok-1")
+	if got := b.RestoreToken(); got != tok {
+		t.Fatalf("B RestoreToken() = %q, want %q — known token not adopted on restore", got, tok)
 	}
 
 	// --- Prove the COOKIE round-tripped through the store: B's request carries

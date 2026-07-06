@@ -231,9 +231,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 18-01: crypto/security-design note (nonce, key handling, token entropy, retention) — precondition
-- [ ] 18-02: pure-Go SQLite `Store` impl + schema (token→nonce+ciphertext, timestamps) + config/CLI path + off-by-default + `CGO_ENABLED=0` check; AES-256-GCM (nonce-per-record) + out-of-band key + fail-closed
-- [ ] 18-03: restore-token issue/present flow (transport; unknown→clean session) + retention (TTL purge + cap)
+- [x] 18-01: crypto/security-design note (nonce, key handling, token entropy, retention) — precondition
+- [x] 18-02: pure-Go SQLite `Store` impl + schema (token→nonce+ciphertext, timestamps) + config/CLI path + off-by-default + `CGO_ENABLED=0` check; AES-256-GCM (nonce-per-record) + out-of-band key + fail-closed
+- [x] 18-03: restore-token issue/present flow (transport; unknown→clean session) + retention (TTL purge + cap)
 
 #### Phase 19: Persistence Threat Model & Hardening
 **Goal**: Treat the store as the credential store it is — a threat model headlining the POC posture inversion, the co-located-key limitation, bearer-token theft, and nonce management; plus adversarial verification that credentials never reach the client or logs, a token reads only its own state, and the key fail-closed holds.
@@ -285,7 +285,7 @@ Plans:
 | 15. Isolated Contexts & Origin Tracking | v3.0 | 3/3 | Complete | 2026-07-06 |
 | 16. State Capture & Restore Mechanics | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 17. Persistence Integration & Lifecycle | v3.0 | 2/2 | Complete | 2026-07-06 |
-| 18. Encrypted Persistent Store | v3.0 | 0/3 | Not started | — |
+| 18. Encrypted Persistent Store | v3.0 | 3/3 | Complete | 2026-07-06 |
 | 19. Persistence Threat Model & Hardening | v3.0 | 0/2 | Not started | — |
 | 20. Invariant Re-verification & Leak Audit | v3.0 | 0/1 | Not started | — |
 

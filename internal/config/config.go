@@ -49,7 +49,23 @@ type Config struct {
 	Security  SecurityConfig  `yaml:"security"`
 	Metrics   MetricsConfig   `yaml:"metrics"`
 	UI        UIConfig        `yaml:"ui"`
-	WebRTC    WebRTCConfig    `yaml:"webrtc"`
+	WebRTC      WebRTCConfig      `yaml:"webrtc"`
+	Persistence PersistenceConfig `yaml:"persistence"`
+}
+
+// PersistenceConfig configures v3.0 session persistence (Phase 18). Persistence
+// is OFF unless a key is resolvable (env GLASSGATE_PERSIST_KEY or KeyFile) — the
+// default ephemeral posture (SPEC §4/§8). DBPath/TTL/MaxStates apply only when on.
+type PersistenceConfig struct {
+	DBPath    string   `yaml:"db_path"`
+	KeyFile   string   `yaml:"key_file"`
+	TTL       Duration `yaml:"ttl"`
+	MaxStates int      `yaml:"max_states"`
+	// CookieSecure sets the Secure flag on the restore-token (ggrt) cookie. Off
+	// by default for the http-localhost POC (a Secure cookie is dropped over
+	// plain HTTP); production behind TLS MUST enable it so the bearer token is
+	// never sent in cleartext (M4 / Phase-19 threat model).
+	CookieSecure bool `yaml:"cookie_secure"`
 }
 
 // ServerConfig is the HTTP listener configuration + the kiosk start URL (SPEC §2:
@@ -197,6 +213,12 @@ func Defaults() Config {
 			KeyframeIntervalSec: 2,
 			MaxSessions:         4,
 			KeepaliveInterval:   Duration(time.Second),
+		},
+		Persistence: PersistenceConfig{
+			DBPath:    "/tmp/ssbp/persist.db",
+			KeyFile:   "",
+			TTL:       Duration(24 * time.Hour),
+			MaxStates: 1000,
 		},
 	}
 }

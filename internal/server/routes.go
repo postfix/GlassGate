@@ -60,15 +60,40 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	s.handleSessionNew(w, r)
 }
 
+// restoreTokenCookie carries the client-presented restore token (STORE-02): the
+// opaque bearer the server issues and the client returns on /session/new to bind
+// a new session to prior persisted state. Empty/absent -> a clean new session.
+const restoreTokenCookie = "ggrt"
+
 // handleSessionNew mints a session (launching its Chromium) and either redirects
 // to /browser/{id} (303) or returns JSON when the client accepts
 // application/json. A launch failure returns 500.
 func (s *Server) handleSessionNew(w http.ResponseWriter, r *http.Request) {
-	sess, err := s.mgr.Create()
+	// Restore-token transport (STORE-02): the client presents its token via the
+	// ggrt cookie; CreateWithToken binds the new session to prior persisted state
+	// (unknown/absent -> a clean session with a fresh token). Persistence OFF ->
+	// RestoreToken() is "" and no cookie is issued.
+	var presented string
+	if c, err := r.Cookie(restoreTokenCookie); err == nil {
+		presented = c.Value
+	}
+	sess, err := s.mgr.CreateWithToken(presented)
 	if err != nil {
 		s.log.Error("session create failed", "err", err)
 		http.Error(w, "failed to create session", http.StatusInternalServerError)
 		return
+	}
+	// Issue the (minted-or-adopted) token back so the returning client presents it.
+	if tok := sess.RestoreToken(); tok != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     restoreTokenCookie,
+			Value:    tok,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   s.cfg.Persistence.CookieSecure,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   int(time.Duration(s.cfg.Persistence.TTL).Seconds()),
+		})
 	}
 	browserURL := "/browser/" + sess.ID
 

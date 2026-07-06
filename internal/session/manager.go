@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,6 +21,15 @@ import (
 	"github.com/postfix/GlassGate/internal/metrics"
 	"github.com/postfix/GlassGate/internal/persistence"
 )
+
+// newRestoreToken mints an opaque restore-token: 256 bits from crypto/rand,
+// base64url-encoded (STORE-02 / PSEC-04 — resists guessing, no timestamp
+// component). It is a bearer credential; whoever presents it restores that state.
+func newRestoreToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // crypto/rand never fails on Linux; ignore per stdlib guidance
+	return "rt_" + base64.RawURLEncoding.EncodeToString(b)
+}
 
 // LaunchFunc is the browser-launch seam (research/ARCHITECTURE §2.6: session
 // drives browser). Its signature matches browser.Launch, which Manager.New wires
@@ -283,17 +293,26 @@ func (m *Manager) CreateWithToken(token string) (*Session, error) {
 	// failure yields a clean session. Store nil = persistence OFF: skip all of
 	// this (v1/v2 ephemeral posture preserved).
 	if m.store != nil {
-		if token == "" {
-			token = "rt_" + ulid.MustNew(ulid.Timestamp(now), rand.Reader).String()
-		}
-		s.restoreToken = token
-		if state, lerr := m.store.Load(token); lerr != nil {
-			m.log.Warn("restore load failed", slog.String("session_id", id), slog.String("err", lerr.Error()))
-		} else if state != nil {
-			if rerr := browser.Restore(s.Browser, s.Page, s.AllowPrivateTargets, state, m.log); rerr != nil {
-				m.log.Warn("restore failed", slog.String("session_id", id), slog.String("err", rerr.Error()))
+		// Session-fixation defense (H1): ADOPT a client-presented token ONLY when
+		// it maps to real prior state; otherwise mint a fresh, unguessable token.
+		// An unknown/absent/undecryptable token never becomes the session's key —
+		// so an attacker who fixes the ggrt cookie to a chosen value cannot have
+		// the victim's captured state persisted under an attacker-known token.
+		var restored bool
+		if token != "" {
+			if state, lerr := m.store.Load(token); lerr != nil {
+				m.log.Warn("restore load failed", slog.String("session_id", id), slog.String("err", lerr.Error()))
+			} else if state != nil {
+				if rerr := browser.Restore(s.Browser, s.Page, s.AllowPrivateTargets, state, m.log); rerr != nil {
+					m.log.Warn("restore failed", slog.String("session_id", id), slog.String("err", rerr.Error()))
+				}
+				restored = true
 			}
 		}
+		if !restored {
+			token = newRestoreToken()
+		}
+		s.restoreToken = token
 	}
 
 	// Register atomically under the lock: the session becomes visible in the
