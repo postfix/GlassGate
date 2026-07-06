@@ -67,26 +67,86 @@
   "encodeCpuMsPerFrame": {
     "qualityUsed": 70,
     "jpegPassthroughMsP50": 0.00002,
-    "jpegTranscodeMsP50": 14.9748975,
-    "jpegTranscodeMsP95": 25.05359024999999,
-    "webpTranscodeMsP50": 43.713832999999994,
-    "webpTranscodeMsP95": 69.85879445
+    "jpegTranscodeMsP50": 14.991951,
+    "jpegTranscodeMsP95": 24.851667649999996,
+    "webpTranscodeMsP50": 42.7935835,
+    "webpTranscodeMsP95": 70.41888859999999,
+    "vp8BitrateKbps": 2000,
+    "vp8TranscodeMsP50": 18.700045,
+    "vp8TranscodeMsP95": 29.7124283
   },
   "matchedBitrateAtIncumbent": {
     "targetBytes": 16525.0625,
     "jpegQuality": 40,
     "jpegBytes": 21957.4375,
     "jpegSSIM": 0.9993781346558097,
+    "jpegPSNRdB": 46.38180995048244,
     "webpQuality": 80,
     "webpBytes": 14071.791666666666,
-    "webpSSIM": 0.9966195610660256
+    "webpSSIM": 0.9966195610660256,
+    "webpPSNRdB": 35.32581334828579,
+    "vp8BitrateKbps": 2000,
+    "vp8Bytes": 17205.145833333332,
+    "vp8SSIM": 0.999436338468571,
+    "vp8PSNRdB": 56.75143527406534
   },
+  "vp8Sweep": [
+    {
+      "bitrateKbps": 500,
+      "bytesMean": 7882.6875,
+      "ssim": 0.998393801559212,
+      "psnrDB": 48.69969209100282
+    },
+    {
+      "bitrateKbps": 1000,
+      "bytesMean": 12111.75,
+      "ssim": 0.9988203366309719,
+      "psnrDB": 52.692200804919715
+    },
+    {
+      "bitrateKbps": 1500,
+      "bytesMean": 15207.395833333334,
+      "ssim": 0.9991780375834192,
+      "psnrDB": 54.05586278684995
+    },
+    {
+      "bitrateKbps": 2000,
+      "bytesMean": 17205.145833333332,
+      "ssim": 0.999436338468571,
+      "psnrDB": 56.75143527406534
+    },
+    {
+      "bitrateKbps": 2500,
+      "bytesMean": 21259.791666666668,
+      "ssim": 0.9998393921891243,
+      "psnrDB": 61.55431661141852
+    },
+    {
+      "bitrateKbps": 3000,
+      "bytesMean": 27947.166666666668,
+      "ssim": 0.9999565180758153,
+      "psnrDB": 65.39840488580563
+    },
+    {
+      "bitrateKbps": 4000,
+      "bytesMean": 27947.166666666668,
+      "ssim": 0.9999565180758153,
+      "psnrDB": 65.39840488580563
+    },
+    {
+      "bitrateKbps": 6000,
+      "bytesMean": 27947.166666666668,
+      "ssim": 0.9999565180758153,
+      "psnrDB": 65.39840488580563
+    }
+  ],
   "reference": "decoded CDP corpus JPEG (already-lossy pipeline source)",
   "caveats": [
     "Double-lossy: SSIM/PSNR reference is the corpus JPEG, itself lossy; absolute dB is not vs a pristine original.",
     "SSIM is an 8x8-window luma approximation, not full 11x11 Gaussian MSSIM.",
     "Encoded size is localhost-valid (size is size); no netem needed for the byte comparison.",
-    "JPEG transcode CPU is hypothetical — the live jpeg path is a zero-recode passthrough (see jpegPassthroughMsP50)."
+    "JPEG transcode CPU is hypothetical — the live jpeg path is a zero-recode passthrough (see jpegPassthroughMsP50).",
+    "VP8 is scored as one keyframe per still (no inter-frame history); matched-bitrate VP8 bytes are keyframe bytes at the swept bitrate whose corpus-mean keyframe size is nearest the incumbent — live streaming P-frames are far smaller (see perf/vp8-transcode-gate.json)."
   ],
-  "generatedAt": "2026-07-06T01:49:41Z"
+  "generatedAt": "2026-07-06T08:11:34Z"
 }

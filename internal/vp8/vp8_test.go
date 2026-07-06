@@ -79,6 +79,51 @@ func TestEncodeProducesValidVP8(t *testing.T) {
 	t.Logf("VP8: keyframe %d B, identical P-frame %d B", len(kf), len(p))
 }
 
+// TestEncodeDecodeRoundTrip proves the cgo VP8 decoder inverts the encoder: a
+// forced keyframe decodes back to a non-nil *image.YCbCr of the original
+// dimensions (4:2:0, the jpeg/webp decode shape) — the round-trip that lets VP8
+// output be scored for perceptual quality alongside JPEG/WebP.
+func TestEncodeDecodeRoundTrip(t *testing.T) {
+	const w, h = 64, 48
+	enc, err := NewEncoder(w, h, 1000, 15, 8)
+	if err != nil {
+		t.Fatalf("NewEncoder: %v", err)
+	}
+	defer enc.Close()
+
+	src := makeYCbCr(t, w, h)
+	kf, err := enc.Encode(src, true)
+	if err != nil {
+		t.Fatalf("encode keyframe: %v", err)
+	}
+
+	img, err := Decode(kf)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if img == nil {
+		t.Fatal("Decode returned nil image")
+	}
+	if got := img.Bounds(); got.Dx() != w || got.Dy() != h {
+		t.Fatalf("decoded dims %dx%d, want %dx%d", got.Dx(), got.Dy(), w, h)
+	}
+	yc, ok := img.(*image.YCbCr)
+	if !ok {
+		t.Fatalf("Decode returned %T, want *image.YCbCr", img)
+	}
+	if yc.SubsampleRatio != image.YCbCrSubsampleRatio420 {
+		t.Errorf("subsample ratio %v, want 4:2:0 (I420)", yc.SubsampleRatio)
+	}
+}
+
+// TestDecodeRejectsEmpty proves the decoder errors on empty input rather than
+// panicking or returning a bogus image.
+func TestDecodeRejectsEmpty(t *testing.T) {
+	if _, err := Decode(nil); err == nil {
+		t.Error("Decode(nil) should error")
+	}
+}
+
 // TestEncoderRejectsWrongDims proves a frame not matching the encoder size errors
 // rather than corrupting the I420 buffer.
 func TestEncoderRejectsWrongDims(t *testing.T) {
