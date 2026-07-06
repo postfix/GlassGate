@@ -216,7 +216,7 @@
         );
       });
     };
-    img.src = "data:image/jpeg;base64," + msg.data;
+    img.src = "data:image/" + (msg.format || "jpeg") + ";base64," + msg.data;
   }
 
   // --- Capability handshake + binary decode (Phase 9, T1/T2 / XPORT-05) -----
@@ -249,6 +249,7 @@
       ts: typeof msg.ts === "number" ? msg.ts : 0,
       width: typeof msg.width === "number" ? msg.width : 0,
       height: typeof msg.height === "number" ? msg.height : 0,
+      format: typeof msg.format === "string" ? msg.format : "jpeg",
       arrival: arrival,
     };
   }
@@ -280,7 +281,7 @@
       }
     }
     const decodeStart = performance.now();
-    createImageBitmap(new Blob([buf], { type: "image/jpeg" })).then(
+    createImageBitmap(new Blob([buf], { type: "image/" + (meta.format || "jpeg") })).then(
       (bitmap) => {
         // Off-main-thread decode done: record its wall-time for the floor-robust
         // aggregate (F8), then paint in a rAF so 'rendered' tracks paint cadence.

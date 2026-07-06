@@ -283,7 +283,7 @@ func TestAutoSwitchObservedOnWire(t *testing.T) {
 	// (1) auto default = base64: driving a frame via the ACTIVE sink yields a
 	//     single "frame" text carrying inline base64 data (Option A).
 	waitSinkKind(t, sess, false)
-	sess.Sink().SendFrame(1, time.Now().UnixMilli(), "jpeg", 4, 4, body)
+	sess.Sink().SendFrame(1, time.Now().UnixMilli(), "jpeg", 4, 4, body, 0)
 	typ, raw, err := c.Read(ctx)
 	if err != nil {
 		t.Fatalf("read base64 frame: %v", err)
@@ -308,7 +308,7 @@ func TestAutoSwitchObservedOnWire(t *testing.T) {
 	waitSinkKind(t, sess, true)
 
 	// (3) Now the SAME driver emits frame_meta (no data) + a MessageBinary body.
-	sess.Sink().SendFrame(2, time.Now().UnixMilli(), "jpeg", 4, 4, body)
+	sess.Sink().SendFrame(2, time.Now().UnixMilli(), "jpeg", 4, 4, body, 0)
 	typ, metaRaw, err := c.Read(ctx)
 	if err != nil {
 		t.Fatalf("read frame_meta: %v", err)
@@ -386,7 +386,7 @@ func TestSinkSwapRaceSafe(t *testing.T) {
 			default:
 			}
 			if sk := sess.Sink(); sk != nil {
-				sk.SendFrame(i, time.Now().UnixMilli(), "jpeg", 8, 8, body)
+				sk.SendFrame(i, time.Now().UnixMilli(), "jpeg", 8, 8, body, 0)
 			}
 			time.Sleep(50 * time.Microsecond)
 		}
@@ -434,7 +434,7 @@ func TestForcedModeWireFormat(t *testing.T) {
 		defer func() { _ = c.CloseNow() }()
 
 		waitSinkKind(t, sess, false)
-		sess.Sink().SendFrame(1, time.Now().UnixMilli(), "jpeg", 4, 4, body)
+		sess.Sink().SendFrame(1, time.Now().UnixMilli(), "jpeg", 4, 4, body, 0)
 		typ, raw, err := c.Read(ctx)
 		if err != nil {
 			t.Fatalf("read frame: %v", err)
@@ -464,7 +464,7 @@ func TestForcedModeWireFormat(t *testing.T) {
 		defer func() { _ = c.CloseNow() }()
 
 		waitSinkKind(t, sess, true)
-		sess.Sink().SendFrame(1, time.Now().UnixMilli(), "jpeg", 4, 4, body)
+		sess.Sink().SendFrame(1, time.Now().UnixMilli(), "jpeg", 4, 4, body, 0)
 		typ, metaRaw, err := c.Read(ctx)
 		if err != nil {
 			t.Fatalf("read frame_meta: %v", err)

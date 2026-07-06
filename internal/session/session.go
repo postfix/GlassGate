@@ -42,7 +42,12 @@ type FrameEnvelope struct {
 // so session must not name a stream type (no import cycle). Its method set is
 // self-contained (primitives + []byte), so the seam needs nothing from stream.
 type FrameSink interface {
-	SendFrame(seq uint64, ts int64, format string, w, h int, jpeg []byte)
+	// SendFrame marshals one produced frame's wire form and enqueues it. payload
+	// is the encoded frame bytes in `format` (jpeg passthrough or a webp
+	// transcode — Phase 10); encodeNS is the codec transform CPU (ns) the sink
+	// folds into the encode-CPU metric alongside its own marshal time, so the
+	// metric stays honest when the webp path pays real transcode cost.
+	SendFrame(seq uint64, ts int64, format string, w, h int, payload []byte, encodeNS int64)
 }
 
 // Session is the per-session unit of resource ownership (SPEC §14.2). It owns an

@@ -64,11 +64,12 @@ type WSBase64Sink struct{ sess *session.Session }
 // NewWSBase64Sink returns the default base64 Sink bound to sess.
 func NewWSBase64Sink(sess *session.Session) *WSBase64Sink { return &WSBase64Sink{sess: sess} }
 
-// SendFrame marshals the Option-A "frame" message (data = base64 of jpeg) and
-// enqueues it as a meta-only envelope (Payload nil). It preserves the 08-01
-// metric: RecordEncoded gets the raw JPEG size and the base64-inflated wire size
-// (len(meta)), timing json.Marshal — the base64-encode CPU seam (PERF-01).
-func (s *WSBase64Sink) SendFrame(seq uint64, ts int64, format string, w, h int, jpeg []byte) {
+// SendFrame marshals the Option-A "frame" message (data = base64 of the encoded
+// payload) and enqueues it as a meta-only envelope (Payload nil). RecordEncoded
+// gets the encoded payload size, the base64-inflated wire size (len(meta)), and
+// the total encode CPU = the codec transform (encodeNS, ~0 for jpeg passthrough,
+// real for the webp transcode) + this base64/json.Marshal (PERF-01).
+func (s *WSBase64Sink) SendFrame(seq uint64, ts int64, format string, w, h int, payload []byte, encodeNS int64) {
 	msg := frameMessage{
 		Type:   "frame",
 		Seq:    seq,
@@ -76,7 +77,7 @@ func (s *WSBase64Sink) SendFrame(seq uint64, ts int64, format string, w, h int, 
 		Format: format,
 		Width:  w,
 		Height: h,
-		Data:   jpeg,
+		Data:   payload,
 	}
 	start := time.Now()
 	meta, err := json.Marshal(msg)
@@ -85,7 +86,7 @@ func (s *WSBase64Sink) SendFrame(seq uint64, ts int64, format string, w, h int, 
 		return
 	}
 	// wire = meta only (payload nil); len(meta) exposes base64's ~33% inflation.
-	s.sess.Metrics().RecordEncoded(len(jpeg), len(meta), marshalNS)
+	s.sess.Metrics().RecordEncoded(len(payload), len(meta), encodeNS+marshalNS)
 	s.sess.SendFrameEnvelope(session.FrameEnvelope{Meta: meta})
 }
 
@@ -100,10 +101,11 @@ type WSBinarySink struct{ sess *session.Session }
 func NewWSBinarySink(sess *session.Session) *WSBinarySink { return &WSBinarySink{sess: sess} }
 
 // SendFrame marshals the frame_meta control message and enqueues it paired with
-// the raw jpeg payload. RecordEncoded gets the raw JPEG size and the true wire
-// size (meta + payload), timing only the (small) json.Marshal — the base64 CPU
-// the Option-A path spends is gone here.
-func (s *WSBinarySink) SendFrame(seq uint64, ts int64, format string, w, h int, jpeg []byte) {
+// the raw payload. RecordEncoded gets the encoded payload size, the true wire
+// size (meta + payload), and the total encode CPU = the codec transform (encodeNS,
+// ~0 for jpeg passthrough, real for the webp transcode) + this json.Marshal; the
+// base64 CPU the Option-A path spends is gone here.
+func (s *WSBinarySink) SendFrame(seq uint64, ts int64, format string, w, h int, payload []byte, encodeNS int64) {
 	msg := frameMetaMessage{
 		Type:   "frame_meta",
 		Seq:    seq,
@@ -119,8 +121,8 @@ func (s *WSBinarySink) SendFrame(seq uint64, ts int64, format string, w, h int, 
 		return
 	}
 	// wire = meta + payload (both writes); no base64 inflation on the payload.
-	s.sess.Metrics().RecordEncoded(len(jpeg), len(meta)+len(jpeg), marshalNS)
-	s.sess.SendFrameEnvelope(session.FrameEnvelope{Meta: meta, Payload: jpeg})
+	s.sess.Metrics().RecordEncoded(len(payload), len(meta)+len(payload), encodeNS+marshalNS)
+	s.sess.SendFrameEnvelope(session.FrameEnvelope{Meta: meta, Payload: payload})
 }
 
 // Compile-time proof both sinks satisfy the seam.

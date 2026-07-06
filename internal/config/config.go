@@ -13,6 +13,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/postfix/GlassGate/internal/codec"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -169,6 +171,9 @@ func Load(args []string) (Config, error) {
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 	metricsEnabled := fs.Bool("metrics", false, "enable per-session performance metrics (/debug/metrics endpoint + session-end summary log)")
 	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", or "ws-base64"`)
+	codecFlag := fs.String("codec", "", `frame codec: "jpeg" or "webp" (webp requires a cgo build)`)
+	quality := fs.Int("quality", 0, "encoder quality 1..100 (drives both CDP JPEG and WebP)")
+	maxFPS := fs.Int("max-fps", 0, "max delivered frames per second (0 = no cap)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -203,6 +208,12 @@ func Load(args []string) (Config, error) {
 			cfg.Metrics.Enabled = *metricsEnabled
 		case "transport":
 			cfg.Streaming.Transport = *transport
+		case "codec":
+			cfg.Streaming.Format = *codecFlag
+		case "quality":
+			cfg.Streaming.Quality = *quality
+		case "max-fps":
+			cfg.Streaming.MaxFPS = *maxFPS
 		}
 	})
 
@@ -215,6 +226,17 @@ func Load(args []string) (Config, error) {
 	case "auto", "ws-binary", "ws-base64":
 	default:
 		return Config{}, fmt.Errorf("invalid streaming.transport %q: want auto, ws-binary, or ws-base64", cfg.Streaming.Transport)
+	}
+
+	// Validate the frame codec after all overlays, same fail-loud discipline as
+	// transport: an unknown codec, or "webp" in a cgo-free build, is a load error
+	// (never a silent fallback). The available set is build-dependent — "webp" is
+	// present only when this binary was built with cgo (system libwebp).
+	if _, ok := codec.Lookup(cfg.Streaming.Format); !ok {
+		if cfg.Streaming.Format == "webp" {
+			return Config{}, fmt.Errorf("streaming.format %q requires a cgo build with libwebp (this binary is cgo-free); available codecs are %v", cfg.Streaming.Format, codec.Available())
+		}
+		return Config{}, fmt.Errorf("invalid streaming.format %q: available codecs are %v", cfg.Streaming.Format, codec.Available())
 	}
 
 	return cfg, nil

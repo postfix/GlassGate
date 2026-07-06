@@ -128,7 +128,7 @@ func TestBinaryFrameRoundTripViaGoClient(t *testing.T) {
 	// Drive exactly one frame through the binary sink after the socket is up so
 	// the latest-wins mailbox never drops it.
 	sink := stream.NewWSBinarySink(sess)
-	sink.SendFrame(1, time.Now().UnixMilli(), "jpeg", dim, dim, src)
+	sink.SendFrame(1, time.Now().UnixMilli(), "jpeg", dim, dim, src, 0)
 
 	// (1) frame_meta text message: correct fields and NO inline data field.
 	typ, metaRaw, err := c.Read(ctx)
@@ -219,7 +219,7 @@ func TestBinaryPairAtomicUnderSlowConsumer(t *testing.T) {
 		for seq := uint64(1); seq <= n; seq++ {
 			payload := make([]byte, 64)
 			binary.BigEndian.PutUint64(payload[:8], seq)
-			sink.SendFrame(seq, time.Now().UnixMilli(), "jpeg", 100, 100, payload)
+			sink.SendFrame(seq, time.Now().UnixMilli(), "jpeg", 100, 100, payload, 0)
 			if seq%32 == 0 {
 				time.Sleep(100 * time.Microsecond)
 			}

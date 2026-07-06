@@ -27,6 +27,7 @@ import (
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 
+	"github.com/postfix/GlassGate/internal/codec"
 	"github.com/postfix/GlassGate/internal/config"
 	"github.com/postfix/GlassGate/internal/session"
 )
@@ -59,6 +60,15 @@ func everyNthFrame(maxFPS int) int {
 func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.Logger) (func(), error) {
 	if page == nil {
 		return func() {}, nil
+	}
+
+	// Resolve the configured frame codec once (CODEC-01): "jpeg" is an identity
+	// passthrough (render hot path unchanged); "webp" transcodes via cgo libwebp.
+	// The codec set is validated at config load, so a miss here is a build/config
+	// mismatch — fail loud rather than silently stream the wrong format.
+	frameCodec, ok := codec.Lookup(cfg.Streaming.Format)
+	if !ok {
+		return nil, fmt.Errorf("stream: frame codec %q unavailable in this build", cfg.Streaming.Format)
 	}
 
 	// Omit EveryNthFrame (set to nil = emit on every repaint). With EveryNthFrame>1
@@ -138,7 +148,19 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			w = int(e.Metadata.DeviceWidth)
 			h = int(e.Metadata.DeviceHeight)
 		}
-		sess.Sink().SendFrame(seq.Add(1), time.Now().UnixMilli(), "jpeg", w, h, e.Data)
+		// Codec transform (CODEC-01): jpeg = identity passthrough (~0 CPU); webp =
+		// decode+encode. Time it so the encode-CPU metric folds the transcode cost.
+		tStart := time.Now()
+		payload, format, err := frameCodec.Transform(e.Data, quality)
+		encodeNS := time.Since(tStart).Nanoseconds()
+		if err != nil {
+			// A per-frame transform failure (e.g. a corrupt CDP JPEG) drops this
+			// frame and keeps the stream alive; the next frame is independent.
+			sess.Metrics().RecordDropped()
+			log.Warn("frame codec transform failed", slog.String("format", cfg.Streaming.Format), slog.Any("err", err))
+			return
+		}
+		sess.Sink().SendFrame(seq.Add(1), time.Now().UnixMilli(), format, w, h, payload, encodeNS)
 	})
 	go wait()
 

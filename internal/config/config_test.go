@@ -212,3 +212,35 @@ func TestInvalidTransportIsError(t *testing.T) {
 		t.Fatal("Load with invalid --transport: want error, got nil")
 	}
 }
+
+func TestValidCodecAccepted(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing, "--codec", "jpeg"})
+	if err != nil {
+		t.Fatalf("Load(--codec jpeg): %v", err)
+	}
+	if cfg.Streaming.Format != "jpeg" {
+		t.Errorf("Format = %q, want jpeg", cfg.Streaming.Format)
+	}
+}
+
+func TestInvalidCodecIsError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	if _, err := Load([]string{"--config", missing, "--codec", "gif"}); err == nil {
+		t.Fatal("Load with invalid --codec: want error, got nil")
+	}
+}
+
+func TestQualityAndMaxFPSFlags(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing, "--quality", "42", "--max-fps", "24"})
+	if err != nil {
+		t.Fatalf("Load(--quality --max-fps): %v", err)
+	}
+	if cfg.Streaming.Quality != 42 {
+		t.Errorf("Quality = %d, want 42", cfg.Streaming.Quality)
+	}
+	if cfg.Streaming.MaxFPS != 24 {
+		t.Errorf("MaxFPS = %d, want 24", cfg.Streaming.MaxFPS)
+	}
+}
