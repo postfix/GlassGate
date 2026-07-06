@@ -160,7 +160,14 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			log.Warn("frame codec transform failed", slog.String("format", cfg.Streaming.Format), slog.Any("err", err))
 			return
 		}
-		sess.Sink().SendFrame(seq.Add(1), time.Now().UnixMilli(), format, w, h, payload, encodeNS)
+		// Cache this frame on the session before delivering it, so a Sink
+		// installed later (a transport swap — e.g. WebRTC connecting on a static
+		// page that has stopped repainting) is seeded with it via SetSink and the
+		// stream never stays blank after the swap (Phase 13).
+		sq := seq.Add(1)
+		ts := time.Now().UnixMilli()
+		sess.CacheFrame(sq, ts, format, w, h, payload, encodeNS)
+		sess.Sink().SendFrame(sq, ts, format, w, h, payload, encodeNS)
 	})
 	go wait()
 

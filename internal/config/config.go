@@ -210,6 +210,9 @@ func Load(args []string) (Config, error) {
 	codecFlag := fs.String("codec", "", `frame codec: "jpeg" or "webp" (webp requires a cgo build)`)
 	quality := fs.Int("quality", 0, "encoder quality 1..100 (drives both CDP JPEG and WebP)")
 	maxFPS := fs.Int("max-fps", 0, "max delivered frames per second (0 = no cap)")
+	webrtcEnabled := fs.Bool("webrtc", false, "enable the negotiated WebRTC VP8 path (coexists with the WS fallback)")
+	webrtcBitrate := fs.Int("webrtc-bitrate", 0, "WebRTC VP8 target bitrate in kbps")
+	webrtcKeyframe := fs.Int("webrtc-keyframe-sec", 0, "WebRTC max seconds between keyframes")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -250,6 +253,12 @@ func Load(args []string) (Config, error) {
 			cfg.Streaming.Quality = *quality
 		case "max-fps":
 			cfg.Streaming.MaxFPS = *maxFPS
+		case "webrtc":
+			cfg.WebRTC.Enabled = *webrtcEnabled
+		case "webrtc-bitrate":
+			cfg.WebRTC.BitrateKbps = *webrtcBitrate
+		case "webrtc-keyframe-sec":
+			cfg.WebRTC.KeyframeIntervalSec = *webrtcKeyframe
 		}
 	})
 

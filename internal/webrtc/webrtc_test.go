@@ -552,3 +552,74 @@ func TestNewClosesOnEncoderErr(t *testing.T) {
 		t.Errorf("New encoder-error path leaked goroutines: base=%d final=%d", base, final)
 	}
 }
+
+// TestEncoderAdaptsToFrameSize proves the adaptive VP8 encoder recreates itself
+// when a pushed frame's dimensions differ from the Options default — the exact
+// bug the Phase-13 smoke caught (a Conn opened at 1366×768 fed a 1365×768 frame
+// produced a blank stream because the encoder was pinned to the Options size).
+// A Conn opened at 1366×768 must still deliver a decodable NON-BLANK frame at
+// 1365×768 (encoder recreated + forced keyframe), and again when fed the
+// original 1366×768 (encoder recreated a second time). The dimension check on
+// the decoded frame is what proves the recreate: a pinned encoder could never
+// produce a decodable frame at the off-size.
+func TestEncoderAdaptsToFrameSize(t *testing.T) {
+	const (
+		wA, hA = 1366, 768 // Options (initial encoder) size
+		wB, hB = 1365, 768 // off-size frame — odd width, the real smoke case
+	)
+	c, err := New(Options{
+		Width:            wA,
+		Height:           hA,
+		BitrateKbps:      2000,
+		FPS:              15,
+		Keepalive:        200 * time.Millisecond,
+		KeyframeInterval: 500 * time.Millisecond,
+		Log:              testLogger(),
+	}, func() {})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(c.Close)
+
+	recvPC, frames, _ := newReceiver(t)
+	negotiate(t, c.PC(), recvPC)
+	waitConnected(t, c)
+
+	jpegB := testJPEG(t, wB, hB, color.RGBA{R: 40, G: 200, B: 60, A: 255})
+	jpegA := testJPEG(t, wA, hA, color.RGBA{R: 220, G: 40, B: 40, A: 255})
+
+	// decodeAt re-pushes payload on a 50ms cadence (latest-wins, so a single
+	// push could be superseded by a keepalive re-encode) and returns once the
+	// receiver decodes a NON-BLANK frame whose bounds are exactly w×h. The size
+	// match rejects frames still buffered from the previous encoder size, so a
+	// pass genuinely means the encoder was (re)created at w×h.
+	decodeAt := func(payload []byte, w, h int) {
+		t.Helper()
+		push := time.NewTicker(50 * time.Millisecond)
+		defer push.Stop()
+		deadline := time.After(10 * time.Second)
+		c.PushFrame(payload)
+		for {
+			select {
+			case fr := <-frames:
+				if fr.img != nil && !isBlank(fr.img) {
+					b := fr.img.Bounds()
+					if b.Dx() == w && b.Dy() == h {
+						return
+					}
+				}
+			case <-push.C:
+				c.PushFrame(payload)
+			case <-deadline:
+				t.Fatalf("no non-blank %dx%d frame decoded within 10s (encoder did not adapt)", w, h)
+			}
+		}
+	}
+
+	// Off-size first: the encoder must abandon the 1366×768 Options size and
+	// recreate at 1365×768.
+	decodeAt(jpegB, wB, hB)
+	// Back to the Options size: the encoder recreates once more at 1366×768,
+	// proving the adaptation is not a one-way latch.
+	decodeAt(jpegA, wA, hA)
+}

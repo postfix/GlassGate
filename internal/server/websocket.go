@@ -81,10 +81,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	applog.Event(s.log, "client_connected", slog.String("session_id", id))
 
 	// Advertise capabilities BEFORE the status message (XPORT-05, T1): the client
-	// learns which wire formats this server offers (binary + base64; webrtc:false
-	// this phase) and may select one via select_transport. Enqueued first so it
-	// is the very first frame the client sees on connect.
-	sess.Send(caps{Type: "caps", Binary: true, Base64: true, WebRTC: false})
+	// learns which wire formats this server offers (binary + base64 always;
+	// webrtc when cfg.WebRTC.Enabled — RTC-04) and may select one via
+	// select_transport. Enqueued first so it is the first frame on connect.
+	sess.Send(caps{Type: "caps", Binary: true, Base64: true, WebRTC: s.cfg.WebRTC.Enabled})
 
 	// Resolve the active screencast Sink from the negotiated transport mode (T3),
 	// BEFORE stream.Start so its base64-fallback default never overrides a forced
@@ -131,8 +131,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Read loop owns reading; it returns when the client closes or errors.
-	s.readLoop(ctx, c, sess)
+	// Read loop owns reading; it returns when the client closes or errors. The
+	// per-connection WebRTC signaler (Phase 13) is created here so its lifetime
+	// matches the connection; readLoop dispatches offer/answer/ice to it.
+	sig := newWebRTCSignaler(s, sess)
+	s.readLoop(ctx, c, sess, sig)
 
 	// Teardown: stop the pump and wait for it to exit (guaranteeing no in-flight
 	// write) before the graceful close. We do NOT call mgr.Close here — instead
@@ -255,6 +258,12 @@ type controlMessage struct {
 	// format on a select_transport message ("ws-binary" or "ws-base64"). An
 	// unrecognized value is tolerated (forward-compat) — see selectTransport.
 	Mode string `json:"mode"`
+
+	// WebRTC signaling (§11 / RTC-04). SDP carries the offer/answer body;
+	// Candidate is one trickle ICE candidate (opaque RTCIceCandidateInit JSON)
+	// on a webrtc_ice message. Additive to the forward-compatible envelope.
+	SDP       string          `json:"sdp"`
+	Candidate json.RawMessage `json:"candidate"`
 }
 
 // readLoop is the single reader. It decodes each inbound control message and
@@ -266,7 +275,7 @@ type controlMessage struct {
 // Navigation commands run in their own goroutine so a slow navigation cannot
 // block the read loop from processing a subsequent stop/close_session. session
 // methods are safe to call concurrently and no-op after Close.
-func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.Session) {
+func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.Session, sig *webrtcSignaler) {
 	for {
 		typ, data, err := c.Read(ctx)
 		if err != nil {
@@ -330,11 +339,20 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 					slog.String("err", err.Error()))
 			}
 		case "select_transport":
-			// Client wire-format selection (T3). Handled inline (like input):
-			// SetSink is an atomic, non-blocking store, and applying selects in
-			// arrival order keeps negotiation deterministic. It never writes the
-			// WS conn, so the single-writer invariant holds.
-			s.selectTransport(sess, msg.Mode)
+			// Wire-format selection (T3 / RTC-04). "webrtc" opts into the
+			// negotiated WebRTC path (server-offer, Phase 13); other modes swap
+			// the WS sink. start() is fast (build PC + create offer + enqueue)
+			// and control-plane only (no direct WS write), so it stays inline
+			// like input — single-writer invariant preserved.
+			if msg.Mode == "webrtc" {
+				sig.start()
+			} else {
+				s.selectTransport(sess, msg.Mode)
+			}
+		case "webrtc_answer":
+			sig.onAnswer(msg.SDP)
+		case "webrtc_ice":
+			sig.onRemoteICE(msg.Candidate)
 		default:
 			s.log.Debug("ws control ignored",
 				slog.String("session_id", sess.ID),

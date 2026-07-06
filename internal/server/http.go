@@ -10,6 +10,7 @@ import (
 
 	"github.com/postfix/GlassGate/internal/config"
 	"github.com/postfix/GlassGate/internal/session"
+	"github.com/postfix/GlassGate/internal/webrtc"
 )
 
 // Default WebSocket timing. Liveness is detected by the keepalive ping (a pong
@@ -28,6 +29,11 @@ type Server struct {
 	cfg config.Config
 	log *slog.Logger
 
+	// rtc mints per-session WebRTC engines and enforces the concurrent-session
+	// cap (Phase 12/13). One per server; nil-safe callers shed to WS when a
+	// session cannot start WebRTC (over cap, disabled, or cgo-free build).
+	rtc *webrtc.Manager
+
 	// WebSocket timing (fields so tests can shorten them).
 	pingInterval time.Duration
 	writeTimeout time.Duration
@@ -41,6 +47,7 @@ func New(cfg config.Config, mgr *session.Manager, logger *slog.Logger) *Server {
 		mgr:          mgr,
 		cfg:          cfg,
 		log:          logger,
+		rtc:          webrtc.NewManager(cfg.WebRTC.MaxSessions),
 		pingInterval: defaultPingInterval,
 		writeTimeout: defaultWriteTimeout,
 		pingTimeout:  defaultPingTimeout,

@@ -67,6 +67,15 @@ type Options struct {
 	KeyframeInterval time.Duration
 	Keepalive        time.Duration
 	Log              *slog.Logger
+
+	// OnConnected fires once (in a fresh goroutine) when the PeerConnection
+	// first reaches Connected; OnClosed fires when it reaches Failed/Closed.
+	// They let a caller react to negotiation completion/teardown (Phase 13 uses
+	// them to swap the session sink to WebRTC on connect and revert on close)
+	// WITHOUT overriding the Conn's own OnConnectionStateChange handler (pion
+	// allows only one). Both may be nil.
+	OnConnected func()
+	OnClosed    func()
 }
 
 func (o Options) withDefaults() Options {
@@ -98,6 +107,8 @@ type Conn struct {
 	track  *pwebrtc.TrackLocalStaticSample
 	sender *pwebrtc.RTPSender
 	enc    *vp8.Encoder
+	encW   int // current encoder width; encodeLoop recreates enc on a mismatch
+	encH   int // current encoder height
 	opts   Options
 	log    *slog.Logger
 
@@ -178,6 +189,8 @@ func New(opts Options, release func()) (*Conn, error) {
 		track:   track,
 		sender:  sender,
 		enc:     enc,
+		encW:    opts.Width,
+		encH:    opts.Height,
 		opts:    opts,
 		log:     opts.Log,
 		frames:  make(chan []byte, 1),
@@ -189,11 +202,16 @@ func New(opts Options, release func()) (*Conn, error) {
 		switch s {
 		case pwebrtc.PeerConnectionStateConnected:
 			c.forceKey.Store(true) // first frame after negotiation = keyframe
-			c.connected.Store(true)
+			if !c.connected.Swap(true) && c.opts.OnConnected != nil {
+				go c.opts.OnConnected() // fresh goroutine: never block the pion callback
+			}
 		case pwebrtc.PeerConnectionStateDisconnected:
 			c.connected.Store(false)
 		case pwebrtc.PeerConnectionStateFailed, pwebrtc.PeerConnectionStateClosed:
 			c.connected.Store(false)
+			if c.opts.OnClosed != nil {
+				go c.opts.OnClosed()
+			}
 			// Close asynchronously: pion may invoke this callback from a
 			// goroutine that Close waits on, so calling Close inline could
 			// deadlock. Close is idempotent.
@@ -278,7 +296,11 @@ func (c *Conn) rtcpLoop() {
 // it re-encodes the last frame so a static page keeps the RTP flow alive.
 func (c *Conn) encodeLoop() {
 	defer c.wg.Done()
-	defer c.enc.Close()
+	defer func() {
+		if c.enc != nil {
+			c.enc.Close()
+		}
+	}()
 
 	ticker := time.NewTicker(c.opts.Keepalive)
 	defer ticker.Stop()
@@ -298,18 +320,50 @@ func (c *Conn) encodeLoop() {
 				c.log.Warn("webrtc: jpeg decode failed", slog.Any("err", err))
 				continue
 			}
+			// The screencast frame size follows the client viewport (resize/DPR)
+			// and may differ from the Options default; libvpx encoders are
+			// fixed-size, so recreate the encoder when the dimensions change.
+			if err := c.ensureEncoder(img); err != nil {
+				c.log.Warn("webrtc: encoder (re)create failed", slog.Any("err", err))
+				continue
+			}
 			last = img
 			freshSinceTick = true
 			c.emit(img, &lastKey, &lastSample)
 		case <-ticker.C:
 			// Keepalive: only re-encode when the source went idle since the last
-			// tick (a live page already emitted a fresh frame this interval).
+			// tick (a live page already emitted a fresh frame this interval). The
+			// cached frame already matches the current encoder dimensions.
 			if last != nil && !freshSinceTick {
 				c.emit(last, &lastKey, &lastSample)
 			}
 			freshSinceTick = false
 		}
 	}
+}
+
+// ensureEncoder recreates the VP8 encoder when img's dimensions differ from the
+// current encoder's (the client viewport/DPR changed, or the first real frame
+// differs from the Options default — e.g. 1365 vs 1366). libvpx encoders are
+// fixed-size, so a size change needs a fresh encoder and a keyframe. Called only
+// from encodeLoop, which owns the (non-concurrency-safe) encoder.
+func (c *Conn) ensureEncoder(img image.Image) error {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if c.enc != nil && w == c.encW && h == c.encH {
+		return nil
+	}
+	enc, err := vp8.NewEncoder(w, h, c.opts.BitrateKbps, c.opts.FPS, c.opts.CPUUsed)
+	if err != nil {
+		return err
+	}
+	if c.enc != nil {
+		c.enc.Close()
+	}
+	c.enc = enc
+	c.encW, c.encH = w, h
+	c.forceKey.Store(true) // a fresh encoder must start with a keyframe
+	return nil
 }
 
 // emit transcodes one image to VP8 and writes it as a media sample. It is a

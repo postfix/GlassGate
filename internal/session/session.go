@@ -50,6 +50,21 @@ type FrameSink interface {
 	SendFrame(seq uint64, ts int64, format string, w, h int, payload []byte, encodeNS int64)
 }
 
+// frameCache is the most recent frame handed to a Sink, retained so a Sink
+// installed LATER (a transport swap — e.g. WebRTC connecting a few seconds into
+// a page that has already stopped repainting) can be seeded with it immediately.
+// Without this, a static page delivers no frame to the newly-installed sink and
+// the WebRTC keepalive has nothing to re-encode, so the stream stays blank
+// (Phase 13). payload is not mutated after delivery, so retaining it is safe.
+type frameCache struct {
+	seq      uint64
+	ts       int64
+	format   string
+	w, h     int
+	payload  []byte
+	encodeNS int64
+}
+
 // Session is the per-session unit of resource ownership (SPEC §14.2). It owns an
 // isolated Chromium (its own ephemeral profile) and the dirs deleted on Close.
 type Session struct {
@@ -106,6 +121,12 @@ type Session struct {
 	// the CDP screencast goroutine that loads it per frame. Nil until stream or
 	// server sets it; internal/stream defaults it to WSBase64Sink on Start.
 	sink atomic.Pointer[FrameSink]
+
+	// lastFrame retains the most recent frame delivered to a sink so SetSink can
+	// seed a newly-installed sink (a transport swap on a static page) — see
+	// frameCache. Atomic: the screencast producer stores it while the connect /
+	// WebRTC-onConnected path reads it via SetSink. Nil until the first frame.
+	lastFrame atomic.Pointer[frameCache]
 
 	// streamStop stops this session's CDP screencast (PageStopScreencast +
 	// unsubscribe). The server stores it via SetStreamStop when the screencast
@@ -264,6 +285,22 @@ func (s *Session) Sink() FrameSink {
 // producer's per-frame Sink load.
 func (s *Session) SetSink(sink FrameSink) {
 	s.sink.Store(&sink)
+	// Seed the newly-installed sink with the most recent frame so a transport
+	// swap on a static page (which has stopped repainting) delivers a frame
+	// immediately — the WebRTC keepalive then keeps re-encoding it. Nil-safe: no
+	// frame cached yet (connect-time swaps) skips the replay.
+	if sink != nil {
+		if f := s.lastFrame.Load(); f != nil {
+			sink.SendFrame(f.seq, f.ts, f.format, f.w, f.h, f.payload, f.encodeNS)
+		}
+	}
+}
+
+// CacheFrame retains the latest delivered frame (frameCache) so a sink installed
+// later via SetSink can be seeded with it. The screencast source calls it per
+// frame alongside SendFrame. Non-blocking (a single atomic store).
+func (s *Session) CacheFrame(seq uint64, ts int64, format string, w, h int, payload []byte, encodeNS int64) {
+	s.lastFrame.Store(&frameCache{seq: seq, ts: ts, format: format, w: w, h: h, payload: payload, encodeNS: encodeNS})
 }
 
 // SetStreamStop records the screencast stop function so teardown can halt the
