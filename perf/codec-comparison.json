@@ -1,0 +1,92 @@
+{
+  "corpus": "perf/corpus",
+  "frames": 48,
+  "incumbentJpegPassthroughBytesMean": 16525.0625,
+  "qualities": [
+    {
+      "quality": 40,
+      "jpegBytesMean": 21957.4375,
+      "webpBytesMean": 8832.708333333334,
+      "webpVsJpegBytesPct": -59.77350119596909,
+      "jpegSSIM": 0.9993781346558097,
+      "webpSSIM": 0.9964096601032916,
+      "jpegPSNRdB": 46.38180995048244,
+      "webpPSNRdB": 35.154086131569976
+    },
+    {
+      "quality": 50,
+      "jpegBytesMean": 24453.645833333332,
+      "webpBytesMean": 9652.791666666666,
+      "webpVsJpegBytesPct": -60.52616557687802,
+      "jpegSSIM": 0.999721617691471,
+      "webpSSIM": 0.996515745607229,
+      "jpegPSNRdB": 48.377137012125814,
+      "webpPSNRdB": 35.22160470779218
+    },
+    {
+      "quality": 60,
+      "jpegBytesMean": 25070.0625,
+      "webpBytesMean": 10995.666666666666,
+      "webpVsJpegBytesPct": -56.140250281918256,
+      "jpegSSIM": 0.9998704035246432,
+      "webpSSIM": 0.9962904425893254,
+      "jpegPSNRdB": 50.55803119873401,
+      "webpPSNRdB": 35.25632860832331
+    },
+    {
+      "quality": 70,
+      "jpegBytesMean": 26131.333333333332,
+      "webpBytesMean": 11611.666666666666,
+      "webpVsJpegBytesPct": -55.56420134193944,
+      "jpegSSIM": 0.9999994955103699,
+      "webpSSIM": 0.9965527837668479,
+      "jpegPSNRdB": 79.54708325378526,
+      "webpPSNRdB": 35.284549658542936
+    },
+    {
+      "quality": 80,
+      "jpegBytesMean": 28173,
+      "webpBytesMean": 14071.791666666666,
+      "webpVsJpegBytesPct": -50.0522071960151,
+      "jpegSSIM": 0.9999403929548704,
+      "webpSSIM": 0.9966195610660256,
+      "jpegPSNRdB": 58.20780532738424,
+      "webpPSNRdB": 35.32581334828579
+    },
+    {
+      "quality": 90,
+      "jpegBytesMean": 31929.875,
+      "webpBytesMean": 23104.875,
+      "webpVsJpegBytesPct": -27.638692603713604,
+      "jpegSSIM": 0.9999923353794676,
+      "webpSSIM": 0.9970420209432079,
+      "jpegPSNRdB": 69.35323878370095,
+      "webpPSNRdB": 35.38636030620618
+    }
+  ],
+  "encodeCpuMsPerFrame": {
+    "qualityUsed": 70,
+    "jpegPassthroughMsP50": 0.00002,
+    "jpegTranscodeMsP50": 14.9748975,
+    "jpegTranscodeMsP95": 25.05359024999999,
+    "webpTranscodeMsP50": 43.713832999999994,
+    "webpTranscodeMsP95": 69.85879445
+  },
+  "matchedBitrateAtIncumbent": {
+    "targetBytes": 16525.0625,
+    "jpegQuality": 40,
+    "jpegBytes": 21957.4375,
+    "jpegSSIM": 0.9993781346558097,
+    "webpQuality": 80,
+    "webpBytes": 14071.791666666666,
+    "webpSSIM": 0.9966195610660256
+  },
+  "reference": "decoded CDP corpus JPEG (already-lossy pipeline source)",
+  "caveats": [
+    "Double-lossy: SSIM/PSNR reference is the corpus JPEG, itself lossy; absolute dB is not vs a pristine original.",
+    "SSIM is an 8x8-window luma approximation, not full 11x11 Gaussian MSSIM.",
+    "Encoded size is localhost-valid (size is size); no netem needed for the byte comparison.",
+    "JPEG transcode CPU is hypothetical — the live jpeg path is a zero-recode passthrough (see jpegPassthroughMsP50)."
+  ],
+  "generatedAt": "2026-07-06T01:49:41Z"
+}
