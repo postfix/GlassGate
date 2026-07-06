@@ -16,16 +16,27 @@ import (
 // canceled at the Chromium layer). The download dir is the absolute server-side
 // quarantine path; it is only used in quarantine mode.
 func downloadBehavior(cfg config.Config, downloadDir string) proto.BrowserSetDownloadBehavior {
+	return downloadBehaviorCtx(cfg, downloadDir, "")
+}
+
+// downloadBehaviorCtx is downloadBehavior scoped to a specific BrowserContextID
+// (ISO-01 shared-isolation mode): the quarantine/deny behavior applies ONLY to
+// that incognito context, so one session's download policy + path never leaks
+// into another context sharing the same Chromium process. An empty ctxID targets
+// the default context (process-per-session mode), leaving that path unchanged.
+func downloadBehaviorCtx(cfg config.Config, downloadDir string, ctxID proto.BrowserBrowserContextID) proto.BrowserSetDownloadBehavior {
 	if cfg.Downloads.Mode == "block" {
 		return proto.BrowserSetDownloadBehavior{
-			Behavior:      proto.BrowserSetDownloadBehaviorBehaviorDeny,
-			EventsEnabled: true,
+			Behavior:         proto.BrowserSetDownloadBehaviorBehaviorDeny,
+			BrowserContextID: ctxID,
+			EventsEnabled:    true,
 		}
 	}
 	return proto.BrowserSetDownloadBehavior{
-		Behavior:      proto.BrowserSetDownloadBehaviorBehaviorAllowAndName,
-		DownloadPath:  downloadDir,
-		EventsEnabled: true,
+		Behavior:         proto.BrowserSetDownloadBehaviorBehaviorAllowAndName,
+		BrowserContextID: ctxID,
+		DownloadPath:     downloadDir,
+		EventsEnabled:    true,
 	}
 }
 

@@ -56,6 +56,12 @@ type Manager struct {
 	sweepCancel context.CancelFunc
 	sweepReset  chan struct{}
 	sweepDone   chan struct{}
+
+	// shared is the shared-browser handle in browser.isolation="shared" mode
+	// (one Chromium process, one incognito context per session). Nil in
+	// "process" mode and whenever a test injects a fake launcher via
+	// SetLauncher. Torn down by Shutdown.
+	shared *browser.Shared
 }
 
 // New builds an empty session manager whose sessions launch a real Chromium via
@@ -68,6 +74,18 @@ func New(cfg config.Config, logger *slog.Logger) *Manager {
 		cfg:      cfg,
 		log:      logger,
 		launch:   browser.Launch,
+	}
+	// Select the per-session isolation mechanism (ISO-01). "process" keeps the
+	// v1/v2 dedicated-process launcher (the literal default above). "shared"
+	// (the config default) mints incognito contexts off one long-lived process;
+	// profileDir from the seam is ignored (an incognito context has no on-disk
+	// profile). SetLauncher overrides m.launch and leaves m.shared nil, so the
+	// entire existing test surface (fake launcher) is preserved.
+	if cfg.Browser.Isolation == "shared" {
+		m.shared = browser.NewShared(cfg, cfg.Sessions.RootDir, logger)
+		m.launch = func(_ config.Config, _, downloadDir string, _ *slog.Logger) (*browser.Launched, error) {
+			return m.shared.NewSession(downloadDir)
+		}
 	}
 	m.sweepIntervalNanos.Store(int64(defaultSweepInterval))
 	m.sweepCtx, m.sweepCancel = context.WithCancel(context.Background())
@@ -106,6 +124,15 @@ func (m *Manager) SetSweepInterval(d time.Duration) {
 func (m *Manager) Shutdown() {
 	m.sweepCancel()
 	<-m.sweepDone
+	// Tear down the shared Chromium process (shared-isolation mode) after the
+	// sweeper stops. Nil in process mode / fake-launcher tests. Live sessions
+	// are the caller's responsibility (as documented above); this only reclaims
+	// the shared process itself.
+	if m.shared != nil {
+		if err := m.shared.Close(); err != nil {
+			m.log.Warn("shared browser close error", slog.String("err", err.Error()))
+		}
+	}
 }
 
 // StartupSweep removes stale session dirs from the sessions root that do not
@@ -232,7 +259,7 @@ func (m *Manager) Create() (*Session, error) {
 	applog.Event(m.log, "session_created", slog.String("session_id", id))
 	applog.Event(m.log, "browser_started",
 		slog.String("session_id", id),
-		slog.String("profile_dir", profileDir),
+		slog.String("profile_dir", launched.ProfileDir),
 		slog.Int("pid", launched.PID),
 	)
 	return s, nil

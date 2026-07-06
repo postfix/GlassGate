@@ -41,6 +41,11 @@ type Launched struct {
 	// session layer wires its Send field to session.Session.Send after Launch.
 	DownloadMgr *download.Manager
 
+	// Origins records the visited-origin list (ISO-04) via the SSRF guard's
+	// onNavigate hook; the session reads it (Session.VisitedOrigins) for the
+	// per-origin capture/restore of Phase 16.
+	Origins *OriginTracker
+
 	guard        *rod.HijackRouter
 	downloadStop func()
 	stop         func() error
@@ -132,11 +137,12 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 	// the SPEC §15 host policy in Chromium's own request path (decision D3-ssrf).
 	// onBlock only logs here (the browser layer holds no session/WS handle); the
 	// client-facing navigation_error is surfaced by the session pre-check.
+	origins := newOriginTracker()
 	guard := InstallGuard(page, cfg.Security.AllowPrivateTargets, func(reqURL, reason string) {
 		log.Warn("ssrf request blocked",
 			slog.String("url", reqURL),
 			slog.String("reason", reason))
-	})
+	}, origins.Record)
 
 	// Wire Browser-domain download interception (Phase 6): set the download
 	// behavior (AllowAndName for quarantine, Deny for block) and subscribe
@@ -157,6 +163,7 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 		DownloadMgr:  downloadMgr,
 		guard:        guard,
 		downloadStop: downloadStop,
+		Origins:      origins,
 	}
 	launched.stop = func() error {
 		// Ordered teardown (SPEC §6.3 / Pitfall 1): stop the hijack router, close

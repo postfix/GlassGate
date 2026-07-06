@@ -68,7 +68,7 @@ func newGuardedPage(t *testing.T, l *Launched, check requestCheck, onBlock func(
 		t.Fatalf("open page: %v", err)
 	}
 	t.Cleanup(func() { _ = page.Close() })
-	router := installGuard(page, check, onBlock)
+	router := installGuard(page, check, onBlock, nil)
 	t.Cleanup(func() { _ = router.Stop() })
 	return page
 }

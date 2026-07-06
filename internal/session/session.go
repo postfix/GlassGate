@@ -386,6 +386,18 @@ func (s *Session) stopDownloads() {
 // stops them all. It is never nil.
 func (s *Session) Context() context.Context { return s.ctx }
 
+// VisitedOrigins returns the ordered, de-duplicated set of origins whose
+// documents this session loaded (ISO-04), recorded by the SSRF guard's
+// navigation hook (internal/browser). It is the precondition for the per-origin
+// capture/restore of Phase 16. Nil for a session with no browser handle (a
+// fake-launched test session).
+func (s *Session) VisitedOrigins() []string {
+	if s.launched == nil || s.launched.Origins == nil {
+		return nil
+	}
+	return s.launched.Origins.List()
+}
+
 // GraceDeadline returns the disconnect-grace expiry (Phase 7). A zero time
 // means the session is not in a grace window (no client has disconnected, or a
 // reconnect cleared it). The sweeper closes sessions whose grace has expired.

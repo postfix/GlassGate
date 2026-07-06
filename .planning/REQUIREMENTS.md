@@ -57,18 +57,28 @@ validated and archived in git history; see `MILESTONES.md`. REQ-IDs use fresh ca
 
 ### Isolated Contexts & Origin Tracking (ISO)
 
-- [ ] **ISO-01**: Each session's browser state lives in an **isolated context** — its own
-  cookie jar, no shared history/cache/storage with any other session — via the isolation
-  mechanism chosen in discuss-phase 15 (Rod incognito context or the existing ephemeral
-  profile), using the error-returning API, integrated into `browser.Launch`/`Manager.Create`.
+- [ ] **ISO-01** *(dual-mode; fork resolved 2026-07-06 — co-driver: support both, default shared)*:
+  Each session's browser state lives in an **isolated context** — its own cookie jar, no shared
+  history/cache/storage with any other session — via a **config-selectable** mechanism
+  `browser.isolation`: **`shared`** (default; one long-lived Chromium process + one incognito
+  `BrowserContext` per session, resource-efficient) or **`process`** (one dedicated Chromium
+  process per session with its own ephemeral `--user-data-dir`, the v1.0/v2.0 model, stronger
+  crash isolation). Uses the error-returning Rod API, integrated into the browser launch seam /
+  `Manager.Create`. In shared mode the **download quarantine is per-`BrowserContext`** (behavior
+  `BrowserContextID`-scoped + download events routed only to the owning session) so session A
+  never observes session B's downloads — a correctness/security precondition of sharing a process.
 - [ ] **ISO-02**: Ending a session **fully wipes** its context — no cookies, localStorage,
   cache, or profile data survive — across **all six** teardown triggers (idle, absolute,
-  disconnect-grace, disconnect, explicit close, crash), verified with no residual on-disk
-  artifacts (this is a **regression check** of an existing guarantee, not a new one).
+  disconnect-grace, disconnect, explicit close, crash), verified with no residual, **arch-conditional
+  by mode**: `process` → the ephemeral dir is removed and the process is dead; `shared` → the
+  incognito context is disposed (`getBrowserContexts` count drops) and no residual in-memory
+  cookies/localStorage remain (incognito storage is memory-backed, never written to the shared
+  on-disk profile). This is a **regression check** of an existing guarantee re-expressed for both modes.
 - [ ] **ISO-03**: The isolation rework **preserves the existing lifecycle guarantees** —
   `Manager.Create` still registers a session only on successful launch; `Manager.Close`
-  stays idempotent and leak-free (process tree killed, dirs removed); the `LaunchFunc` seam
-  still exercises the registry without a real Chromium.
+  stays idempotent and leak-free (process killed / context disposed, dirs removed);
+  `Manager.Shutdown` tears down the shared Chromium process in shared mode; the `LaunchFunc`
+  seam still exercises the registry without a real Chromium.
 - [ ] **ISO-04** *(folded from red-team B1/M7 — the net-new Phase-15 deliverable)*: The
   session **records every top-level origin it navigates to** into a new `Session` field, by
   hooking the existing SSRF `HijackRouter` (`internal/browser/hijack.go`) or top-level

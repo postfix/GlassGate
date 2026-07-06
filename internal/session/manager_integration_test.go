@@ -74,6 +74,11 @@ func countProcsUnder(t *testing.T, root string) int {
 
 func TestBrowserLaunchIsolationAndCleanup(t *testing.T) {
 	cfg := integrationConfig(t)
+	// This test asserts the process-per-session guarantees (distinct pids +
+	// profile dirs, process dead after Close). Those hold only in "process"
+	// isolation; the shared-browser default is covered by the shared-mode
+	// isolation/wipe suite (Plan 15-03). Pin the mode explicitly.
+	cfg.Browser.Isolation = "process"
 	requireChromium(t, cfg)
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -143,6 +148,9 @@ func TestBrowserLaunchIsolationAndCleanup(t *testing.T) {
 
 func TestBrowserCreateCloseCyclesNoOrphans(t *testing.T) {
 	cfg := integrationConfig(t)
+	// Process-per-session orphan check (pid dead + no lingering procs after
+	// Close). Shared-mode context-dispose leak coverage is Plan 15-03.
+	cfg.Browser.Isolation = "process"
 	requireChromium(t, cfg)
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))

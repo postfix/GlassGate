@@ -28,14 +28,17 @@ type requestCheck func(u *url.URL) (block bool, reason string)
 // requests, so a Go net.Dialer guard would never see them (research/PITFALLS
 // Pitfall 6, decision D3-ssrf). Requests are intercepted at the Request stage —
 // before Chromium connects — so a block prevents the connection entirely.
-func InstallGuard(page *rod.Page, allowPrivate bool, onBlock func(reqURL, reason string)) *rod.HijackRouter {
-	return installGuard(page, securityCheck(allowPrivate), onBlock)
+func InstallGuard(page *rod.Page, allowPrivate bool, onBlock func(reqURL, reason string), onNavigate func(reqURL string)) *rod.HijackRouter {
+	return installGuard(page, securityCheck(allowPrivate), onBlock, onNavigate)
 }
 
 // installGuard is the testable core of InstallGuard: the block decision is an
 // injectable requestCheck, so tests can drive redirect/sub-resource cases
 // without depending on real DNS or the all-or-nothing allowPrivate flag.
-func installGuard(page *rod.Page, check requestCheck, onBlock func(reqURL, reason string)) *rod.HijackRouter {
+// onNavigate (may be nil) is invoked with the request URL for each ALLOWED
+// navigation (Document-type) request — the ISO-04 origin-tracking hook. It fires
+// only after the SSRF check passes, so a blocked origin is never recorded.
+func installGuard(page *rod.Page, check requestCheck, onBlock func(reqURL, reason string), onNavigate func(reqURL string)) *rod.HijackRouter {
 	router := page.HijackRequests()
 	router.MustAdd("*", func(ctx *rod.Hijack) {
 		u := ctx.Request.URL()
@@ -48,7 +51,13 @@ func installGuard(page *rod.Page, check requestCheck, onBlock func(reqURL, reaso
 			ctx.Response.Fail(proto.NetworkErrorReasonAddressUnreachable)
 			return
 		}
-		// Allowed: let Chromium's own network stack perform the request. Using
+		// Allowed. Record the origin of navigation (Document) requests for
+		// per-origin capture/restore (ISO-04) — top-level navs, redirect
+		// landings, and framed documents all re-enter here as Document requests.
+		if onNavigate != nil && ctx.Request.IsNavigation() {
+			onNavigate(u.String())
+		}
+		// Let Chromium's own network stack perform the request. Using
 		// ContinueRequest (not LoadResponse) keeps the fetch in the browser, so
 		// redirects and sub-resources generate NEW Request-stage events that are
 		// re-checked here — closing the redirect-to-private and sub-resource

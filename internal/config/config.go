@@ -69,6 +69,12 @@ type BrowserConfig struct {
 	// NoSandbox disables the Chromium sandbox. Off by default (SPEC §8: keep the
 	// sandbox on); enable only via the --no-sandbox dev flag on locked-down hosts.
 	NoSandbox bool `yaml:"no_sandbox"`
+	// Isolation selects the per-session browser isolation mechanism (ISO-01):
+	// "shared" (default) — one long-lived Chromium process, one incognito
+	// BrowserContext per session (resource-efficient); "process" — one dedicated
+	// Chromium process per session with its own ephemeral --user-data-dir (the
+	// v1.0/v2.0 model, stronger crash isolation). Validated at Load.
+	Isolation string `yaml:"isolation"`
 }
 
 // SessionsConfig holds the session root directory and lifecycle timeouts.
@@ -151,6 +157,7 @@ func Defaults() Config {
 			DefaultDeviceScale: 1,
 			Headless:           false,
 			NoSandbox:          false,
+			Isolation:          "shared",
 		},
 		Sessions: SessionsConfig{
 			RootDir:         "/tmp/ssbp/sessions",
@@ -214,6 +221,7 @@ func Load(args []string) (Config, error) {
 	webrtcBitrate := fs.Int("webrtc-bitrate", 0, "WebRTC VP8 target bitrate in kbps")
 	webrtcKeyframe := fs.Int("webrtc-keyframe-sec", 0, "WebRTC max seconds between keyframes")
 
+	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -259,6 +267,8 @@ func Load(args []string) (Config, error) {
 			cfg.WebRTC.BitrateKbps = *webrtcBitrate
 		case "webrtc-keyframe-sec":
 			cfg.WebRTC.KeyframeIntervalSec = *webrtcKeyframe
+		case "isolation":
+			cfg.Browser.Isolation = *isolation
 		}
 	})
 
@@ -299,6 +309,15 @@ func Load(args []string) (Config, error) {
 	}
 	if cfg.WebRTC.KeepaliveInterval <= 0 {
 		return Config{}, fmt.Errorf("invalid webrtc.keepalive_interval %s: want > 0", time.Duration(cfg.WebRTC.KeepaliveInterval))
+	}
+
+	// Validate the isolation mechanism after all overlays, same fail-loud
+	// discipline as transport/codec: an unknown value is an operator error, not
+	// a silent fallback to the resource-heavy or resource-light default.
+	switch cfg.Browser.Isolation {
+	case "shared", "process":
+	default:
+		return Config{}, fmt.Errorf("invalid browser.isolation %q: want shared or process", cfg.Browser.Isolation)
 	}
 
 	return cfg, nil

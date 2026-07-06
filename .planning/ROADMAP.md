@@ -174,19 +174,22 @@ Plans:
 **Premise note (resolve in discuss-phase 15):** GlassGate already isolates each session (own Chromium process + ephemeral `--user-data-dir`, deleted on `Manager.Close`) — so per-session isolation + wipe **already exist**. Phase 15's net-new is **origin-tracking + a capture/restore hook seam** and an explicit **incognito-vs-keep-profiles decision** (process-per-session + a context = overhead; shared-browser + N contexts = a real change to crash blast radius + per-`Launched` re-wiring). The net-new milestone value is the persistence (Phases 16–19).
 
 #### Phase 15: Isolated Contexts & Origin Tracking
-**Goal**: Decide and apply the per-session isolation mechanism (incognito context vs the existing ephemeral profile), add **origin-tracking** (record every top-level origin the session visits, hooking the SSRF `HijackRouter`) as the precondition for per-origin capture/restore, and expose the capture/restore hook seam — while regression-checking the existing wipe + lifecycle guarantees.
+**Goal**: Apply a **dual-mode** per-session isolation mechanism — config-selectable `browser.isolation` = **`shared`** (default: one long-lived Chromium process + one incognito `BrowserContext` per session, resource-efficient) or **`process`** (one dedicated Chromium process per session with its own ephemeral profile, the v1.0/v2.0 model, stronger crash isolation). Add **origin-tracking** (record every top-level origin the session visits, via the per-page SSRF `HijackRouter`) as the precondition for per-origin capture/restore, expose the capture/restore hook seam, make the download-quarantine per-context in shared mode, and regression-check the existing wipe + lifecycle guarantees under **both** modes. *(Isolation fork resolved 2026-07-06 by the co-driver: support both, default shared, to save server resources; shared-mode crash blast radius is a documented residual risk mitigated by v3.0 persistence — see Phase 19 / PSEC-03.)*
 **Depends on**: Phase 14 (v2.0 complete)
 **Requirements**: ISO-01, ISO-02, ISO-03, ISO-04
 **Success Criteria** (what must be TRUE):
-  1. **[net-new]** The session records every top-level origin it navigates to into a `Session` field (via the SSRF `HijackRouter` / nav events); a test asserts the visited-origins list after a multi-origin navigation.
-  2. **[net-new]** An explicit isolation-mechanism decision is recorded (incognito context vs keep-ephemeral-profile), with a capture/restore hook seam present on the session's browser handle for Phase 16.
-  3. **[regression]** Two concurrent sessions share no cookies/localStorage/cache, and ending a session leaves no residual on-disk artifacts across all six triggers — verified, not assumed.
-  4. `Manager.Create` still registers only on successful launch; `Manager.Close` stays idempotent + leak-free; the `LaunchFunc` seam still runs the registry lifecycle without a real Chromium; `-race` clean.
-**Plans**: 2 plans
+  1. **[net-new]** A config knob `browser.isolation` selects `shared` (default) or `process`; shared mode boots one Chromium process and mints one incognito `BrowserContext` (+ one page) per session via the error-returning API; process mode is the unchanged dedicated-process path. Both wire the same per-page SSRF guard, viewport, screencast, and per-session download quarantine.
+  2. **[net-new]** The session records every top-level origin it navigates to into a `Session` field (via the per-page SSRF `HijackRouter`); a test asserts the visited-origins list after a multi-origin navigation. Identical in both modes.
+  3. **[net-new]** A capture/restore hook seam is present on the session's (context-scoped) browser handle for Phase 16.
+  4. **[correctness/security]** In shared mode the download quarantine is **per-context** — `SetDownloadBehavior` is `BrowserContextID`-scoped and download events route only to the owning session; session A never observes session B's downloads or files.
+  5. **[regression]** Two concurrent sessions share no cookies/localStorage/cache under **both** modes; ending a session fully wipes its state (shared → context disposed, `getBrowserContexts` count drops, no residual in-memory storage; process → dir removed, process dead) across all six triggers — verified, not assumed.
+  6. `Manager.Create` still registers only on successful launch; `Manager.Close` stays idempotent + leak-free; `Manager.Shutdown` tears down the shared process (shared mode); the `LaunchFunc` seam still runs the registry lifecycle without a real Chromium; `-race` clean.
+**Plans**: 3 plans
 
 Plans:
-- [ ] 15-01: isolation-mechanism decision + apply (error-returning); origin-tracking `Session` field hooked into the SSRF `HijackRouter`/nav events; capture/restore hook seam
-- [ ] 15-02: cross-session isolation + six-trigger wipe regression checks + `Manager.Create`/`Close`/`LaunchFunc` guarantees preserved; `-race`
+- [x] 15-01: dual-mode isolation (`browser.isolation` config + CLI flag, validated) — shared-browser bootstrap (`browser.Shared`: process boot + incognito-context-per-session mint + dispose-context teardown) + Manager wiring (mode-selected launch + `Shutdown` closes shared process) + per-context download quarantine (BrowserContextID-scoped behavior + owning-session event routing); process mode unchanged; error-returning API
+- [x] 15-02: origin-tracking `Session` visited-origins field via the per-page SSRF `HijackRouter` (Document-type requests) + capture/restore hook seam on the context-scoped browser handle; multi-origin nav test — both modes
+- [x] 15-03: cross-session isolation + six-trigger wipe regression (arch-conditional: shared→context-dispose/`getBrowserContexts`; process→dir/PID) under both modes + `Manager.Create`/`Close`/`Shutdown`/`LaunchFunc` guarantees + `-race` + `CGO_ENABLED=0` builds
 
 #### Phase 16: State Capture & Restore Mechanics
 **Goal**: Build the correct capture + restore mechanics against a controlled local fixture — all-origin cookies via `Browser.GetCookies` (full `NetworkCookieParam`), per-origin localStorage over the ISO-04 origin list, and the cookies-before-nav / navigate-per-origin-before-localStorage restore ordering with the kiosk/SSRF sequencing resolved — isolated from any durable backend.
@@ -279,7 +282,7 @@ Plans:
 | 12. WebRTC Server Transcode & Lifecycle | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 13. WebRTC Signaling, Negotiation & Client | v2.0 | 2/2 | Complete | 2026-07-06 |
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 1/1 | Complete | 2026-07-06 |
-| 15. Isolated Contexts & Origin Tracking | v3.0 | 0/2 | Not started | — |
+| 15. Isolated Contexts & Origin Tracking | v3.0 | 3/3 | Complete | 2026-07-06 |
 | 16. State Capture & Restore Mechanics | v3.0 | 0/2 | Not started | — |
 | 17. Persistence Integration & Lifecycle | v3.0 | 0/2 | Not started | — |
 | 18. Encrypted Persistent Store | v3.0 | 0/3 | Not started | — |
