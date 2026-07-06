@@ -17,6 +17,7 @@ status: active
 
 - ✅ **v1.0 POC** — Phases 1–7 (shipped 2026-07-05)
 - 🚧 **v2.0 Streaming Performance & WebRTC** — Phases 8–14 (planned)
+- 🎯 **v3.0 Session Persistence via Isolated Contexts** — next milestone target (seeded, not yet decomposed)
 
 ## Phases
 
@@ -31,8 +32,8 @@ status: active
 - [x] **Phase 7: Cleanup Reliability & Hardening** (v1.0, 2026-07-05)
 - [x] **Phase 8: Performance Instrumentation & Baseline** (v2.0, 2026-07-05) - measured the current path; built the yardstick + the WebRTC gate artifacts
 - [x] **Phase 9: Binary Frame Transport (Option B)** (v2.0, 2026-07-05) - binary WS transport + `stream.Sink` seam + capability handshake; the permanent fallback
-- [ ] **Phase 10: Codec Tuning** - configurable codec/quality; measured JPEG-vs-WebP default; cgo behind a build tag
-- [ ] **Phase 11: WebRTC Feasibility Gate** - transcode-cost spike vs the Phase-8 budget; go/adjust + CPU ceiling + session cap
+- [x] **Phase 10: Codec Tuning** (v2.0, 2026-07-06) - configurable codec/quality/FPS; measured JPEG-vs-WebP (default stays jpeg, webp opt-in); cgo behind a build tag
+- [x] **Phase 11: WebRTC Feasibility Gate** (v2.0, 2026-07-06) - JPEG→VP8 transcode-cost measured; **GO** (p95 26.2 ≤ 33.33 ms/frame); CPU ceiling + 4-session cap recorded
 - [ ] **Phase 12: WebRTC Server Transcode & Lifecycle** - per-session VP8 track (JPEG→VP8), keepalive, RTCP keyframes, enforced cap, leak-free — loopback-verified
 - [ ] **Phase 13: WebRTC Signaling, Negotiation & Client** - SDP/ICE over the existing WS, capability negotiation, client `<video>`, fallback, measured latency
 - [ ] **Phase 14: Invariant Re-verification & Leak Audit** - prove v1.0 invariants survived the rework; leak matrix across transports/triggers
@@ -103,8 +104,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 10-01: codec abstraction (jpeg default + webp via cgo, build-tag isolated) + quality/FPS knobs + `CGO_ENABLED=0` fallback-build check
-- [ ] 10-02: measured JPEG-vs-WebP comparison (SSIM/PSNR + `netem` bandwidth + encode CPU) + documented default + baseline re-capture if the default changes
+- [x] 10-01: codec abstraction (jpeg passthrough + webp via cgo, build-tag isolated) + quality/FPS knobs + `CGO_ENABLED=0` fallback-build check
+- [x] 10-02: measured JPEG-vs-WebP comparison (SSIM/PSNR + encoded-size + encode CPU) + documented default (jpeg kept; webp opt-in) + no baseline re-capture (default unchanged)
 
 #### Phase 11: WebRTC Feasibility Gate
 **Goal**: Prove (or bound) the JPEG→VP8 transcode CPU cost against the Phase-8 budget *before* committing the WebRTC build — a clean decision deliverable that parameterizes Phases 12–13 and never strands a half-built phase.
@@ -116,7 +117,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 11-01: transcode-cost microbench (decode→I420→VP8 via cgo libvpx on the corpus) + go/adjust decision + CPU ceiling + concurrent-session cap recorded
+- [x] 11-01: transcode-cost microbench (decode→I420→VP8 via cgo libvpx on the corpus) + go/adjust decision (GO) + CPU ceiling + concurrent-session cap recorded
 
 #### Phase 12: WebRTC Server Transcode & Lifecycle
 **Goal**: The server produces a live per-session VP8 track from the screencast source (transcode + timing + keepalive + RTCP keyframes), enforces the concurrent-session cap, and tears down leak-free — verified without a browser client (loopback).
@@ -160,6 +161,37 @@ Plans:
 Plans:
 - [ ] 14-01: invariant re-verification suite (across transports) + six-trigger leak matrix (incl. crash path) + `CGO_ENABLED=0` fallback-build check + SPEC §20 regression pass
 
+### 🎯 v3.0 Session Persistence via Isolated Contexts (next milestone target — seeded, not yet decomposed)
+
+**Status:** target captured 2026-07-06 from a co-driver directive; **not yet
+run through milestone intake / decomposition / red-team.** Full design seed +
+the co-driver's draft (Save/LoadFullSession) + open questions:
+`.planning/research/v3.0-session-persistence-seed.md`.
+
+**Milestone goal (draft):** Give each session a **Rod incognito / isolated
+context** (isolated cookie jar, no shared history, instant full wipe on close —
+the clean alternative to manual file deletion) while **persisting per-user
+session state** (cookies + per-origin localStorage, ideally other LSO) to a
+**database** and **restoring** it when the user returns. Save reads cookies +
+`localStorage` before teardown; restore injects cookies, navigates to the origin
+FIRST (Chrome refuses `localStorage` on `about:blank`), injects `localStorage`,
+then reloads.
+
+**Not yet decided (see seed for full list):** identity/auth to key persistence
+to a "user" (sessions are anonymous ULIDs today — likely a prerequisite phase);
+storage backend + schema (SQLite default); **per-origin** localStorage capture
+(the draft covers one origin only) + sessionStorage/IndexedDB scope; **at-rest
+security of a credential-bearing store** (this milestone is security-relevant —
+persisted auth cookies are secrets); survival of the v1.0 isolation invariants
+(SSRF/UI-01/download/single-writer) under incognito contexts; save-across-all-
+six-teardown-triggers (crash gives no live-page save → periodic snapshots?);
+error-returning API (not the draft's `Must*`).
+
+**Indicative phases (to be red-teamed):** incognito context per session ·
+state capture/restore (cookies + per-origin localStorage) · DB-backed store
+(depends on identity/auth) · store security hardening + threat model ·
+invariant re-verification + leak audit with incognito contexts.
+
 ## Progress
 
 **Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14
@@ -175,11 +207,27 @@ Plans:
 | 7. Cleanup Reliability & Hardening | v1.0 | 1/1 | Complete | 2026-07-05 |
 | 8. Performance Instrumentation & Baseline | v2.0 | 3/3 | Complete | 2026-07-05 |
 | 9. Binary Frame Transport (Option B) | v2.0 | 3/3 | Complete | 2026-07-05 |
-| 10. Codec Tuning | v2.0 | 0/2 | Not started | - |
-| 11. WebRTC Feasibility Gate | v2.0 | 0/1 | Not started | - |
+| 10. Codec Tuning | v2.0 | 2/2 | Complete | 2026-07-06 |
+| 11. WebRTC Feasibility Gate | v2.0 | 1/1 | Complete | 2026-07-06 |
 | 12. WebRTC Server Transcode & Lifecycle | v2.0 | 0/2 | Not started | - |
 | 13. WebRTC Signaling, Negotiation & Client | v2.0 | 0/2 | Not started | - |
 | 14. Invariant Re-verification & Leak Audit | v2.0 | 0/1 | Not started | - |
+
+## Future Optimizations (for discussion — not scheduled)
+
+- **Adaptive frame refresh (content-diff gating).** Only send/refresh a frame when
+  it actually differs from the previous one — skip identical/near-identical frames
+  to save bandwidth + CPU. *Partially true today, honestly:* (1) CDP
+  `startScreencast` emits only on **compositor repaint**, so a genuinely static page
+  naturally stops producing frames (source-level change gating — a still page ≈ 1
+  frame); (2) the latest-wins mailbox + FPS cap bound throughput but do **not**
+  dedupe by content; (3) there is **no explicit inter-frame pixel-diff / "identical
+  frame" skip** in GlassGate on the JPEG/WS path; (4) the Phase-12 **VP8** path gets
+  this largely for free — inter-frame P-frames encode only the changed regions, so a
+  near-static scene already costs few bytes. Possible future work: an explicit
+  content-hash/compare skip on the WS/JPEG path, or region-of-change detection to
+  cut bytes further. Seeded 2026-07-06 from a co-driver idea; validate the "already
+  works this way" parts before building anything.
 
 ## Records
 
@@ -199,4 +247,30 @@ gate_result:
     - "B1 WebRTC latency measurability -> RTC-05; B2 enforced CPU cap -> RTC-03; M1 WebRTC split into phases 11/12/13; baseline gaps (decode CPU, tc netem, moving baseline) -> PERF-01/03/05; framing+caps seam -> XPORT-04/05; static-page keepalive+RTCP -> RTC-02; cgo build-tag fallback -> CODEC-03/INV-01"
   evidence_refs:
     - agent://RoadmapRedTeam
+```
+
+```yaml
+gate_result:
+  record_author: architect
+  accountable_owner: architect
+  id: G-11-webrtc-feasibility
+  kind: feasibility_gate
+  gates_subject: phase-11-jpeg-to-vp8-transcode
+  evaluator: perf/cmd/vp8bench
+  metric: jpeg_to_vp8_cpu_ms_per_frame_p95_streaming
+  measured: 26.203
+  ceiling: 33.333
+  verdict: go
+  status: accepted
+  method:
+    - "real cgo libvpx VP8 transcode (jpeg.Decode→I420→VP8, single-thread) over the committed 48-frame 1366x768 corpus via perf/cpumsframe (warm-up trim + p50/p95)"
+    - "streaming p50=18.03/p95=26.20 ms/frame; keyframe upper-bound p50=18.28/p95=29.22; both under the 33.33 ms/frame ceiling"
+    - "achievable ~5 concurrent sessions @15fps >= target 4"
+  decision:
+    per_session_cpu_ms_per_frame_ceiling: 33.333
+    concurrent_session_cap: 4
+    note: "Phases 12-13 build to these; adjust would only tune them, never cancel WebRTC (locked). Gate is GO."
+  evidence_refs:
+    - perf/vp8-transcode-gate.json
+    - .planning/phases/11-webrtc-feasibility-gate/11-01-SUMMARY.md
 ```

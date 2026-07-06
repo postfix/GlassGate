@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: executing
-stopped_at: Phase 9 complete + verified (XPORT-01..05 PASS); Phase 10 (Codec Tuning) next.
-last_updated: "2026-07-05T23:20:00.000Z"
-last_activity: "2026-07-05 - Phase 9 executed + VERIFY PASSED (Sink seam, binary wire, caps handshake, ~33% base64-overhead removed vs frozen baseline)"
+stopped_at: Phase 11 complete + verified (RTC-01, gate = GO); Phase 12 (WebRTC Server Transcode & Lifecycle) next — now unblocked (libvpx installed).
+last_updated: "2026-07-06T02:35:00.000Z"
+last_activity: "2026-07-06 - Phase 11 executed + verified: cgo libvpx VP8 encoder (internal/vp8) + JPEG→VP8 transcode feasibility gate = GO (streaming p95 26.2 <= 33.33 ms/frame; ~5 sessions achievable @15fps >= target 4)"
 progress:
   total_phases: 7
-  completed_phases: 2
-  total_plans: 6
-  completed_plans: 6
-  percent: 29
+  completed_phases: 4
+  total_plans: 9
+  completed_plans: 9
+  percent: 57
 ---
 
 # Project State
@@ -19,33 +19,39 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–9 done; next: Phase 10 Codec Tuning)
+**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–11 done; next: Phase 12 WebRTC Server Transcode & Lifecycle).
 
 ## Current Position
 
-Phase: 10 of 14 — Not started (next up)
+Phase: 12 of 14 — Not started (next up)
 Plan: -
-Status: Phases 8–9 complete + verified; autonomous run advancing to Phase 10
-Last activity: 2026-07-05 - Phase 9 VERIFY PASSED
+Status: Phases 8–11 complete + verified. Phase 11 gate = **GO** → the WebRTC build (12–13) is greenlit.
+Last activity: 2026-07-06 - Phase 11 VP8 feasibility gate GO
 
 Total Phases (v2.0): 7 (phases 8–14)
-Completed Phases (v2.0): 2
+Completed Phases (v2.0): 4
 
-Progress: [██░░░░░░░░] 29% (2/7 v2.0 phases)
+Progress: [██████░░░░] 57% (4/7 v2.0 phases)
 
 ## ▶ Next Up
 
-**Phase 10: Codec Tuning** — configurable codec/quality/FPS + measured JPEG-vs-WebP default (WebP via cgo libwebp, build-tag isolated) + `CGO_ENABLED=0` fallback build intact.
+**Phase 12: WebRTC Server Transcode & Lifecycle** — per-session pion PeerConnection + VP8 track fed by `internal/vp8` (JPEG→I420→VP8), wall-clock `media.Sample.Duration`, idle keepalive, RTCP keyframe handling, **enforced concurrent-session cap = 4** (shed over-cap to WS-binary), leak-free teardown across all six triggers — verified no-client (loopback). Build to the Phase-11 gate values (ceiling 33.33 ms/frame, cap 4). Will add the `pion/webrtc` dependency.
 
-### ⚠ Environment blocker AHEAD (Phases 11–12)
-cgo toolchain probed 2026-07-05: **`cc` + pkg-config + libwebp 1.5.0 PRESENT** (Phase 10 executable) but **libvpx MISSING** (no `vpx` pkg-config / headers). Phases 11–12 (JPEG→VP8 transcode via cgo libvpx) cannot execute until libvpx-dev is installed (needs apt/root). When the run reaches Phase 11 this is a `handle_blocker` PAUSE for the co-driver (install libvpx-dev / skip WebRTC phases / stop) — VP8 transcode will NOT be stubbed or fabricated.
+### Phase 11 gate result (parameterizes 12–13)
+- **GO.** Measured JPEG→VP8 transcode: streaming p50 18.0 / **p95 26.2 ms/frame** (keyframe upper bound p95 29.2) — under the 33.33 ms/frame ceiling. `internal/vp8` (cgo libvpx 1.15.0) + `perf/cmd/vp8bench` + `perf/vp8-transcode-gate.json`. Per-session ceiling 33.33 ms/frame; concurrent-session cap 4.
 
 ### Carried advisories
-- F8 (Phase 8) / F9 (Phase 9): client-decode CPU sits at the browser timer floor and off-main-thread decode is wall-time not a CPU counter — the clean measured transport wins are server-side (marshal/base64 ~6.8×) + ~25% fewer wire bytes. Non-blocking.
+- F8/F9: client-decode CPU sits at the browser timer floor; clean measured transport wins are server-side. Non-blocking.
+- **F10 (Phase 10):** WebP transcode ~44 ms/frame → `--codec webp` is an opt-in (cgo builds), NOT the default. Default stays `jpeg` (0-cost passthrough + cgo-free-fallback safety). See `perf/codec-comparison.md`.
+- **F11 (Phase 11):** the VP8 gate's VP8 byte sizes (~14.8 KB/frame) are CONSERVATIVE — the corpus is a busy *animated* page so P-frames carry large residuals; a static/typical page yields far smaller P-frames. The CPU gate (the actual metric) passed with headroom regardless.
 
 ## Shipped Milestones
 
 - **v1.0 POC** — SHIPPED 2026-07-05, phases 1–7, all 28 v1 requirements verified, security `pass_with_debt`. See `MILESTONES.md`.
+
+## Next Milestone Target
+
+- **v3.0 Session Persistence via Isolated Contexts** — seeded 2026-07-06 (co-driver): Rod incognito/isolated context per session + persist/restore per-user cookies + localStorage to a DB. Seeded, not yet decomposed. See `.planning/research/v3.0-session-persistence-seed.md` + `ROADMAP.md`.
 
 ## Accumulated Context
 
@@ -56,23 +62,26 @@ Decisions are logged in PROJECT.md Key Decisions table. Affecting current (v2.0)
 - v1.0: Stack locked — Go 1.26 + Rod v0.116.2 + coder/websocket v1.8.15 + yaml.v3 + oklog/ulid/v2; stdlib flag + slog.
 - v1.0: Rendering = CDP screencast → JPEG (quality 60–75, FPS cap, latest-wins backpressure); wire format = Option A (JSON + base64) over a single-writer WS.
 - v1.0: SSRF enforced in the browser request path (Rod hijack); rebinding TOCTOU is accepted debt (SPEC §22).
-- **v2.0 LOCKED:** WebRTC **coexists** with the WS/screencast path — WebRTC primary when negotiated, WS binary (Option B) is the always-available fallback. Client negotiates path; server supports both.
-- **v2.0 LOCKED:** Measure-first — every perf change ships with a baseline→after comparison on the same metrics.
-- **v2.0 LOCKED (2026-07-05, user):** cgo is acceptable — the VP8/H264 encoder (libvpx/openh264) and WebP (libwebp) cgo deps are NOT a deploy blocker. Codec choice is a pure encode-CPU-vs-bandwidth/quality tradeoff; no pure-Go-static-binary constraint.
-- v2.0 (research-verified): pion/webrtc v4.2.16 is transport-only (ships no encoder); CDP `startScreencast` emits jpeg/png only → WebRTC = server-side JPEG→VP8 transcode. Bridge is GO on correctness; the only real gate is per-session CPU. See `research/SUMMARY.md`.
+- **v2.0 LOCKED:** WebRTC **coexists** with the WS/screencast path — WebRTC primary when negotiated, WS binary (Option B) is the always-available fallback.
+- **v2.0 LOCKED:** Measure-first — every perf change ships with a baseline→after comparison.
+- **v2.0 LOCKED (2026-07-05, user):** cgo is acceptable — libvpx/libwebp/openh264 deps are NOT a deploy blocker.
+- **Phase 10 (measured):** frame codec default = `jpeg` (passthrough); `webp` opt-in (cgo). No baseline re-capture. First cgo (libwebp) in `internal/codec`, build-tag isolated.
+- **Phase 11 (measured, GO):** JPEG→VP8 transcode fits the budget (streaming p95 26.2 ≤ 33.33 ms/frame). Per-session CPU ceiling = 33.33 ms/frame; concurrent-session cap = 4. WebRTC build greenlit. Second cgo (libvpx) in `internal/vp8`, build-tag isolated. Encoder: realtime CBR, g_threads=1, cpu-used=8 (tunable).
+- v2.0 (research-verified): pion/webrtc is transport-only (no encoder); CDP emits jpeg/png → WebRTC = server-side JPEG→VP8. Only real gate was per-session CPU → now measured GO.
 
 ### Pending Todos
 
-None yet.
+None.
 
 ### Blockers/Concerns (v2.0)
 
-- **WebRTC per-session CPU budget (the one real gate — UNMEASURED):** the JPEG→I420→VP8 transcode is per-frame CPU the v1.0 passthrough never paid. Resolved by the Phase 8 instrumentation harness + a Phase 11 CPU-cost feasibility spike gate BEFORE the full WebRTC build. On single-host hardware the win may only materialize on a real (non-localhost) network — validate bandwidth with `tc netem`.
-- **Invariant preservation:** the transport rework touches the single-writer WS (`internal/server/websocket.go`) and the frame loop (`internal/stream/screencast.go`), and adds per-session PeerConnection/encoder/RTCP-reader goroutines; the single-writer, no-client-DOM-HTML, download-quarantine, and SSRF invariants — plus `SetReadLimit(1<<20)` (commit 17dbe0c) — must be re-verified, not assumed. Dedicated Phase 12.
+- **RESOLVED — libvpx + the CPU gate.** libvpx-dev installed (1.15.0); Phase 11 measured the transcode = GO. The one real gate is cleared.
+- **Phase 12 will add `pion/webrtc`** (transport-only) — new dependency; wire `internal/vp8` output to `WriteSample`.
+- **Invariant preservation:** the transport rework + per-session PeerConnection/encoder/RTCP goroutines mean single-writer WS, no-client-DOM-HTML, download-quarantine, SSRF, and `SetReadLimit(1<<20)` must be re-verified (Phase 14) + the `CGO_ENABLED=0` fallback build check.
 - **pion gotchas (plan-time):** `WriteSample` silently no-ops before negotiation; keyframes need RTCP PLI handling (drain `rtpSender.Read`). See `research/PITFALLS.md`.
 
 ## Session Continuity
 
-Last session: 2026-07-05
-Stopped at: Milestone v2.0 opened — defining requirements next.
-Resume file: None
+Last session: 2026-07-06
+Stopped at: Phase 11 complete + GO. Phase 12 (WebRTC server transcode) next — unblocked. v3.0 milestone target + adaptive-frame-refresh idea seeded in ROADMAP.
+Resume file: .planning/RESUME.md (read first on resume — bench-gap closure plan + Phase 12 pointer)

@@ -1,0 +1,76 @@
+# GlassGate v2.0 — Benchmark Results (index)
+
+Consolidated results for the Streaming Performance & WebRTC milestone. Each row
+links the authoritative artifact; headline numbers are copied here so a reader (or
+a fresh session) gets the picture without re-running. All measurements use the
+committed `perf/corpus/` (48 × 1366×768 CDP JPEGs) + the `perf/cpumsframe` helper
+(warm-up trim + p50/p95, numpy R-7). CPU numbers are single-thread (wall ≈ CPU).
+
+_Last updated: 2026-07-06 (after Phase 11)._
+
+## Reproduce
+
+```
+go run ./perf/cmd/baseline  -corpus perf/corpus -out perf            # Phase 8 baseline
+go run ./perf/cmd/compare   ...                                       # Phase 9 binary vs base64
+go run ./perf/cmd/codec     -corpus perf/corpus -out perf -iters 20  # Phase 10 JPEG vs WebP
+go run ./perf/cmd/vp8bench  -corpus perf/corpus -out perf -iters 30  # Phase 11 VP8 gate
+```
+(vp8bench + the codec cmd's webp path require a cgo build with libwebp + libvpx.)
+
+## Phase 8 — base64/JSON baseline (the frozen yardstick)
+
+- Artifacts: `perf/BASELINE.md`, `perf/baseline-08-base64.json`, `perf/webrtc-budget.{md,json}`.
+- base64/JSON frame encode: **0.017 ms/frame p50 / 0.025 ms/frame p95**.
+- Published WebRTC go/adjust budget: **per-session ceiling 33.33 CPU-ms/frame**
+  (2 cores ÷ 4 sessions ÷ 15 fps).
+
+## Phase 9 — binary WS (Option B) vs base64
+
+- Artifacts: `perf/compare-09-binary-vs-base64.{md,json}`.
+- Headline: **~33% fewer wire bytes** (base64 inflation removed) + server marshal/base64
+  CPU ~**6.8×** lower on the binary path. WS-binary is the always-available fallback.
+
+## Phase 10 — JPEG vs WebP codec (perf **and** quality)
+
+- Artifacts: `perf/codec-comparison.{json,md}`. Reference = decoded corpus JPEG (double-lossy, noted).
+- **Bytes/frame** (mean; webp vs equal-q jpeg re-encode):
+
+  | q  | JPEG B | WebP B | WebP vs JPEG | JPEG SSIM | WebP SSIM | JPEG PSNR | WebP PSNR |
+  |----|--------|--------|--------------|-----------|-----------|-----------|-----------|
+  | 40 | 21,957 | 8,833  | −59.8%       | 0.9994    | 0.9964    | 46.4 dB   | 35.2 dB   |
+  | 70 | 26,131 | 11,612 | −55.6%       | 1.0000    | 0.9966    | 79.5 dB   | 35.3 dB   |
+  | 90 | 31,930 | 23,105 | −27.6%       | 1.0000    | 0.9970    | 69.4 dB   | 35.4 dB   |
+
+  (incumbent JPEG passthrough ships ~16,525 B/frame; webp q70 = 11.6 KB ≈ 30% smaller.)
+- **Encode CPU/frame @q70:** JPEG passthrough **0.00002 ms** · JPEG transcode p50 15.0 / p95 25.1 · **WebP transcode p50 43.7 / p95 69.9**.
+- **Decision:** default stays **jpeg** (0-cost passthrough + cgo-free-fallback safety);
+  **webp is an opt-in** (`--codec webp`, cgo) for bandwidth-constrained deployments. No baseline re-capture.
+
+## Phase 11 — JPEG→VP8 transcode feasibility gate (perf only)
+
+- Artifacts: `perf/vp8-transcode-gate.json`, `internal/vp8`, `perf/cmd/vp8bench`.
+- Encoder: cgo libvpx 1.15.0, realtime CBR, g_threads=1, cpu-used=8, 2000 kbps, 15 fps (tunable).
+- **Transcode CPU/frame (decode+I420+VP8):** streaming p50 18.0 / **p95 26.2** · keyframe upper bound p50 18.3 / p95 29.2.
+- **VP8 bytes/frame:** keyframe 15,612 · P-frame mean 14,759 · overall mean 14,777
+  (CONSERVATIVE — the corpus is a busy *animated* page; a static/typical page yields far smaller P-frames).
+- **Verdict: GO** (streaming p95 26.2 ≤ ceiling 33.33; ~5 sessions achievable @15fps ≥ target 4).
+  Recorded: per-session ceiling 33.33 ms/frame, concurrent-session cap 4 (ROADMAP `gate_result` G-11-webrtc-feasibility).
+
+## Coverage matrix + KNOWN GAPS (to close next)
+
+| Dimension | JPEG | WebP | VP8 |
+|---|---|---|---|
+| Encoded bytes | ✅ | ✅ | ✅ |
+| Encode/transcode CPU | ✅ | ✅ | ✅ |
+| **Quality (SSIM/PSNR)** | ✅ | ✅ | ❌ **GAP #1** |
+| **Glass-to-glass latency (real link)** | ❌ | ❌ | ❌ **GAP #2** |
+
+- **GAP #1 — VP8 perceptual quality.** No SSIM/PSNR on VP8 output yet, so there is no
+  apples-to-apples quality-per-byte comparison of VP8 vs JPEG/WebP at matched bitrate.
+  **To close:** add a cgo VP8 decoder (`vpx_codec_vp8_dx`) to `internal/vp8`, then extend
+  `perf/cmd/codec` to encode a still as VP8 (keyframe) at matched bytes, decode it, and
+  run `perf/imgquality` → a 3-way (JPEG/WebP/VP8) matched-bitrate quality+size+CPU table.
+- **GAP #2 — cross-transport glass-to-glass latency** (WS-base64 / WS-binary / WebRTC).
+  Deferred to Phase 13 (RTC-05, "falsifiable latency"): needs a live WebRTC client. The
+  PERF-04 latency hook + `tc netem` harness (Phase 8) already exist to drive it.
