@@ -167,7 +167,7 @@ Plans:
 Plans:
 - [x] 14-01: invariant re-verification suite (across transports) + six-trigger leak matrix (incl. crash path) + `CGO_ENABLED=0` fallback-build check + SPEC §20 regression pass
 
-### 🚧 v3.0 Session Persistence via Isolated Contexts (Phases 15–20)
+### ✅ v3.0 Session Persistence via Isolated Contexts (Phases 15–20) — SHIPPED 2026-07-07
 
 **Milestone goal:** Give each session a clean isolated browser context, and persist per-user browser state (cookies + per-origin localStorage) to an **encrypted SQLite** store keyed by an opaque **restore token**, so a returning user's session is restored — **persistence off by default** (no key → the ephemeral POC posture is unchanged). Locked: identity = restore-token (no accounts); storage = SQLite (pure-Go) + app-level AES-256-GCM (fresh nonce per record, key out-of-band); breadth = cookies + per-origin localStorage; Rod error-returning API. The v1.0/v2.0 safety invariants MUST survive the rework. **An independent roadmap red-team pre-mortem (2026-07-06) is folded into the requirements + success criteria below** (2 BLOCKER + 9 MAJOR + 3 MINOR — origin-tracking, all-origin capture APIs, the graceful-capture discriminator, restore/kiosk sequencing, the 16→16/17 split, nonce-per-record, off-by-default posture, and the Phase-15 net-new criterion).
 
@@ -260,7 +260,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 20-01: invariant re-verification (both paths, both build legs, `-race`) + six-trigger leak matrix (named snapshot goroutine + DB handles + context metric per arch) + SPEC §20 regression pass
+- [x] 20-01: invariant re-verification (both paths, both build legs, `-race`) + six-trigger leak matrix (named snapshot goroutine + DB handles + context metric per arch) + SPEC §20 regression pass
 
 ## Progress
 
@@ -287,7 +287,7 @@ Plans:
 | 17. Persistence Integration & Lifecycle | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 18. Encrypted Persistent Store | v3.0 | 3/3 | Complete | 2026-07-06 |
 | 19. Persistence Threat Model & Hardening | v3.0 | 2/2 | Complete | 2026-07-06 |
-| 20. Invariant Re-verification & Leak Audit | v3.0 | 0/1 | Not started | — |
+| 20. Invariant Re-verification & Leak Audit | v3.0 | 1/1 | Complete | 2026-07-07 |
 
 ## Future Optimizations (for discussion — not scheduled)
 

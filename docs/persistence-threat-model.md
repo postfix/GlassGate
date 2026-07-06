@@ -49,6 +49,9 @@ is a documented operator decision that introduces the risks below.
    sessions. **Mitigated by persistence:** a crashed session's state is restorable from the last snapshot /
    teardown capture. **Residual:** the live (unsnapshotted) delta is lost (last-snapshot-wins). Process mode
    (selectable) preserves 1-crash=1-session isolation for operators who prioritize it.
+   The shared `--user-data-dir` is **process-scoped** (not per-session); incognito contexts provide
+   in-memory cookie/localStorage/cache isolation, so no per-session credential data persists to it.
+   The dir is removed at `Shared.Close` (server shutdown).
 4. **Nonce management.** Fresh 96-bit `crypto/rand` nonce per record. GCM random-nonce safety is ~2^32
    messages/key (NIST SP 800-38D); far beyond this single-node appliance's write volume (periodic snapshots
    + graceful teardowns). **Residual:** none at this scale; a materially higher write rate would need a

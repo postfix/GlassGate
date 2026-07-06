@@ -59,7 +59,7 @@ type Config struct {
 type PersistenceConfig struct {
 	DBPath    string   `yaml:"db_path"`
 	KeyFile   string   `yaml:"key_file"`
-	TTL       Duration `yaml:"ttl"`
+	TTL       Duration `yaml:"ttl"` // 0 = no DB purge; but the ggrt cookie MaxAge=0 becomes a session cookie (browser-close-scoped), so set TTL>0 for a persistent cookie.
 	MaxStates int      `yaml:"max_states"`
 	// CookieSecure sets the Secure flag on the restore-token (ggrt) cookie. Off
 	// by default for the http-localhost POC (a Secure cookie is dropped over
