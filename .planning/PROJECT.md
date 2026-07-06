@@ -36,43 +36,47 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v2.0 Streaming Performance & WebRTC
+## Milestones: v2.0 SHIPPED · v3.0 next
 
-**Goal:** Cut streaming latency, bandwidth, and CPU on a measured, incremental
-path — binary WS frame transport and codec tuning — then land a full WebRTC media
-pipeline as the high-performance primary streaming path, with the WS transport
-retained as a robust always-available fallback.
+**v2.0 Streaming Performance & WebRTC — SHIPPED 2026-07-06.** Cut streaming
+latency/bandwidth/CPU on a measured, incremental path (binary WS transport + codec
+tuning) and landed a **coexisting WebRTC VP8 media pipeline** — the high-performance
+primary when negotiated, with the WS transport retained as the always-available
+fallback. Proven end-to-end in a real browser. See `MILESTONES.md`,
+`MILESTONE-AUDIT.md` (verdict COMPLETE), `MILESTONE-SECURITY-REVIEW.md`
+(`pass_with_debt`), and `perf/BENCHMARKS.md`.
 
-**Target features:**
-- Perf instrumentation + baseline (frame latency, bandwidth, dropped frames, encode/decode CPU) — the yardstick for every change
-- Binary frame transport (SPEC §11 Option B: JSON metadata + binary JPEG payload) — replaces base64; becomes the permanent fallback path
-- Codec tuning (WebP vs JPEG, quality/FPS defaults) — bandwidth-vs-fidelity
-- Full WebRTC streaming (pion/webrtc, CDP-screencast→media-track bridge, ICE/SDP negotiated over the existing WS) — primary high-perf path
+**Locked decisions honored (v2.0):** WebRTC coexists (primary negotiated, WS binary
+fallback); measure-first (every change baselined); cgo acceptable but build-tag
+isolated so the `CGO_ENABLED=0` WS/JPEG fallback stays shippable; WebRTC =
+server-side JPEG→VP8 (pion transport-only).
 
-**Locked decisions:**
-- WebRTC **coexists** with the WS/screencast path: WebRTC is primary when negotiated; WS binary (Option B) is the always-available fallback. Client negotiates path; server supports both.
-- Measure-first: no "faster" claim ships without a baseline→after comparison on the same metrics.
-- v1.0 invariants MUST survive the transport rework: no target HTML in the client DOM, SSRF guard, download quarantine, single-writer WS discipline.
+**Next target: v3.0 Session Persistence via Isolated Contexts** — seeded, **not yet
+decomposed** (Rod incognito context per session + persist/restore per-user cookies +
+per-origin localStorage to a DB). Security-relevant (credential-bearing store; needs
+an identity/auth story). See `.planning/research/v3.0-session-persistence-seed.md`.
 
 ## Requirements
 
 ### Validated
 
-All 28 v1 POC requirements shipped and verified in **v1.0** (2026-07-05); the 11
-SPEC §20 MVP acceptance criteria all pass. See `MILESTONES.md` and
-`MILESTONE-AUDIT.md`. Sessions & lifecycle, rendering/streaming, navigation +
-SSRF safety, input forwarding, server-side download quarantine, structured
-logging, and file/CLI config are all validated against the code.
+All 28 v1 POC requirements shipped + verified in **v1.0** (2026-07-05); the 11 SPEC
+§20 MVP acceptance criteria pass. Sessions & lifecycle, rendering/streaming,
+navigation + SSRF safety, input forwarding, server-side download quarantine,
+structured logging, and file/CLI config are validated against the code.
+
+All **20 v2.0 requirements** (PERF-01..05, XPORT-01..05, CODEC-01..03, RTC-01..05,
+INV-01..02) shipped + verified in **v2.0** (2026-07-06) — see `REQUIREMENTS.md`
+traceability + `MILESTONE-AUDIT.md`: perf instrumentation + committed baseline,
+binary WS transport (~33% fewer bytes), codec tuning (jpeg default / webp opt-in),
+the coexisting WebRTC VP8 pipeline (primary + WS fallback, measured ~9 ms/frame
+receive latency), and the v1.0 invariants re-verified across the rework (both build
+legs, `-race`).
 
 ### Active
 
-v2.0 (Streaming Performance & WebRTC) — formalized with REQ-IDs in `REQUIREMENTS.md`:
-
-- [ ] Instrument streaming performance (latency, bandwidth, dropped frames, encode/decode CPU) and capture a baseline
-- [ ] Binary frame transport (SPEC §11 Option B) replacing base64, retained as the WS fallback path
-- [ ] Codec tuning: evaluate WebP vs JPEG and quality/FPS defaults
-- [ ] Full WebRTC streaming path (pion/webrtc) coexisting with the WS transport as the negotiated high-perf primary
-- [ ] Preserve all v1.0 invariants (no client-DOM HTML, SSRF guard, download quarantine, single-writer WS) across the transport rework
+None — between milestones. Next: **v3.0 Session Persistence** (seeded, awaiting
+intake / decomposition / red-team).
 
 ### Out of Scope (POC)
 
@@ -133,4 +137,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-05 — v1.0 POC shipped; v2.0 Streaming Performance & WebRTC milestone opened.*
+*Last updated: 2026-07-06 — v2.0 Streaming Performance & WebRTC SHIPPED (WebRTC primary + WS fallback); v3.0 Session Persistence is the next (seeded) target.*

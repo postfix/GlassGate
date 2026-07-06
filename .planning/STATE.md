@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
-status: executing
-stopped_at: Phase 13 complete + verified (RTC-04/05; WebRTC signaling over WS + client <video> + fallback, real-browser E2E, latency GAP #2 addressed). Phase 14 (Invariant Re-verification & Leak Audit) next — the final v2.0 phase.
-last_updated: "2026-07-06T13:25:00.000Z"
-last_activity: "2026-07-06 - Phase 13 complete: server-offer WS signaling + Connected-gated sink swap + browser RTCPeerConnection/<video> + WS fallback + --webrtc CLI; real headless-Chromium E2E renders live VP8; Go-pion-over-WS E2E decodes VP8; WebRTC jitter-buffer latency ~9ms/frame @13fps recorded (GAP #2). Fixed 2 engine bugs (frame-cache replay, adaptive encoder)."
+status: milestone_complete
+stopped_at: v2.0 Streaming Performance & WebRTC SHIPPED (2026-07-06) — WebRTC primary + WS fallback; all 20 requirements verified; security pass_with_debt; MILESTONE-AUDIT verdict COMPLETE. Next: v3.0 Session Persistence intake/decomposition.
+last_updated: "2026-07-06T14:15:00.000Z"
+last_activity: "2026-07-06 - v2.0 CLOSED: Phase 14 invariant re-verification + six-trigger leak matrix green (both build legs, -race); security review (2 findings fixed in-milestone, 3 accepted SPEC §22 debt); docs/ refreshed; MILESTONE-AUDIT + MILESTONES + PROJECT + REQUIREMENTS updated."
 progress:
   total_phases: 7
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 14
-  completed_plans: 13
-  percent: 86
+  completed_plans: 14
+  percent: 100
 ---
 
 # Project State
@@ -19,23 +19,25 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-05)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** Milestone v2.0 — Streaming Performance & WebRTC (Phases 8–13 done; next: Phase 14 Invariant Re-verification & Leak Audit — the final phase).
+**Current focus:** Between milestones — v2.0 Streaming Performance & WebRTC SHIPPED (phases 8–14). Next target: v3.0 Session Persistence (seeded, not decomposed).
 
 ## Current Position
 
-Phase: 14 of 14 — Not started (next up, final v2.0 phase)
-Plan: 14-01 authored (ready_for_execution)
-Status: Phases 8–13 complete + verified. WebRTC ships end-to-end: server transcode+lifecycle (12), signaling+client+latency (13). Real-browser smoke renders live VP8; `--webrtc=false` falls back to the WS canvas. pion/webrtc v4.2.16; both build legs green.
-Last activity: 2026-07-06 - Phase 13 complete + verified
+Milestone: v2.0 — SHIPPED + closed 2026-07-06 (all 7 phases 8–14 complete + verified)
+Status: WebRTC ships end-to-end (primary + WS fallback) — proven in a real browser + a Go-pion-over-WS E2E; v1.0 invariants re-verified across the rework (both build legs, `-race`); security `pass_with_debt`; docs refreshed.
+Last activity: 2026-07-06 - v2.0 closed
 
-Total Phases (v2.0): 7 (phases 8–14)
-Completed Phases (v2.0): 6
+Total Phases (v2.0): 7 (phases 8–14) — all complete
 
-Progress: [█████████░] 86% (6/7 v2.0 phases)
+Progress: [██████████] 100% (7/7 v2.0 phases)
 
 ## ▶ Next Up
 
-**Phase 14: Invariant Re-verification & Leak Audit** (final) — re-verify every v1.0 safety invariant survived the transport rework (single-writer WS `-race`, UI-01 no remote HTML, download quarantine, SSRF SEC-01, `SetReadLimit`, `CGO_ENABLED=0` fallback build+stream) and run a six-trigger leak matrix across all three transports (base64/ws-binary/WebRTC) incl. the crash→Close→stopWebRTC path; no SPEC §20 regression. Then milestone close (security review + docs + MILESTONE-AUDIT). CONTEXT + plan 14-01 authored (`.planning/phases/14-*`).
+**v3.0 Session Persistence via Isolated Contexts** (seeded, not decomposed). Run
+milestone intake → decomposition → red-team (`/anvil-new-milestone`, or discuss
+first). Security-relevant: a credential-bearing store (persisted cookies +
+localStorage) that needs an identity/auth story. Seed:
+`.planning/research/v3.0-session-persistence-seed.md`.
 
 ### Phase 11 gate result (parameterizes 12–13)
 - **GO.** Measured JPEG→VP8 transcode: streaming p50 18.0 / **p95 26.2 ms/frame** (keyframe upper bound p95 29.2) — under the 33.33 ms/frame ceiling. `internal/vp8` (cgo libvpx 1.15.0) + `perf/cmd/vp8bench` + `perf/vp8-transcode-gate.json`. Per-session ceiling 33.33 ms/frame; concurrent-session cap 4.
@@ -49,6 +51,7 @@ Progress: [█████████░] 86% (6/7 v2.0 phases)
 ## Shipped Milestones
 
 - **v1.0 POC** — SHIPPED 2026-07-05, phases 1–7, all 28 v1 requirements verified, security `pass_with_debt`. See `MILESTONES.md`.
+- **v2.0 Streaming Performance & WebRTC** — SHIPPED 2026-07-06, phases 8–14, all 20 requirements verified, security `pass_with_debt` (2 findings fixed in-milestone). Coexisting WebRTC VP8 (primary) + WS (fallback), measured. See `MILESTONES.md` + `MILESTONE-AUDIT.md`.
 
 ## Next Milestone Target
 
