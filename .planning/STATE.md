@@ -1,9 +1,9 @@
 ---
 gsd_state_version: 1.0
 status: milestone_active
-stopped_at: "Phase 24 complete (Adaptive Video-Mode Switch, ADAPT-01) 2026-07-08 — pure-Go hysteresis videoModeController (internal/server/video_mode.go): recent-window produced-FPS (sink-independent) + delta-only changed-tile-area EWMA feed a two-state {tile,video} machine (enter needs BOTH fps+area for EnterDwell; exit on EITHER for ExitDwell; no flap). onEnter server-initiates the tile->WebRTC hand-off (reuses webrtcSignaler.start; readLoop rejects client webrtc-steal on tile, D-02); onExit reverts + ForceKeyframe; ErrAtCapacity/disabled/no-cgo -> latches unavailable, stays on tile, no storm. Client handleVideoMode toggles canvas<->video (reuses tested Phase-13 display). Both ROADMAP criteria proven (real pion -race negotiation hand-off/revert test + ErrAtCapacity both legs). Metrics-off-by-default correctness fix (live recorder for tile+webrtc). Engineer worker cancelled at 38m near completion; lead finalized gofmt + re-verified both legs + authored SUMMARY. QA verdict pass_with_debt (O24-1: new client glue lacks an executing regression test — tracked for milestone-close). Committed. Next: discuss-phase-25 (Measured Comparison & Default-Transport Decision)."
-last_updated: "2026-07-08T02:30:00.000Z"
-last_activity: "2026-07-08 - phase 24 Adaptive Video-Mode Switch executed (worker cancelled near done; lead-finalized) + QA pass_with_debt (O24-1 tracked); committed; autonomous run continuing to phase 25"
+stopped_at: "PAUSED for context clear 2026-07-08 (co-driver request) — v4.0 phases 21-24 BUILT + COMMITTED + QA-verified; Phase 25 (Measured Comparison & Default-Transport Decision) FULLY PLANNED (25-CONTEXT + 25-01 harness plan + 25-02 decision plan authored; ε/Z/W+CPU criteria PINNED) but NOT executed. Resume (fresh context): execute 25-01 (perf/cmd/tilecompare -> committed perf/tile-comparison.{json,md}) -> QA -> 25-02 (apply pinned criteria -> PENDING CO-DRIVER RATIFICATION of the shipped-default-transport posture: tile-default vs selectable-non-default) -> Phase 26 (invariant re-verify + leak audit, incl. the 1MB-envelope large-viewport bound) -> milestone close (security review + docs + MILESTONE-AUDIT + close debt O24-1). See RESUME.md. Worker note: split large phases into <~40min engineer dispatches (workers were cancelled at ~40-47min near completion on phases 23/24; lead finalized)."
+last_updated: "2026-07-08T03:00:00.000Z"
+last_activity: "2026-07-08 - phases 21-24 built+committed+QA-verified; Phase 25 fully planned; PAUSED for context clear at the co-driver's request"
 progress:
   total_phases: 26
   completed_phases: 24
@@ -19,33 +19,29 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-07)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — Phase 24 (Adaptive Video-Mode Switch) COMPLETE + QA pass_with_debt; next is Phase 25 (Measured Comparison & Default-Transport Decision).
+**Current focus:** v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — phases 21-24 built + QA-verified + committed; Phase 25 fully PLANNED; PAUSED for a context clear. Next (fresh context): execute Phase 25.
 
 ## Current Position
 
-Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — IN PROGRESS (24/26 phases done). v1.0, v2.0, v3.0 SHIPPED.
-Status: Phase 24 (Adaptive Video-Mode Switch, ADAPT-01) executed + independently QA-verified pass_with_debt. The tile transport now adaptively hands off to WebRTC/VP8 on detected video (hysteresis, no flap, real pion -race negotiation proof) and stays on tile when WebRTC is unavailable (ErrAtCapacity, stable, no storm). Tracked debt O24-1: the new client display-switch glue (~6 lines) has no executing regression test (server side fully proven; client reuses tested Phase-13 display) — to close before ship.
-Last activity: 2026-07-08 — phase 24 complete (QA pass_with_debt); autonomous run continuing to phase 25.
+Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — IN PROGRESS (24/26 built; Phase 25 planned). v1.0, v2.0, v3.0 SHIPPED.
+Status: **PAUSED for context clear (co-driver request).** Phases 21-24 (measurement gate → tile Sink core → end-to-end wire/compositor/negotiation → adaptive video-mode switch) are built, independently QA-verified, and committed. Phase 25 (measured comparison + default-transport decision) is fully planned with pinned numeric criteria, ready to execute in a fresh context. The tile transport works end-to-end in a real browser (pixel-correct + crisper than ws-binary, no-freeze convergence proven) and adaptively hands off to WebRTC on detected video.
+Last activity: 2026-07-08 — phases 21-24 done; Phase 25 planned; paused for context clear.
 
-## ▶ Next Up
+## ▶ Next Up (fresh context — see RESUME.md for the full handoff)
 
-**Phase 25: Measured Comparison & Default-Transport Decision** — discuss → plan → execute → verify.
-The milestone's central falsifiable claim: on the docs/benches.md methodology, measure tile vs ws-binary
-vs WebRTC across the four regimes (bytes under netem — tile-vs-WebRTC reported honestly; server encode+hash
-CPU; worst-case client decode+composite CPU; text SSIM; glass-to-glass nav latency; no-freeze drop-convergence),
-commit a baseline record, then a documented numeric default-transport `decision`/`gate_result` (SSIM ≥ ws-binary
-by ≥ε, partial-repaint bytes win ≥Z%, convergence under ≥W% loss, within the CPU ceiling → default; else a
-selectable non-default tier). Requirements: PERF-06, PERF-07. NOTE: netem is unavailable on this host
-(programmatic drops + honest caveat, per the perf pattern).
+**Phase 25: Measured Comparison & Default-Transport Decision** — execute 25-01 (comparison
+harness → committed baseline) → QA → 25-02 (apply the pinned ε/Z/W+CPU criteria → **PENDING
+CO-DRIVER RATIFICATION** of the shipped-default posture: tile-default vs selectable-non-default
+coexisting tier — a product change, do NOT flip unilaterally). Then Phase 26 (invariant
+re-verify + leak audit) → milestone close (security review + docs + MILESTONE-AUDIT + close O24-1).
 
 **Tracked for milestone-close / audit (non-blocking):**
-1. Debt O24-1 (Phase-24 QA): new client video_mode display-switch glue has no executing regression test —
-   add a lightweight client-reaction test (inject video_mode:true/false; assert PC-prep + canvas↔video toggle
-   + tile-restore via a telemetry flag; no real media) before ship.
-2. The per-frame tile envelope's 1 MB fit is proven only at the default 1366×768 viewport (319 KiB); a very
-   large resized viewport could exceed the client SetReadLimit(1<<20) on a full-tile frame — verify/bound in Phase 26.
-3. Pre-existing repo-wide gofmt-version drift (Go 1.26 re-aligns untouched committed files:
-   navigation.go, persistence/*, session/*_test.go) — candidate milestone-close hygiene sweep.
+1. Debt O24-1 (Phase-24 QA): new client video_mode display-switch glue has no executing
+   regression test — add a lightweight client-reaction test before ship.
+2. The per-frame tile envelope's 1 MB fit is proven only at the default 1366×768 viewport
+   (319 KiB); a very large resized viewport could exceed client SetReadLimit(1<<20) — verify in Phase 26.
+3. Pre-existing repo-wide gofmt-version drift (Go 1.26 re-aligns untouched committed files) —
+   candidate milestone-close hygiene sweep.
 
 ## v4.0 Decomposition Summary (2026-07-07)
 
@@ -66,6 +62,6 @@ numeric gates (M5), decoded-image tile encoder (M6). See `REQUIREMENTS.md`, `ROA
 - **v3.0 Session Persistence via Isolated Contexts** — SHIPPED 2026-07-07 (phases 15–20).
 
 ## Session Continuity
-Last session: 2026-07-07. Decomposed v4.0 (requirements + roadmap authored in-band; independent
-roadmap red-team pre-mortem run + folded). Working tree: v4.0 planning artifacts + the uncommitted
-keyframe-fix are all uncommitted (co-driver drives commits).
+Last session (2026-07-08): autonomous run drove v4.0 phases 21-24 (each discuss→plan→execute→
+verify→commit, with independent QA + gap-routing), planned Phase 25, and paused for a context
+clear. Commit trail in RESUME.md.
