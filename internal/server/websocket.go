@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/postfix/GlassGate/internal/browser"
 	"github.com/postfix/GlassGate/internal/input"
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/session"
@@ -126,8 +127,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			sess.SetStreamStop(stop)
 		}
 		// Kiosk: navigate to the configured start URL (default https://www.bbc.com).
+		// Every connect (first connect AND every reconnect) re-navigates here,
+		// so this fires on the reconnect path too.
 		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" {
-			go sess.Navigate(s.cfg.Server.StartURL)
+			s.navigateWithWatchdog(sess, id, s.cfg.Server.StartURL)
 		}
 	}
 
@@ -160,6 +163,37 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		// No grace configured: close immediately (legacy Phase 2 behavior).
 		s.mgr.Close(id)
 	}
+}
+
+// navigateWithWatchdog runs sess.Navigate(url) in its own goroutine — exactly
+// the fire-and-forget `go sess.Navigate(url)` it replaces — and races it
+// against a timer set to browser.NavTimeout + s.navigateOverrunGrace.
+// browser.Navigate already bounds its own CDP work internally (SPEC §7); this
+// is a purely OUTER, observational watchdog for the case where that internal
+// bound is never reached at all. During UAT a connect-triggered navigate was
+// observed stuck showing "navigating" for 7+ minutes while the server emitted
+// NOT ONE log line, making the hang invisible to an operator (session.Navigate
+// only pushes WS status messages; it never logs). Go cannot force-cancel a
+// goroutine blocked inside a foreign call, so this does NOT un-stick
+// Navigate — it only guarantees a future hang leaves an operator-visible
+// trace instead of a session that silently stops updating forever.
+func (s *Server) navigateWithWatchdog(sess *session.Session, sessionID, url string) {
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sess.Navigate(url)
+	}()
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(browser.NavTimeout + s.navigateOverrunGrace):
+			s.log.Warn("connect-time navigate exceeded its timeout budget with no completion; session is likely stuck",
+				slog.String("session_id", sessionID),
+				slog.String("url", url),
+				slog.Duration("elapsed", time.Since(start)))
+		}
+	}()
 }
 
 // writePump is the single-writer goroutine — the ONLY code that ever calls

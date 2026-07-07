@@ -24,7 +24,7 @@ streaming:
 
 webrtc:
   enabled: true              # negotiated high-perf VP8 path; coexists with the WS fallback
-  bitrate_kbps: 2000         # per-session VP8 target bitrate (Phase-11 gate incumbent)
+  bitrate_kbps: 6000         # per-session VP8 target bitrate (raised 2026-07-07 from the Phase-11 gate's 2000 incumbent: real quantization artifacts under sustained scroll motion, see docs/benches.md)
   keyframe_interval_sec: 2   # max seconds between keyframes (also on connect / RTCP PLI)
   max_sessions: 4            # enforced concurrent-WebRTC cap; over-cap sheds to ws-binary
   keepalive_interval: "1s"   # re-encode cadence so a static page's stream stays live
@@ -43,3 +43,12 @@ security:
   allowed_schemes:
     - "http"
     - "https"
+
+debug:
+  # Off by default. When true, exposes a RAW, credential-bearing view of each
+  # session's persisted state (cookies + localStorage values) at
+  # /debug/persistence and the /debug/ HTML panel — for local UAT/debugging
+  # only. This deliberately weakens the "never exposed to client or logged"
+  # posture BrowserState otherwise holds (see internal/browserstate). Never
+  # enable on a shared or network-exposed host.
+  enabled: false

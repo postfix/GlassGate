@@ -91,9 +91,9 @@
   // --- Binary-decode CPU aggregate (Phase 9, F8 floor-robust) --------------
   // The __ggMetrics per-frame decode timings sit at the ~0.1ms performance.now()
   // resolution floor (finding F8). For the ws-binary path we ALSO keep a running
-  // sum of createImageBitmap decode wall-time + a frame count, so the harness can
-  // report a FLOOR-ROBUST aggregate (totalMs / count): averaging many quantized
-  // samples recovers a sub-floor mean. Two scalars — never grows unbounded. Read
+  // sum of decode wall-time + a frame count, so the harness can report a
+  // FLOOR-ROBUST aggregate (totalMs / count): averaging many quantized samples
+  // recovers a sub-floor mean. Two scalars — never grows unbounded. Read
   // out-of-band like __ggMetrics; injects no DOM (UI-01).
   const ggDecodeAgg = { totalMs: 0, count: 0 };
   window.__ggDecodeAgg = ggDecodeAgg;
@@ -101,11 +101,30 @@
     ggDecodeAgg.totalMs += ms;
     ggDecodeAgg.count += 1;
   }
+  // bytesToBase64 converts a raw byte buffer to a base64 string for the
+  // ws-binary decode path (UAT finding, 2026-07-07 — see docs/benches.md
+  // "Client decode cost"): decoding via a data: URI + Image measures ~14x
+  // faster end-to-end than createImageBitmap(Blob) for a typical ~16KB frame
+  // (0.2ms vs ~3ms, INCLUDING this encode step), because data: URIs are
+  // parsed inline by the renderer while Blob/blob:-URL-based decode (whether
+  // via createImageBitmap OR Image+createObjectURL — both measured equally
+  // slow) routes through Chromium's Blob-registry/URL-loader machinery. This
+  // trades createImageBitmap's off-main-thread decode for a fast on-main-
+  // thread one; at ~0.2ms/frame @15fps (~3ms/sec of main-thread time) that is
+  // a clear net win. Chunked (32K chars) to stay well under
+  // String.fromCharCode.apply's call-stack argument limit for larger frames.
+  const B64_CHUNK = 0x8000;
+  function bytesToBase64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += B64_CHUNK) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + B64_CHUNK));
+    }
+    return btoa(binary);
+  }
   // The wire format this client negotiated (read out-of-band by the harness to
-  // prove the caps handshake): null until caps arrives, then "ws-binary" (this
-  // client can decode off the main thread) or "ws-base64" (the fallback).
-  // UI-01-safe: read-only telemetry, no DOM injection.
-  window.__ggTransport = null;
+  // prove the caps handshake): null until caps arrives, then "ws-binary" or
+  // "ws-base64" (the fallback). UI-01-safe: read-only telemetry, no DOM
+  // injection.
 
   // --- WebSocket ------------------------------------------------------------
   const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -239,12 +258,15 @@
   // --- Capability handshake + binary decode (Phase 9, T1/T2 / XPORT-05) -----
   // handleCaps reacts to the server's connect-time caps control message
   // ({type:"caps", binary, base64, webrtc, ...}). We select the binary wire
-  // format ONLY when the server offers it AND this browser can decode off the
-  // main thread (createImageBitmap) — otherwise we stay on the base64 "frame"
-  // path (no select needed). Forward-compatible per the handshake discipline:
-  // unknown caps keys (webrtc, future codecs) are ignored, never a hard-fail.
+  // format whenever the server offers it: decoding no longer needs
+  // createImageBitmap (see bytesToBase64's doc comment — the binary payload is
+  // re-encoded to base64 and decoded via the same Image/data-URI path as the
+  // base64 transport, universally supported), so there is no meaningful
+  // capability gate left to check. Forward-compatible per the handshake
+  // discipline: unknown caps keys (webrtc, future codecs) are ignored, never a
+  // hard-fail.
   function handleCaps(msg) {
-    if (msg.binary === true && typeof createImageBitmap === "function") {
+    if (msg.binary === true) {
       window.__ggTransport = "ws-binary";
       send({ type: "select_transport", mode: "ws-binary" });
     } else {
@@ -278,14 +300,19 @@
     };
   }
 
-  // handleBinaryFrame decodes the raw-JPEG MessageBinary payload paired with the
-  // frame_meta that preceded it. Decode is OFF the main thread via
-  // createImageBitmap(Blob) (UI-01: image decode, never innerHTML); the decoded
-  // bitmap is painted in a rAF like the base64 path. It feeds the SAME
-  // __ggMetrics latency hook (seq/serverTS/arrival/rendered) so latency stays
-  // measurable across the wire change (PERF-04), shares the stale-seq drop +
-  // grow-only canvas resize with the base64 path, and accumulates decode
-  // wall-time for the F8 floor-robust aggregate.
+  // handleBinaryFrame decodes the raw-JPEG MessageBinary payload paired with
+  // the frame_meta that preceded it. Decode is via the SAME base64 data-URI +
+  // Image path as the base64 transport (UAT finding, 2026-07-07 — see
+  // bytesToBase64's doc comment above and docs/benches.md "Client decode
+  // cost"): measured ~14x faster end-to-end than the prior
+  // createImageBitmap(Blob) decode for a typical frame, because data: URIs
+  // are parsed inline while Blob-based decode (createImageBitmap OR
+  // Image+createObjectURL — both measured equally slow) routes through
+  // Chromium's Blob-registry/URL-loader machinery. Feeds the SAME __ggMetrics
+  // latency hook (seq/serverTS/arrival/rendered) so latency stays measurable
+  // across the wire change (PERF-04), shares the stale-seq drop + grow-only
+  // canvas resize with the base64 path, and accumulates decode wall-time for
+  // the F8 floor-robust aggregate.
   function handleBinaryFrame(buf) {
     const meta = pendingMeta;
     pendingMeta = null;
@@ -305,24 +332,22 @@
       }
     }
     const decodeStart = performance.now();
-    createImageBitmap(new Blob([buf], { type: "image/" + (meta.format || "jpeg") })).then(
-      (bitmap) => {
-        // Off-main-thread decode done: record its wall-time for the floor-robust
-        // aggregate (F8), then paint in a rAF so 'rendered' tracks paint cadence.
-        recordDecode(performance.now() - decodeStart);
-        requestAnimationFrame(() => {
-          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-          const rendered = performance.now();
-          if (typeof bitmap.close === "function") {
-            bitmap.close(); // release the decoded bitmap promptly
-          }
-          recordFrameTiming(meta.seq, meta.ts, meta.arrival, rendered);
-        });
-      },
-      () => {
-        // Decode failed (corrupt/partial JPEG): drop this frame, keep streaming.
-      },
-    );
+    const img = new Image();
+    img.onload = () => {
+      // Decode done: record its wall-time for the floor-robust aggregate (F8),
+      // then paint in a rAF so 'rendered' tracks paint cadence, matching the
+      // base64 path's drawFrame exactly.
+      recordDecode(performance.now() - decodeStart);
+      requestAnimationFrame(() => {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const rendered = performance.now();
+        recordFrameTiming(meta.seq, meta.ts, meta.arrival, rendered);
+      });
+    };
+    img.onerror = () => {
+      // Decode failed (corrupt/partial JPEG): drop this frame, keep streaming.
+    };
+    img.src = "data:image/" + (meta.format || "jpeg") + ";base64," + bytesToBase64(new Uint8Array(buf));
   }
 
   // --- WebRTC (Phase 13, RTC-04/RTC-05) -------------------------------------
@@ -414,7 +439,16 @@
 
   function showVideo() {
     if (video) video.style.display = "block";
-    if (canvas) canvas.style.display = "none";
+    // The canvas MUST stay display:block (never "none"): it is the element
+    // every mouse listener below is bound to (mousemove/down/up/wheel), and
+    // a display:none element is removed from hit-testing entirely — a click
+    // landing on the video (pointer-events:none, see style.css's #rtcvideo
+    // comment: "mouse input passes through to the canvas underneath") would
+    // fall through to nothing instead of the canvas, silently swallowing
+    // every click/scroll while WebRTC is active (found via UAT: "in-page
+    // navigation doesn't work" — links never receive the click at all).
+    // The now-covered canvas keeps receiving frames/input harmlessly; the
+    // opaque, full-size video (z-index above it) is all the user ever sees.
     setStatus("connected (webrtc)");
   }
 

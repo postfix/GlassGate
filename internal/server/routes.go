@@ -51,6 +51,19 @@ func (s *Server) routes() {
 	if s.cfg.Metrics.Enabled {
 		s.mux.HandleFunc("GET /debug/metrics", s.handleDebugMetrics)
 	}
+	// Session-debug panel (raw persisted cookies/localStorage per session).
+	// Registered ONLY when explicitly enabled (config.DebugConfig, --debug),
+	// and ONLY under the random s.debugToken path segment minted once at
+	// startup (New) — this exposes exactly what
+	// internal/browserstate.BrowserState's own doc comment says MUST NOT be
+	// exposed to the client, so unlike /debug/metrics above it does not even
+	// get a well-known path: with debug off there is no route at all (404);
+	// with debug on, the path itself is an unguessable 192-bit token, not
+	// just a flag gate.
+	if s.cfg.Debug.Enabled {
+		s.mux.HandleFunc("GET /debug/"+s.debugToken+"/persistence", s.handleDebugPersistence)
+		s.mux.HandleFunc("GET /debug/"+s.debugToken+"/", s.handleDebugPanel)
+	}
 }
 
 // handleIndex is the kiosk entry point (SPEC §2): GET / creates a new session
@@ -208,4 +221,92 @@ func (s *Server) handleDebugMetrics(w http.ResponseWriter, _ *http.Request) {
 	if err := json.NewEncoder(w).Encode(out); err != nil {
 		s.log.Error("encode debug metrics failed", "err", err)
 	}
+}
+
+// debugCookie is one cookie in the GET /debug/persistence response, mapped
+// from proto.NetworkCookieParam (internal/browserstate.BrowserState.Cookies).
+// Includes the raw Value — see handleDebugPersistence's doc comment for why
+// that is a deliberate, gated trade-off rather than an oversight.
+type debugCookie struct {
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+	Domain   string `json:"domain"`
+	Path     string `json:"path"`
+	Secure   bool   `json:"secure"`
+	HTTPOnly bool   `json:"http_only"`
+	// Expires is a Unix-epoch-seconds float (proto.TimeSinceEpoch); 0 means a
+	// session cookie (no expiry set at capture time).
+	Expires float64 `json:"expires,omitempty"`
+}
+
+// debugPersistenceSession is one session's persisted state in the GET
+// /debug/persistence response.
+type debugPersistenceSession struct {
+	SessionID    string                       `json:"session_id"`
+	HasToken     bool                         `json:"has_token"`
+	Persisted    bool                         `json:"persisted"`
+	Cookies      []debugCookie                `json:"cookies,omitempty"`
+	LocalStorage map[string]map[string]string `json:"local_storage,omitempty"`
+}
+
+// handleDebugPersistence lists every live session's CURRENTLY PERSISTED
+// state (cookies + localStorage, raw values included) as JSON — the
+// debug-panel counterpart to handleDebugSessions. Registered ONLY when
+// config.DebugConfig.Enabled, under the random s.debugToken path (routes(),
+// --debug), which is OFF by default.
+//
+// This is a deliberate, operator-opt-in exception to a real invariant:
+// internal/browserstate.BrowserState's own doc comment says this data
+// "MUST be encrypted at rest ... and never exposed to the client or logged"
+// — a guarantee phases 18/19 built and adversarially tested
+// (TestAdversarialNoClientLogCredentialLeak). Enabling --debug knowingly
+// weakens that guarantee for local UAT (e.g. visually confirming a save/
+// restore cycle actually captured real cookies) and must never be the
+// default posture or reachable without the explicit flag.
+//
+// It reads via Manager.PersistedState (a plain Store.Load, no mutation) for
+// every session that has a restore token, regardless of whether that
+// session's Store happens to be the same one currently installed on the
+// Manager (it always is in this single-process server, but the accessor
+// itself doesn't assume that).
+func (s *Server) handleDebugPersistence(w http.ResponseWriter, _ *http.Request) {
+	sessions := s.mgr.List()
+	out := make([]debugPersistenceSession, 0, len(sessions))
+	for _, sess := range sessions {
+		token := sess.RestoreToken()
+		entry := debugPersistenceSession{
+			SessionID: sess.ID,
+			HasToken:  token != "",
+		}
+		if state := s.mgr.PersistedState(token); state != nil {
+			entry.Persisted = true
+			entry.Cookies = make([]debugCookie, 0, len(state.Cookies))
+			for _, c := range state.Cookies {
+				entry.Cookies = append(entry.Cookies, debugCookie{
+					Name:     c.Name,
+					Value:    c.Value,
+					Domain:   c.Domain,
+					Path:     c.Path,
+					Secure:   c.Secure,
+					HTTPOnly: c.HTTPOnly,
+					Expires:  float64(c.Expires),
+				})
+			}
+			entry.LocalStorage = state.LocalStorage
+		}
+		out = append(out, entry)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(out); err != nil {
+		s.log.Error("encode debug persistence failed", "err", err)
+	}
+}
+
+// handleDebugPanel serves the debug.html asset: a small client-side page that
+// fetches /debug/sessions + this handler's own path's "persistence" sibling
+// (relative, so it inherits the same random token prefix — see debug.html)
+// and renders them as a table. Registered ONLY when config.DebugConfig.Enabled,
+// under the random s.debugToken path (routes(), --debug).
+func (s *Server) handleDebugPanel(w http.ResponseWriter, _ *http.Request) {
+	s.serveAsset(w, "debug.html", "text/html; charset=utf-8")
 }

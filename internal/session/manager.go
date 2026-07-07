@@ -130,6 +130,30 @@ func (m *Manager) SetLauncher(fn LaunchFunc) { m.launch = fn }
 // creating sessions.
 func (m *Manager) SetStore(store persistence.Store) { m.store = store }
 
+// PersistedState returns the currently-stored BrowserState for token,
+// read-only (debug visibility only — the session-debug panel,
+// internal/server/routes.go, gated behind config.DebugConfig.Enabled). It
+// returns nil when persistence is off, the token is empty/unknown, or the
+// Store.Load call errors (a decrypt failure is treated exactly like an
+// absent token here, same discipline as CreateWithToken). This performs a
+// plain Store.Load; it never mutates session or store state.
+//
+// BrowserState is credential-bearing (internal/browserstate's own doc
+// comment: cookies + localStorage, MUST NOT be exposed to the client or
+// logged). Every caller of this method MUST gate exposure behind the
+// explicit debug flag — this accessor itself performs no such gating, so it
+// must never be wired to a route that isn't already behind that check.
+func (m *Manager) PersistedState(token string) *browserstate.BrowserState {
+	if m.store == nil || token == "" {
+		return nil
+	}
+	state, err := m.store.Load(token)
+	if err != nil {
+		return nil
+	}
+	return state
+}
+
 // SetSnapshotInterval overrides the periodic-snapshot cadence (v3.0). Tests
 // shorten it to observe a snapshot within the test window. Call before creating
 // the sessions whose snapshots you want to observe.

@@ -13,9 +13,9 @@
 //     removed;
 //   - server JSON-marshal CPU: the binary path marshals only a tiny frame_meta,
 //     so the base64-encode-into-JSON cost the Option-A path pays is gone;
-//   - client decode CPU: reported FLOOR-ROBUSTLY per finding F8 — total
-//     createImageBitmap decode wall-time over the run / frame count — because the
-//     per-frame performance.now() proxy sits at the ~0.1ms browser timer floor.
+//   - client decode CPU: reported FLOOR-ROBUSTLY per finding F8 — total client
+//     decode wall-time over the run / frame count — because the per-frame
+//     performance.now() proxy sits at the ~0.1ms browser timer floor.
 //
 // It also PROVES the caps handshake: an auto-mode run where the browser client
 // negotiates ws-binary (window.__ggTransport == "ws-binary", binary frames
@@ -175,9 +175,9 @@ type ByteReduction struct {
 // ClientDecodeCompare reports client decode CPU floor-robustly (F8) plus the
 // per-frame proxies retained for continuity with the frozen baseline.
 type ClientDecodeCompare struct {
-	// Floor-robust (F8): total createImageBitmap decode wall-time / frame count
-	// over the whole ws-binary run — recovers a sub-floor mean the ~0.1ms
-	// per-frame performance.now() cannot resolve.
+	// Floor-robust (F8): total client decode wall-time / frame count over the
+	// whole ws-binary run — recovers a sub-floor mean the ~0.1ms per-frame
+	// performance.now() cannot resolve.
 	BinaryFloorRobustAggMs float64   `json:"binaryFloorRobustAggMs"`
 	BinaryDecodeFrames     int       `json:"binaryDecodeFramesTotal"`
 	BinaryTotalDecodeMs    float64   `json:"binaryTotalDecodeMs"`
@@ -289,9 +289,12 @@ func buildComparison(frozen perf.Baseline, baselinePath string, binRuns, b64Runs
 			Base64FrozenP50Ms:      lv.ClientDecodeMS.P50,
 			Base64LiveP50Ms:        meanOf(p50s(b64Runs, func(r perf.RunResult) float64 { return r.Client.DecodeMS.P50 })),
 			Note: "F8: per-frame decode (rendered-arrival) sits at the ~0.1ms performance.now() floor, " +
-				"so binaryFloorRobustAggMs (total createImageBitmap decode wall-time / frame count over " +
-				"the run) is the primary, floor-robust client-decode number. createImageBitmap decodes " +
-				"OFF the main thread, so this is decode latency, not blocking main-thread CPU.",
+				"so binaryFloorRobustAggMs (total client decode wall-time / frame count over " +
+				"the run) is the primary, floor-robust client-decode number. The ws-binary client " +
+				"decodes via base64+Image/data-URI (2026-07-07 UAT finding, docs/benches.md: this " +
+				"measured faster end-to-end than createImageBitmap(Blob), which routes through " +
+				"Chromium's Blob-registry/URL-loader machinery) — this is on-main-thread decode " +
+				"latency, not off-thread CPU.",
 		},
 		Negotiation: Negotiation{
 			AutoClientSelected:   autoRun.ClientTransport,
@@ -453,7 +456,7 @@ func renderMD(c Comparison) string {
 	fmt.Fprintf(&b, "- Binary marshals only a tiny `frame_meta` (no base64-encode-into-JSON), so server marshal CPU drops from %.5f ms → %.5f ms/frame.\n\n", c.ServerMarshalMs.Base64Frozen, c.ServerMarshalMs.Binary)
 
 	fmt.Fprintf(&b, "## Client decode CPU (finding F8: floor-robust)\n\n")
-	fmt.Fprintf(&b, "- **ws-binary floor-robust aggregate: %.4f ms/frame** (total createImageBitmap decode %.1f ms over %d frames).\n", c.ClientDecode.BinaryFloorRobustAggMs, c.ClientDecode.BinaryTotalDecodeMs, c.ClientDecode.BinaryDecodeFrames)
+	fmt.Fprintf(&b, "- **ws-binary floor-robust aggregate: %.4f ms/frame** (total client decode %.1f ms over %d frames).\n", c.ClientDecode.BinaryFloorRobustAggMs, c.ClientDecode.BinaryTotalDecodeMs, c.ClientDecode.BinaryDecodeFrames)
 	fmt.Fprintf(&b, "- Per-frame proxies (FLOOR-LIMITED at ~0.1ms, not primary): ws-binary %.4f ms, base64 frozen %.4f ms, base64 live %.4f ms.\n", c.ClientDecode.BinaryPerFrameP50Ms, c.ClientDecode.Base64FrozenP50Ms, c.ClientDecode.Base64LiveP50Ms)
 	fmt.Fprintf(&b, "- %s\n\n", c.ClientDecode.Note)
 

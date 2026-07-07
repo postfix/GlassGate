@@ -67,11 +67,12 @@ the server-side Chromium.
 | `--quality <1-100>` | `70` | Encoder quality (JPEG + WebP) |
 | `--max-fps <n>` | `15` | Max delivered frames per second (0 = uncapped) |
 | `--webrtc` | `true` | Enable/disable the WebRTC VP8 path (`--webrtc=false` to disable; coexists with WS) |
-| `--webrtc-bitrate <kbps>` | `2000` | WebRTC VP8 target bitrate |
+| `--webrtc-bitrate <kbps>` | `6000` | WebRTC VP8 target bitrate |
 | `--webrtc-keyframe-sec <n>` | `2` | Max seconds between WebRTC keyframes |
 | `--allow-private-targets` | `false` | **Dev only**: allow navigation to private/loopback IPs (disables SSRF blocking) |
 | `--no-sandbox` | `false` | **Dev only**: disable Chromium sandbox (locked-down hosts) |
 | `--metrics` | `false` | Enable per-session performance metrics (`/debug/metrics`) |
+| `--debug` | `false` | **Dev only**: enable the credential-bearing session-debug panel (`/debug/persistence`, `/debug/`) — exposes raw persisted cookies/localStorage values; never enable off a trusted local host |
 
 ## Config file (optional)
 
@@ -104,7 +105,7 @@ streaming:
 
 webrtc:
   enabled: true              # negotiated VP8 path (coexists with the WS fallback)
-  bitrate_kbps: 2000         # per-session VP8 target bitrate
+  bitrate_kbps: 6000         # per-session VP8 target bitrate (raised 2026-07-07: 2000 showed real quantization artifacts under sustained scroll motion)
   keyframe_interval_sec: 2   # max seconds between keyframes
   max_sessions: 4            # concurrent-WebRTC cap; over-cap sheds to ws-binary
   keepalive_interval: "1s"   # re-encode cadence so a static page stays live
@@ -132,12 +133,22 @@ persistence:                # v3.0 session persistence — OFF unless a key is s
 
 ## Using the client
 
-- Type a URL in the **URL bar** (e.g. `example.com`) and press **Go**.
-- **Click**, **scroll**, **type** — forwarded to the remote page.
-- **Back / Forward / Reload** — toolbar buttons drive the remote browser.
-- **Ctrl+L** — focuses the local URL bar (does not reach the remote page).
+**Pure kiosk mode — no client-side URL bar or toolbar.** The client is
+`<canvas>` + `<video>` + a status overlay, nothing else (`web/browser.html`).
+There is no address bar, no Back/Forward/Reload buttons, and no Ctrl+L
+shortcut — `client.js`'s own comment states it plainly: "No URL bar in kiosk
+mode — all keys go to the remote page." The site is fixed by `--start-url`
+(default `https://www.bbc.com`) at session start.
+
+- **Click**, **scroll**, **type** — forwarded to the remote page as input
+  events; **in-page navigation works** by clicking links within the loaded
+  site, exactly as if you were driving that browser directly.
 - **Downloads** — quarantined server-side; you see a notification in the
   **Downloads** panel but no file reaches your local machine.
+- To open a *different* site, restart the server with a different
+  `--start-url` (or `server.start_url` in the config file) — there is
+  currently no in-session way to navigate to an arbitrary URL from the
+  client.
 
 ## Debug endpoints
 
@@ -145,10 +156,16 @@ persistence:                # v3.0 session persistence — OFF unless a key is s
 |---|---|---|
 | `/debug/sessions` | GET | List active sessions (JSON: id, timestamps, profile_dir) |
 | `/debug/kill/{session_id}` | POST | Force-kill a session |
+| `/debug/metrics` | GET | Per-session performance snapshots (only when `--metrics`) |
+| `/debug/persistence` | GET | **Only when `--debug`**: raw persisted state (cookies + localStorage values) per session — credential-bearing, local debugging only |
+| `/debug/` | GET | **Only when `--debug`**: an HTML panel rendering `/debug/sessions` + `/debug/persistence` together |
 
 ```bash
 curl http://127.0.0.1:8080/debug/sessions | python3 -m json.tool
 curl -X POST http://127.0.0.1:8080/debug/kill/s_01KWS6...
+# with --debug:
+curl http://127.0.0.1:8080/debug/persistence | python3 -m json.tool
+open http://127.0.0.1:8080/debug/
 ```
 
 ## Tests

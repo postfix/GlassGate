@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>GlassGate — session debug panel</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #111;
+    color: #ddd;
+    font-size: 13px;
+  }
+  header {
+    padding: 0.75rem 1rem;
+    background: #1e1e1e;
+    border-bottom: 1px solid #333;
+  }
+  header h1 { font-size: 1rem; margin: 0 0 0.25rem; color: #eee; }
+  header p { margin: 0; color: #f59e0b; }
+  main { padding: 1rem; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
+  th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #2a2a2a; vertical-align: top; }
+  th { color: #9ca3af; font-weight: 600; }
+  .session-block { border: 1px solid #2a2a2a; border-radius: 6px; margin-bottom: 1rem; overflow: hidden; }
+  .session-head { padding: 0.5rem 0.75rem; background: #1a1a1a; display: flex; gap: 1rem; align-items: baseline; }
+  .session-head .id { color: #60a5fa; }
+  .badge { padding: 0.1rem 0.4rem; border-radius: 4px; font-size: 0.75rem; }
+  .badge.yes { background: #14532d; color: #86efac; }
+  .badge.no { background: #3f3f46; color: #a1a1aa; }
+  .empty { color: #6b7280; padding: 0.5rem 0.75rem; }
+  code { color: #fbbf24; word-break: break-all; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.75rem; padding: 0.5rem 0.75rem; }
+  .kv div.k { color: #9ca3af; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GlassGate — session debug panel</h1>
+  <p>Raw, credential-bearing view of persisted session state. This page's own URL (the random path segment) is itself a bearer credential — treat it like one: don't share it, don't bookmark it somewhere shared, don't expose this port off-host.</p>
+</header>
+<main id="app">Loading…</main>
+<script>
+"use strict";
+// Debug-only panel (served only when config.DebugConfig.Enabled, --debug),
+// mounted at /debug/{random-token}/ — this page's own URL. Renders
+// /debug/sessions (unauth) + this page's sibling "persistence" path (relative
+// fetch, so it inherits the same random token automatically). Cookie/
+// localStorage values are attacker/site-controlled strings from the REMOTE
+// browsed page, so every value is rendered via textContent (never
+// innerHTML/insertAdjacentHTML) — the same UI-01 discipline client.js uses
+// for frame/status data.
+const app = document.getElementById("app");
+
+function el(tag, opts) {
+  const e = document.createElement(tag);
+  if (opts) {
+    if (opts.text !== undefined) e.textContent = opts.text;
+    if (opts.class) e.className = opts.class;
+    if (opts.attrs) for (const [k, v] of Object.entries(opts.attrs)) e.setAttribute(k, v);
+  }
+  return e;
+}
+
+async function fetchJSON(path) {
+  const res = await fetch(path, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(path + ": HTTP " + res.status);
+  return res.json();
+}
+
+function renderCookies(table, cookies) {
+  const thead = el("tr");
+  ["name", "value", "domain", "path", "secure", "httpOnly", "expires"].forEach((h) =>
+    thead.appendChild(el("th", { text: h }))
+  );
+  table.appendChild(thead);
+  for (const c of cookies) {
+    const row = el("tr");
+    row.appendChild(el("td", { text: c.name }));
+    row.appendChild(el("td")).appendChild(el("code", { text: c.value }));
+    row.appendChild(el("td", { text: c.domain || "" }));
+    row.appendChild(el("td", { text: c.path || "" }));
+    row.appendChild(el("td", { text: c.secure ? "yes" : "no" }));
+    row.appendChild(el("td", { text: c.http_only ? "yes" : "no" }));
+    row.appendChild(
+      el("td", { text: c.expires ? new Date(c.expires * 1000).toISOString() : "(session)" })
+    );
+    table.appendChild(row);
+  }
+}
+
+function renderLocalStorage(container, ls) {
+  const origins = Object.keys(ls || {});
+  if (origins.length === 0) {
+    container.appendChild(el("div", { class: "empty", text: "no localStorage captured" }));
+    return;
+  }
+  for (const origin of origins) {
+    container.appendChild(el("div", { text: origin, class: "k" }));
+    const kv = el("div", { class: "kv" });
+    const entries = ls[origin] || {};
+    for (const [k, v] of Object.entries(entries)) {
+      kv.appendChild(el("div", { class: "k", text: k }));
+      kv.appendChild(el("code", { text: v }));
+    }
+    container.appendChild(kv);
+  }
+}
+
+async function refresh() {
+  let sessions, persistence;
+  try {
+    [sessions, persistence] = await Promise.all([
+      fetchJSON("/debug/sessions"),
+      fetchJSON("persistence"), // relative: inherits this page's random /debug/{token}/ prefix
+    ]);
+  } catch (err) {
+    app.textContent = "fetch failed: " + err.message;
+    return;
+  }
+  const byID = new Map(persistence.map((p) => [p.session_id, p]));
+  app.textContent = "";
+  if (sessions.length === 0) {
+    app.appendChild(el("p", { class: "empty", text: "no live sessions" }));
+    return;
+  }
+  for (const s of sessions) {
+    const p = byID.get(s.id) || {};
+    const block = el("div", { class: "session-block" });
+    const head = el("div", { class: "session-head" });
+    head.appendChild(el("span", { class: "id", text: s.id }));
+    head.appendChild(el("span", { text: "created " + s.created_at }));
+    head.appendChild(
+      el("span", {
+        class: "badge " + (p.has_token ? "yes" : "no"),
+        text: p.has_token ? "has restore token" : "no restore token",
+      })
+    );
+    head.appendChild(
+      el("span", {
+        class: "badge " + (p.persisted ? "yes" : "no"),
+        text: p.persisted ? "snapshot captured" : "no snapshot yet",
+      })
+    );
+    block.appendChild(head);
+    if (p.persisted) {
+      const table = el("table");
+      if (p.cookies && p.cookies.length > 0) {
+        renderCookies(table, p.cookies);
+      } else {
+        table.appendChild(el("tr")).appendChild(el("td", { text: "(no cookies)" }));
+      }
+      block.appendChild(table);
+      const lsWrap = el("div");
+      renderLocalStorage(lsWrap, p.local_storage);
+      block.appendChild(lsWrap);
+    } else {
+      block.appendChild(
+        el("div", { class: "empty", text: "no snapshot captured yet for this session (waits for the periodic snapshot or session close — see sessions.snapshot_interval)" })
+      );
+    }
+    app.appendChild(block);
+  }
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

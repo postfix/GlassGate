@@ -10,10 +10,12 @@ import (
 	"github.com/postfix/GlassGate/internal/security"
 )
 
-// navTimeout bounds a single navigation's total lifecycle wait (SPEC §7: 30s).
-// It is a package var so tests can shorten it; full per-session timeout wiring
-// is Phase 7.
-var navTimeout = 30 * time.Second
+// NavTimeout bounds a single navigation's total lifecycle wait (SPEC §7: 30s).
+// It is a package var so tests can shorten it. Exported so callers that
+// dispatch Navigate asynchronously (internal/server's connect-time kiosk
+// navigate) can size an outer observability watchdog off the same value
+// instead of duplicating the constant.
+var NavTimeout = 30 * time.Second
 
 // Navigate normalizes rawURL (SPEC §15 pre-check), navigates the page, waits for
 // load, and returns the committed URL + title. Normalize rejects empty/control/
@@ -23,7 +25,7 @@ var navTimeout = 30 * time.Second
 // real boundary and independently blocks redirects, sub-resources, and the
 // resolve-time cases the string check cannot see (decision D3-ssrf).
 func Navigate(page *rod.Page, allowPrivate bool, rawURL string) (finalURL, title string, err error) {
-	return navigateWithin(page, allowPrivate, rawURL, navTimeout)
+	return navigateWithin(page, allowPrivate, rawURL, NavTimeout)
 }
 
 // navigateWithin is Navigate bounded by an explicit per-navigation timeout. The
@@ -62,9 +64,9 @@ func navigateWithin(page *rod.Page, allowPrivate bool, rawURL string, timeout ti
 
 // Back, Forward, and Reload drive the history / re-fetch the current page, each
 // bounded by navTimeout. Stop aborts in-flight loading immediately (no wait).
-func Back(page *rod.Page) error    { return page.Timeout(navTimeout).NavigateBack() }
-func Forward(page *rod.Page) error { return page.Timeout(navTimeout).NavigateForward() }
-func Reload(page *rod.Page) error  { return reloadWithin(page, navTimeout) }
+func Back(page *rod.Page) error    { return page.Timeout(NavTimeout).NavigateBack() }
+func Forward(page *rod.Page) error { return page.Timeout(NavTimeout).NavigateForward() }
+func Reload(page *rod.Page) error  { return reloadWithin(page, NavTimeout) }
 
 // reloadWithin is Reload bounded by an explicit timeout (capture/restore use a
 // shorter bound than the interactive navTimeout).

@@ -5,5 +5,5 @@ package web
 
 import "embed"
 
-//go:embed index.html browser.html client.js style.css
+//go:embed index.html browser.html client.js style.css debug.html
 var FS embed.FS

@@ -51,6 +51,7 @@ type Config struct {
 	UI        UIConfig        `yaml:"ui"`
 	WebRTC      WebRTCConfig      `yaml:"webrtc"`
 	Persistence PersistenceConfig `yaml:"persistence"`
+	Debug       DebugConfig       `yaml:"debug"`
 }
 
 // PersistenceConfig configures v3.0 session persistence (Phase 18). Persistence
@@ -138,6 +139,21 @@ type MetricsConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+// DebugConfig gates the credential-bearing session-debug surface
+// (/debug/persistence + the /debug/ HTML panel, internal/server/routes.go):
+// a raw view of each session's persisted BrowserState (cookies +
+// localStorage), added for UAT so an operator can visually confirm
+// persistence captured/restored real state. Off by default and requires
+// explicit opt-in (--debug or debug.enabled: true) — unlike /debug/sessions
+// and /debug/kill (which carry no credentials), this endpoint exposes exactly
+// what internal/browserstate.BrowserState's own doc comment says MUST be
+// encrypted at rest and MUST NOT be exposed to the client: enabling it is a
+// deliberate, logged trade against that invariant for local debugging, never
+// a default posture.
+type DebugConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 // UIConfig toggles thin-client display elements the server injects into the
 // browser page (window.__ggConfig). ShowConnectionIndicator controls the
 // top-left connection-status overlay (#status): on by default because it is
@@ -207,9 +223,20 @@ func Defaults() Config {
 		UI: UIConfig{
 			ShowConnectionIndicator: true,
 		},
+		// WebRTC bitrate: 6000kbps (raised from the Phase-11 gate's 2000kbps
+		// incumbent — UAT finding, 2026-07-07, docs/benches.md "WebRTC bitrate
+		// under sustained motion"). 2000kbps was tuned against a single-keyframe
+		// quality sweep and looked optimal there, but never tested SUSTAINED
+		// high-motion streaming (e.g. fast scrolling through a dense page):
+		// live QP measurement showed 2000kbps quantizing ~39% harder during
+		// active scroll than idle (avg QP ~70->~98), visible as real blockiness.
+		// 6000kbps keeps scroll-period QP (~21) below the OLD idle-period QP
+		// (~70) at ~3x the bandwidth cost during motion (bandwidth at idle is
+		// close to unaffected, since the rate controller doesn't spend it when
+		// content isn't changing).
 		WebRTC: WebRTCConfig{
 			Enabled:             true,
-			BitrateKbps:         2000,
+			BitrateKbps:         6000,
 			KeyframeIntervalSec: 2,
 			MaxSessions:         4,
 			KeepaliveInterval:   Duration(time.Second),
@@ -220,6 +247,9 @@ func Defaults() Config {
 			TTL:       Duration(24 * time.Hour),
 			MaxStates: 1000,
 		},
+		Debug: DebugConfig{
+			Enabled: false,
+		},
 	}
 }
 
@@ -227,7 +257,7 @@ func Defaults() Config {
 // from Defaults(), overlays the YAML file at --config when that file exists, and
 // finally applies any flags that were explicitly set on the command line.
 //
-// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets, --start-url, --metrics, --transport.
+// Flags: --config, --listen, --chromium, --headless, --no-sandbox, --allow-private-targets, --start-url, --metrics, --transport, --debug.
 func Load(args []string) (Config, error) {
 	cfg := Defaults()
 
@@ -249,6 +279,7 @@ func Load(args []string) (Config, error) {
 	webrtcKeyframe := fs.Int("webrtc-keyframe-sec", 0, "WebRTC max seconds between keyframes")
 
 	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
+	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -296,6 +327,8 @@ func Load(args []string) (Config, error) {
 			cfg.WebRTC.KeyframeIntervalSec = *webrtcKeyframe
 		case "isolation":
 			cfg.Browser.Isolation = *isolation
+		case "debug":
+			cfg.Debug.Enabled = *debugEnabled
 		}
 	})
 

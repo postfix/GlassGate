@@ -286,7 +286,7 @@ func TestWebRTCDefaults(t *testing.T) {
 	got := Defaults().WebRTC
 	want := WebRTCConfig{
 		Enabled:             true,
-		BitrateKbps:         2000,
+		BitrateKbps:         6000,
 		KeyframeIntervalSec: 2,
 		MaxSessions:         4,
 		KeepaliveInterval:   Duration(time.Second),

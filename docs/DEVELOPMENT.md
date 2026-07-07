@@ -58,7 +58,7 @@ server:    { listen_addr: "127.0.0.1:8080", start_url: "https://www.bbc.com" }
 browser:   { chromium_path: "/usr/bin/chromium", default_width: 1366, default_height: 768, headless: false }
 sessions:  { root_dir: "/tmp/ssbp/sessions", idle_timeout: "10m", absolute_timeout: "60m", disconnect_grace: "30s" }
 streaming: { format: "jpeg", quality: 70, max_fps: 15, drop_frames_when_slow: true, transport: "auto" }
-webrtc:    { enabled: true, bitrate_kbps: 2000, keyframe_interval_sec: 2, max_sessions: 4, keepalive_interval: "1s" }
+webrtc:    { enabled: true, bitrate_kbps: 6000, keyframe_interval_sec: 2, max_sessions: 4, keepalive_interval: "1s" }
 ui:        { show_connection_indicator: true }
 downloads: { mode: "quarantine", max_file_size_mb: 100 }
 security:  { allow_private_targets: false, allowed_schemes: [http, https] }

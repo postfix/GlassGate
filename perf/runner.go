@@ -98,8 +98,8 @@ type RunResult struct {
 	// Client-side transport negotiation + the F8 floor-robust decode aggregate,
 	// read out-of-band from the browser (window.__ggTransport / __ggDecodeAgg).
 	// ClientTransport is the wire format the client SELECTED ("ws-binary" proves
-	// the caps handshake). DecodeAggMs = total createImageBitmap decode wall-time
-	// / frame count — the floor-robust client-decode metric (F8) the per-frame
+	// the caps handshake). DecodeAggMs = total client decode wall-time / frame
+	// count — the floor-robust client-decode metric (F8) the per-frame
 	// performance.now() proxy cannot resolve. ClientSample keeps a few post-
 	// warmup __ggMetrics entries as a concrete latency/negotiation sample.
 	ClientTransport string
@@ -141,6 +141,15 @@ func baselineConfig(rc RunConfig, workloadURL, rootDir string) config.Config {
 		cfg.Browser.ChromiumPath = rc.ChromiumPath
 	}
 	cfg.Security.AllowPrivateTargets = true
+	// This harness (Phase 8 baseline + Phase 9 compare) measures the WS
+	// wire-format question (base64/JSON vs binary) — a concern that predates
+	// WebRTC (Phase 12/13) and is orthogonal to it. config.Defaults() now
+	// defaults WebRTC on, which pre-empts "auto" WS negotiation (auto picks
+	// webrtc when offered, never reaching the ws-binary-vs-base64 choice this
+	// tool exists to measure) and breaks its own negotiation assertion.
+	// Disable it here so "auto" tests exactly what this harness claims to
+	// test, regardless of WebRTC's default posture elsewhere.
+	cfg.WebRTC.Enabled = false
 	cfg.Server.StartURL = workloadURL
 	cfg.Sessions.RootDir = rootDir
 	cfg.Sessions.IdleTimeout = config.Duration(30 * time.Minute)
@@ -406,8 +415,8 @@ func captureClient(ts *httptest.Server, mgr *session.Manager, cfg config.Config,
 	// Transport negotiation + the F8 floor-robust decode aggregate, read
 	// out-of-band (window.__ggTransport / window.__ggDecodeAgg): proves the caps
 	// handshake and yields a client-decode-CPU number that survives the ~0.1ms
-	// per-frame performance.now() floor (F8) — total createImageBitmap decode
-	// wall-time / frame count. Absent on the base64 path (count 0) — harmless.
+	// per-frame performance.now() floor (F8) — total client decode wall-time /
+	// frame count. Absent on the base64 path (count 0) — harmless.
 	if tRes, err := page.Timeout(10 * time.Second).Eval(`() => window.__ggTransport || ""`); err == nil {
 		res.ClientTransport = tRes.Value.Str()
 	}
