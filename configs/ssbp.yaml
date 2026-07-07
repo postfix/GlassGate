@@ -20,7 +20,11 @@ streaming:
   quality: 70
   max_fps: 15
   drop_frames_when_slow: true
-  transport: "auto"        # auto | ws-binary | ws-base64
+  transport: "auto"        # auto | ws-binary | ws-base64 | tile
+  # Tile transport (v4.0) knobs — inert unless transport is "tile":
+  tile_capture_format: "png"   # near-lossless CDP capture for the tile Sink (CAP-01): png | jpeg
+  tile_capture_quality: 95     # jpeg capture quality 1..100 (only when tile_capture_format is jpeg)
+  tile_lossy_format: "jpeg"    # per-tile >256-colour encoder: jpeg | webp (webp needs cgo; falls back to jpeg cgo-free)
 
 webrtc:
   enabled: true              # negotiated high-perf VP8 path; coexists with the WS fallback

@@ -41,14 +41,14 @@ func (d Duration) String() string { return time.Duration(d).String() }
 
 // Config mirrors the SPEC §17 config file, one nested struct per top-level key.
 type Config struct {
-	Server    ServerConfig    `yaml:"server"`
-	Browser   BrowserConfig   `yaml:"browser"`
-	Sessions  SessionsConfig  `yaml:"sessions"`
-	Streaming StreamingConfig `yaml:"streaming"`
-	Downloads DownloadsConfig `yaml:"downloads"`
-	Security  SecurityConfig  `yaml:"security"`
-	Metrics   MetricsConfig   `yaml:"metrics"`
-	UI        UIConfig        `yaml:"ui"`
+	Server      ServerConfig      `yaml:"server"`
+	Browser     BrowserConfig     `yaml:"browser"`
+	Sessions    SessionsConfig    `yaml:"sessions"`
+	Streaming   StreamingConfig   `yaml:"streaming"`
+	Downloads   DownloadsConfig   `yaml:"downloads"`
+	Security    SecurityConfig    `yaml:"security"`
+	Metrics     MetricsConfig     `yaml:"metrics"`
+	UI          UIConfig          `yaml:"ui"`
 	WebRTC      WebRTCConfig      `yaml:"webrtc"`
 	Persistence PersistenceConfig `yaml:"persistence"`
 	Debug       DebugConfig       `yaml:"debug"`
@@ -114,9 +114,27 @@ type StreamingConfig struct {
 	DropFramesWhenSlow bool   `yaml:"drop_frames_when_slow"`
 	// Transport selects the screencast wire format (XPORT-05): "auto" (start on
 	// ws-base64, upgrade to ws-binary when the client selects it), "ws-binary"
-	// (forced Option B from connect), or "ws-base64" (forced Option A / the
-	// working fallback). Validated at Load; an unknown value is a load error.
+	// (forced Option B from connect), "ws-base64" (forced Option A / the working
+	// fallback), or "tile" (the coexisting dirty-tile transport, v4.0/Phase 22 —
+	// forced from connect, couples capture to near-lossless via CAP-01). Validated
+	// at Load; an unknown value is a load error.
 	Transport string `yaml:"transport"`
+	// TileCaptureFormat is the CDP screencast capture format WHEN Transport is
+	// "tile" (CAP-01): "png" (near-lossless, the Phase-21 validated default) or
+	// "jpeg" (near-lossless jpeg at TileCaptureQuality, the acceptable fallback).
+	// The <=256-colour classifier + lossless PNG tile path are meaningless on the
+	// q70-precompressed WS capture, so the tile transport captures near-lossless;
+	// WS-base64/WS-binary/WebRTC capture is UNCHANGED (q70 jpeg). Ignored unless
+	// Transport is "tile". Validated at Load.
+	TileCaptureFormat string `yaml:"tile_capture_format"`
+	// TileCaptureQuality is the JPEG quality (1..100) used when TileCaptureFormat
+	// is "jpeg" (near-lossless ~95). Ignored for png capture. Validated at Load.
+	TileCaptureQuality int `yaml:"tile_capture_quality"`
+	// TileLossyFormat is the per-tile lossy encoder for >256-colour (photo) tiles
+	// (TILE-04): "jpeg" (stdlib q70, the pure-Go both-legs default) or "webp"
+	// (optional cgo libwebp; a CGO_ENABLED=0 build silently falls back to jpeg).
+	// The <=256-colour lossless path is always stdlib PNG. Validated at Load.
+	TileLossyFormat string `yaml:"tile_lossy_format"`
 }
 
 // DownloadsConfig describes the download policy (consumed from a later phase).
@@ -196,9 +214,9 @@ func Defaults() Config {
 			Isolation:          "shared",
 		},
 		Sessions: SessionsConfig{
-			RootDir:         "/tmp/ssbp/sessions",
-			IdleTimeout:     Duration(10 * time.Minute),
-			AbsoluteTimeout: Duration(60 * time.Minute),
+			RootDir:          "/tmp/ssbp/sessions",
+			IdleTimeout:      Duration(10 * time.Minute),
+			AbsoluteTimeout:  Duration(60 * time.Minute),
 			DisconnectGrace:  Duration(30 * time.Second),
 			SnapshotInterval: Duration(30 * time.Second),
 		},
@@ -208,6 +226,9 @@ func Defaults() Config {
 			MaxFPS:             15,
 			DropFramesWhenSlow: true,
 			Transport:          "auto",
+			TileCaptureFormat:  "png",
+			TileCaptureQuality: 95,
+			TileLossyFormat:    "jpeg",
 		},
 		Downloads: DownloadsConfig{
 			Mode:          "quarantine",
@@ -270,13 +291,16 @@ func Load(args []string) (Config, error) {
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 	metricsEnabled := fs.Bool("metrics", false, "enable per-session performance metrics (/debug/metrics endpoint + session-end summary log)")
-	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", or "ws-base64"`)
+	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", "ws-base64", or "tile"`)
 	codecFlag := fs.String("codec", "", `frame codec: "jpeg" or "webp" (webp requires a cgo build)`)
 	quality := fs.Int("quality", 0, "encoder quality 1..100 (drives both CDP JPEG and WebP)")
 	maxFPS := fs.Int("max-fps", 0, "max delivered frames per second (0 = no cap)")
 	webrtcEnabled := fs.Bool("webrtc", false, "enable/disable the WebRTC VP8 path; ON by default, pass --webrtc=false to disable (coexists with the WS fallback)")
 	webrtcBitrate := fs.Int("webrtc-bitrate", 0, "WebRTC VP8 target bitrate in kbps")
 	webrtcKeyframe := fs.Int("webrtc-keyframe-sec", 0, "WebRTC max seconds between keyframes")
+	tileCaptureFormat := fs.String("tile-capture-format", "", `tile transport near-lossless capture format: "png" or "jpeg" (CAP-01)`)
+	tileCaptureQuality := fs.Int("tile-capture-quality", 0, "tile transport near-lossless JPEG capture quality 1..100 (only when tile-capture-format is jpeg)")
+	tileLossyFormat := fs.String("tile-lossy-format", "", `tile transport per-tile lossy encoder: "jpeg" or "webp" (webp needs cgo; falls back to jpeg in a cgo-free build)`)
 
 	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
 	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
@@ -319,6 +343,12 @@ func Load(args []string) (Config, error) {
 			cfg.Streaming.Quality = *quality
 		case "max-fps":
 			cfg.Streaming.MaxFPS = *maxFPS
+		case "tile-capture-format":
+			cfg.Streaming.TileCaptureFormat = *tileCaptureFormat
+		case "tile-capture-quality":
+			cfg.Streaming.TileCaptureQuality = *tileCaptureQuality
+		case "tile-lossy-format":
+			cfg.Streaming.TileLossyFormat = *tileLossyFormat
 		case "webrtc":
 			cfg.WebRTC.Enabled = *webrtcEnabled
 		case "webrtc-bitrate":
@@ -338,9 +368,29 @@ func Load(args []string) (Config, error) {
 	// rather than silently degrading — a mistyped --transport should not
 	// quietly fall back to auto.
 	switch cfg.Streaming.Transport {
-	case "auto", "ws-binary", "ws-base64":
+	case "auto", "ws-binary", "ws-base64", "tile":
 	default:
-		return Config{}, fmt.Errorf("invalid streaming.transport %q: want auto, ws-binary, or ws-base64", cfg.Streaming.Transport)
+		return Config{}, fmt.Errorf("invalid streaming.transport %q: want auto, ws-binary, ws-base64, or tile", cfg.Streaming.Transport)
+	}
+
+	// Validate the tile transport knobs after all overlays, same fail-loud
+	// discipline. These are inert unless Transport is "tile" (like the WebRTC
+	// knobs when WebRTC is off), but a typo is still an operator error. Unlike
+	// the frame codec, "webp" is accepted in a cgo-free build here: the tile
+	// lossy path silently falls back to stdlib JPEG (encode_nowebp.go), so it is
+	// never a hard failure — the tile transport streams in both legs.
+	switch cfg.Streaming.TileCaptureFormat {
+	case "png", "jpeg":
+	default:
+		return Config{}, fmt.Errorf("invalid streaming.tile_capture_format %q: want png or jpeg", cfg.Streaming.TileCaptureFormat)
+	}
+	if cfg.Streaming.TileCaptureQuality < 1 || cfg.Streaming.TileCaptureQuality > 100 {
+		return Config{}, fmt.Errorf("invalid streaming.tile_capture_quality %d: want 1..100", cfg.Streaming.TileCaptureQuality)
+	}
+	switch cfg.Streaming.TileLossyFormat {
+	case "jpeg", "webp":
+	default:
+		return Config{}, fmt.Errorf("invalid streaming.tile_lossy_format %q: want jpeg or webp", cfg.Streaming.TileLossyFormat)
 	}
 
 	// Validate the frame codec after all overlays, same fail-loud discipline as

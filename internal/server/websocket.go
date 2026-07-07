@@ -14,6 +14,7 @@ import (
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/session"
 	"github.com/postfix/GlassGate/internal/stream"
+	"github.com/postfix/GlassGate/internal/tile"
 )
 
 // statusMessage is the SPEC §13.1 status control message pushed on connect.
@@ -89,14 +90,22 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve the active screencast Sink from the negotiated transport mode (T3),
 	// BEFORE stream.Start so its base64-fallback default never overrides a forced
-	// mode. ws-binary is forced from connect; auto and ws-base64 both start on
-	// base64 (the safe, always-working default) — auto upgrades to binary only
-	// when the client proves it can decode via select_transport (readLoop). On a
-	// reconnect this re-establishes the safe default so a new client re-negotiates
+	// mode. ws-binary and tile are forced from connect; auto and ws-base64 both
+	// start on base64 (the safe, always-working default) — auto upgrades to binary
+	// only when the client proves it can decode via select_transport (readLoop).
+	// On a reconnect this re-establishes the sink so a new client re-negotiates
 	// from scratch. The atomic SetSink is race-safe against the frame producer.
-	if s.cfg.Streaming.Transport == "ws-binary" {
+	//
+	// tile (v4.0/Phase 22) is the coexisting dirty-tile transport: forced from
+	// connect, it pairs with the CAP-01 near-lossless capture in stream.Start. Its
+	// Sink runs the server-side pipeline + records the encode metric but does NOT
+	// yet emit a wire envelope (Phase 23), so no tile frame reaches a client here.
+	switch s.cfg.Streaming.Transport {
+	case "ws-binary":
 		sess.SetSink(stream.NewWSBinarySink(sess))
-	} else {
+	case "tile":
+		sess.SetSink(tile.NewSink(sess, s.log, tile.Options{LossyWebP: s.cfg.Streaming.TileLossyFormat == "webp"}))
+	default:
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 	}
 
@@ -179,6 +188,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 // trace instead of a session that silently stops updating forever.
 func (s *Server) navigateWithWatchdog(sess *session.Session, sessionID, url string) {
 	start := time.Now()
+	// Snapshot the navigate budget synchronously here (on the connect goroutine),
+	// rather than reading the mutable browser.NavTimeout global from INSIDE the
+	// watchdog goroutine below. That goroutine can outlive its spawn by the whole
+	// budget, so reading the global there races any concurrent write to NavTimeout
+	// — a live config change, or the watchdog tests' t.Cleanup restore (a
+	// pre-existing -race data race, surfaced by the Phase-22 -race acceptance run).
+	// Capturing it once at spawn kills that race at the root; the value is
+	// identical, so behavior is unchanged.
+	budget := browser.NavTimeout + s.navigateOverrunGrace
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -187,7 +205,7 @@ func (s *Server) navigateWithWatchdog(sess *session.Session, sessionID, url stri
 	go func() {
 		select {
 		case <-done:
-		case <-time.After(browser.NavTimeout + s.navigateOverrunGrace):
+		case <-time.After(budget):
 			s.log.Warn("connect-time navigate exceeded its timeout budget with no completion; session is likely stuck",
 				slog.String("session_id", sessionID),
 				slog.String("url", url),

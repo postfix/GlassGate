@@ -71,6 +71,19 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 		return nil, fmt.Errorf("stream: frame codec %q unavailable in this build", cfg.Streaming.Format)
 	}
 
+	// CAP-01 capture coupling: when the tile transport is the active transport,
+	// the screencast captures NEAR-LOSSLESS (png, or jpeg at ~q95) so the tile
+	// Sink's <=256-colour classifier + lossless PNG path see crisp pixels — a
+	// q70-precompressed capture recovers no crispness and misroutes text to
+	// lossy. WS-base64/WS-binary/WebRTC capture is UNCHANGED (q70 jpeg). The
+	// whole-frame codec.Transform is NOT used in tile mode: the tile Sink owns
+	// per-tile (re)encode, so the raw near-lossless CDP bytes are handed to it
+	// verbatim with their true format label. Resolved here from the configured
+	// transport (the common connect-time path); a live runtime swap TO tile on an
+	// already-running screencast would need a restart with this format (a
+	// Phase-24 concern, not this path).
+	tileMode := cfg.Streaming.Transport == "tile"
+
 	// Omit EveryNthFrame (set to nil = emit on every repaint). With EveryNthFrame>1
 	// a static page (e.g. example.com) repaints once on load then stops — the Nth-
 	// frame throttle skips that single repaint and NO frames are emitted, which
@@ -78,9 +91,20 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 	// repaint and cap throughput with a time-based rate limiter below (MaxFPS).
 	// The 1-slot latest-wins mailbox + the WS write rate naturally bound output.
 	quality := cfg.Streaming.Quality
-	start := proto.PageStartScreencast{
-		Format:  proto.PageStartScreencastFormatJpeg,
-		Quality: &quality,
+	var start proto.PageStartScreencast
+	tileCaptureLabel := "jpeg"
+	switch {
+	case tileMode && cfg.Streaming.TileCaptureFormat == "png":
+		// PNG capture is truly lossless (Quality is ignored by CDP for png).
+		start = proto.PageStartScreencast{Format: proto.PageStartScreencastFormatPng}
+		tileCaptureLabel = "png"
+	case tileMode:
+		// Near-lossless JPEG capture (the CAP-01 acceptable fallback, ~q95).
+		tileQ := cfg.Streaming.TileCaptureQuality
+		start = proto.PageStartScreencast{Format: proto.PageStartScreencastFormatJpeg, Quality: &tileQ}
+		tileCaptureLabel = "jpeg"
+	default:
+		start = proto.PageStartScreencast{Format: proto.PageStartScreencastFormatJpeg, Quality: &quality}
 	}
 	if err := start.Call(page); err != nil {
 		return nil, fmt.Errorf("start screencast: %w", err)
@@ -150,15 +174,27 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 		}
 		// Codec transform (CODEC-01): jpeg = identity passthrough (~0 CPU); webp =
 		// decode+encode. Time it so the encode-CPU metric folds the transcode cost.
-		tStart := time.Now()
-		payload, format, err := frameCodec.Transform(e.Data, quality)
-		encodeNS := time.Since(tStart).Nanoseconds()
-		if err != nil {
-			// A per-frame transform failure (e.g. a corrupt CDP JPEG) drops this
-			// frame and keeps the stream alive; the next frame is independent.
-			sess.Metrics().RecordDropped()
-			log.Warn("frame codec transform failed", slog.String("format", cfg.Streaming.Format), slog.Any("err", err))
-			return
+		// In tile mode the whole-frame codec is BYPASSED — the near-lossless CDP
+		// bytes go to the tile Sink verbatim with their true capture-format label
+		// (the tile Sink owns per-tile (re)encode); its own SendFrame folds the
+		// tiling/hash/classify/encode CPU into the metric.
+		var payload []byte
+		var format string
+		var encodeNS int64
+		if tileMode {
+			payload, format = e.Data, tileCaptureLabel
+		} else {
+			tStart := time.Now()
+			p, f, err := frameCodec.Transform(e.Data, quality)
+			encodeNS = time.Since(tStart).Nanoseconds()
+			if err != nil {
+				// A per-frame transform failure (e.g. a corrupt CDP JPEG) drops this
+				// frame and keeps the stream alive; the next frame is independent.
+				sess.Metrics().RecordDropped()
+				log.Warn("frame codec transform failed", slog.String("format", cfg.Streaming.Format), slog.Any("err", err))
+				return
+			}
+			payload, format = p, f
 		}
 		// Cache this frame on the session before delivering it, so a Sink
 		// installed later (a transport swap — e.g. WebRTC connecting on a static
