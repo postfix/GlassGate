@@ -42,6 +42,12 @@ type Recorder interface {
 	// RecordSent records one delivered frame: its wire size and the ns spent in
 	// the socket write. It bumps the delivered-frame counter.
 	RecordSent(wireBytes int, sendNS int64)
+	// RecentProducedFPS reports the produced-frame rate over the last recent
+	// window (a sliding ~1 s), distinct from Snapshot().ProducedFPS's session-
+	// total average. It is the "near-cap production" motion signal for the Phase-24
+	// adaptive video-mode detector (ADAPT-01, D-03). Safe to call concurrently
+	// with RecordProduced (single-writer record, atomic-load read).
+	RecentProducedFPS() float64
 	// Snapshot renders the current per-session metrics. It computes percentiles
 	// off the hot path and is safe to call at any time.
 	Snapshot() Snapshot
@@ -108,6 +114,7 @@ func (nopRecorder) RecordProduced()               {}
 func (nopRecorder) RecordDropped()                {}
 func (nopRecorder) RecordEncoded(int, int, int64) {}
 func (nopRecorder) RecordSent(int, int64)         {}
+func (nopRecorder) RecentProducedFPS() float64    { return 0 }
 func (nopRecorder) Snapshot() Snapshot            { return Snapshot{} }
 
 // recorder is the live per-session recorder. Counters are atomic; the four
@@ -125,6 +132,13 @@ type recorder struct {
 	wireSize  *reservoir // len(b)        — marshaled (base64) wire bytes
 	marshalNS *reservoir // json.Marshal duration, ns
 	sendNS    *reservoir // c.Write duration, ns
+
+	// produced is the recent-window (sliding ~1 s) produced-frame counter feeding
+	// RecentProducedFPS — the Phase-24 motion signal (ADAPT-01, D-03). It lives
+	// here (fed by RecordProduced) so it stays SINK-INDEPENDENT: RecordProduced
+	// fires from the screencast callback before the sink runs, so the signal keeps
+	// updating across a tile->WebRTC sink swap, which the exit detector relies on.
+	produced producedWindow
 }
 
 func newRecorder() *recorder {
@@ -137,8 +151,10 @@ func newRecorder() *recorder {
 	}
 }
 
-func (r *recorder) RecordProduced() { r.framesProduced.Add(1) }
-func (r *recorder) RecordDropped()  { r.framesDropped.Add(1) }
+func (r *recorder) RecordProduced() { r.framesProduced.Add(1); r.produced.record(time.Now()) }
+
+func (r *recorder) RecentProducedFPS() float64 { return r.produced.fps(time.Now()) }
+func (r *recorder) RecordDropped()             { r.framesDropped.Add(1) }
 
 func (r *recorder) RecordEncoded(rawBytes, wireBytes int, marshalNS int64) {
 	r.rawSize.add(float64(rawBytes))
@@ -195,6 +211,61 @@ func (r *recorder) Snapshot() Snapshot {
 }
 
 func nsToMS(ns float64) float64 { return ns / 1e6 }
+
+// recentWindowDur is the sliding window RecentProducedFPS averages the produced-
+// frame rate over — the "near-cap production" motion signal for the Phase-24
+// adaptive video-mode detector (ADAPT-01, D-03). ~1 s reacts to a motion episode
+// within a fraction of a second while smoothing single-frame jitter; the state
+// machine's separate enter/exit dwell times supply the actual anti-flap hysteresis.
+const recentWindowDur = time.Second
+
+// recentBuckets divides recentWindowDur into fixed time slots. A bucketed sliding
+// window is O(1) to record and O(recentBuckets) to read, with FIXED memory and no
+// dependence on the frame cap (unlike a per-frame timestamp ring), and it decays
+// to zero on its own when frames stop — the settle signal the exit detector needs.
+const recentBuckets = 20
+
+// producedWindow is a lock-free bucketed sliding-window counter of produced
+// frames feeding RecentProducedFPS (ADAPT-01, D-03). record is called from a
+// single goroutine (the CDP screencast callback, per the Recorder concurrency
+// contract) so it needs no lock; fps is read from the detector ticker goroutine
+// via atomic loads. A transient reset/increment interleave perturbs one bucket's
+// count by at most one sample — negligible for a control signal sampled at a few Hz.
+type producedWindow struct {
+	buckets [recentBuckets]atomic.Int64 // produced-frame count per slot
+	epochs  [recentBuckets]atomic.Int64 // absolute bucket-epoch each slot currently holds
+}
+
+// bucketNanos is the wall duration of one bucket in nanoseconds.
+func bucketNanos() int64 { return int64(recentWindowDur) / recentBuckets }
+
+// record counts one produced frame observed at now (single writer). It reclaims
+// a slot whose epoch has rolled over before counting, so a stale bucket from a
+// prior window never inflates the rate.
+func (w *producedWindow) record(now time.Time) {
+	idx := now.UnixNano() / bucketNanos()
+	slot := int(((idx % recentBuckets) + recentBuckets) % recentBuckets)
+	if w.epochs[slot].Load() != idx {
+		w.epochs[slot].Store(idx)
+		w.buckets[slot].Store(0)
+	}
+	w.buckets[slot].Add(1)
+}
+
+// fps returns the produced-frame rate (frames/second) over the recentWindowDur
+// ending at now: it sums the buckets whose epoch falls within the window and
+// divides by the window length. Buckets older than the window are excluded, so
+// the rate decays to zero once frames stop arriving.
+func (w *producedWindow) fps(now time.Time) float64 {
+	cur := now.UnixNano() / bucketNanos()
+	var sum int64
+	for i := range w.buckets {
+		if age := cur - w.epochs[i].Load(); age >= 0 && age < recentBuckets {
+			sum += w.buckets[i].Load()
+		}
+	}
+	return float64(sum) / recentWindowDur.Seconds()
+}
 
 // reservoirCap bounds each per-frame series. At the FPS cap a session yields a
 // few thousand frames per minute; 4096 samples give stable p50/p95 while keeping

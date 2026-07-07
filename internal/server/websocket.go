@@ -114,11 +114,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// tile (v4.0) is the coexisting dirty-tile transport: forced from connect, it
 	// pairs with the CAP-01 near-lossless capture in stream.Start and (Phase 23)
 	// packs each frame's changed tiles into one FrameEnvelope the client composites.
+	var tileSink *tile.Sink
 	switch s.cfg.Streaming.Transport {
 	case "ws-binary":
 		sess.SetSink(stream.NewWSBinarySink(sess))
 	case "tile":
-		sess.SetSink(s.newTileSink(sess))
+		tileSink = s.newTileSink(sess)
+		sess.SetSink(tileSink)
 	default:
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 	}
@@ -161,6 +163,17 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// per-connection WebRTC signaler (Phase 13) is created here so its lifetime
 	// matches the connection; readLoop dispatches offer/answer/ice to it.
 	sig := newWebRTCSignaler(s, sess)
+
+	// Adaptive video-mode detector (Phase 24, ADAPT-01): on a forced-tile session
+	// with WebRTC enabled, run a per-connection detector that hands off to WebRTC
+	// on detected video and reverts on settle. Server-INITIATED only (D-01/D-02):
+	// it triggers sig.start() directly — never a client select_transport, which
+	// readLoop rejects for a forced-tile session. Bound to ctx, so it stops when
+	// the connection ends. No-op unless tile is the forced transport (tileSink !=
+	// nil) and WebRTC is enabled; when WebRTC is off there is no hand-off to make.
+	if tileSink != nil && s.cfg.WebRTC.Enabled {
+		s.startVideoModeDetector(ctx, sess, sig, tileSink.RecentChangedAreaFraction)
+	}
 	s.readLoop(ctx, c, sess, sig)
 
 	// Teardown: stop the pump and wait for it to exit (guaranteeing no in-flight
@@ -418,7 +431,17 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 			// and control-plane only (no direct WS write), so it stays inline
 			// like input — single-writer invariant preserved.
 			if msg.Mode == "webrtc" {
-				sig.start()
+				// D-02: on a forced-tile session the video path is SERVER-DRIVEN
+				// only (the Phase-24 detector triggers it on detected video). A
+				// client must NOT be able to manually steal the screen to video, so
+				// its select_transport{webrtc} is rejected here — the tile session
+				// stays on tile until the server-side detector decides otherwise.
+				if s.cfg.Streaming.Transport == "tile" {
+					s.log.Debug("select_transport webrtc ignored on forced-tile session (server-driven only, D-02)",
+						slog.String("session_id", sess.ID))
+				} else {
+					sig.start()
+				}
 			} else {
 				s.selectTransport(sess, msg.Mode)
 			}

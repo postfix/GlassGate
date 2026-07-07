@@ -56,6 +56,16 @@ func tileRects(w, h int) []image.Rectangle {
 	return out
 }
 
+// tileCount returns how many tiles cover a w x h frame at TileSize — the
+// denominator of the Phase-24 changed-tile-AREA fraction (ADAPT-01, D-04),
+// computed without allocating the rectangle slice tileRects builds.
+func tileCount(w, h int) int {
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	return ((w + TileSize - 1) / TileSize) * ((h + TileSize - 1) / TileSize)
+}
+
 // tileHash is the FNV-1a 64-bit hash of a tile's RGBA pixels, row by row
 // (TILE-01, D-04). A change in any tile pixel flips the hash, so a diff against
 // the previous frame's per-tile hashes flags exactly the changed tiles. The

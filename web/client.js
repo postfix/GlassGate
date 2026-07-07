@@ -203,6 +203,9 @@
       case "webrtc_ice":
         handleWebRTCICE(msg);
         break;
+      case "video_mode":
+        handleVideoMode(msg);
+        break;
       // url / title / navigation_error / browser_crashed are handled in later
       // phases.
       default:
@@ -505,6 +508,11 @@
   let rtcTimeout = null;
   let rtcRemoteSet = false;
   let rtcPendingICE = [];
+  // preVideoTransport remembers the display transport in effect BEFORE a video
+  // episode (e.g. "tile"), so reverting restores it rather than defaulting to
+  // ws-binary — the server-initiated Phase-24 switch is tile<->video, not
+  // ws-binary<->video.
+  let preVideoTransport = null;
 
   // __ggRTCStats is the WebRTC latency/telemetry hook (RTC-05), read OUT-OF-BAND
   // by the perf harness (like __ggMetrics). requestVideoFrameCallback gives
@@ -513,12 +521,19 @@
   const ggRTC = { frames: [], stats: null };
   window.__ggRTCStats = ggRTC;
 
-  function startWebRTC() {
-    if (rtcPC) return;
+  // ensureWebRTC creates and wires the RTCPeerConnection if one does not already
+  // exist, returning true when a PC is ready (created or pre-existing) and false
+  // when this browser lacks WebRTC. It does NOT signal the server — both the
+  // client opt-in (startWebRTC) and the server-initiated Phase-24 path
+  // (handleVideoMode / a lazily-handled offer) share this setup; only the former
+  // additionally sends select_transport.
+  function ensureWebRTC() {
+    if (rtcPC) return true;
+    if (typeof RTCPeerConnection !== "function") return false;
     try {
       rtcPC = new RTCPeerConnection();
     } catch (e) {
-      return; // no WebRTC support; stay on WS
+      return false; // no WebRTC support; stay on WS/tile
     }
     rtcPC.addEventListener("track", (ev) => {
       if (!video) return;
@@ -535,6 +550,11 @@
       const st = rtcPC.connectionState;
       if (st === "connected") {
         rtcConnected = true;
+        // Remember the display surface we're switching AWAY from (e.g. "tile")
+        // so a revert restores it, then mark the live transport as webrtc.
+        if (window.__ggTransport !== "webrtc") {
+          preVideoTransport = window.__ggTransport;
+        }
         window.__ggTransport = "webrtc";
         if (rtcTimeout) {
           clearTimeout(rtcTimeout);
@@ -546,16 +566,43 @@
         fallbackToWS();
       }
     });
-    // Fall back to the WS canvas if WebRTC does not connect in time.
+    // Fall back to the WS/tile canvas if WebRTC does not connect in time.
     rtcTimeout = setTimeout(() => {
       if (!rtcConnected) fallbackToWS();
     }, 8000);
+    return true;
+  }
+
+  // startWebRTC is the CLIENT opt-in path (Phase 13, non-tile sessions): set up
+  // the PC and ask the server to offer. Not used on a tile session — there the
+  // switch is server-initiated (handleVideoMode) and the server rejects a client
+  // select_transport{webrtc} (D-02).
+  function startWebRTC() {
+    if (!ensureWebRTC()) return;
     // Tell the server to start the offer (server-offer signaling).
     send({ type: "select_transport", mode: "webrtc" });
   }
 
+  // handleVideoMode reacts to the server-INITIATED mode switch (Phase 24,
+  // ADAPT-01/D-07) on a tile session. The server owns the decision; the client
+  // never initiates the video path. active:true prepares the PC so the incoming
+  // server offer is accepted (the display flips to <video> on connect via
+  // showVideo); active:false reverts to the tile canvas. UI-01 preserved.
+  function handleVideoMode(msg) {
+    if (msg && msg.active === true) {
+      ensureWebRTC(); // no-op if unsupported; the offer follows over the WS
+    } else {
+      fallbackToWS(); // revert <video> -> canvas and tear the PC down
+    }
+  }
+
   async function handleWebRTCOffer(msg) {
-    if (!rtcPC || typeof msg.sdp !== "string") return;
+    if (typeof msg.sdp !== "string") return;
+    // A server-INITIATED offer (Phase 24 tile session) can arrive before — or
+    // without — a video_mode:true prep, and in any WS-message order. Lazily set
+    // up the PC so the offer is never dropped for lack of one; this is safe
+    // (the client only ever ANSWERS a server offer, never initiates — D-02).
+    if (!rtcPC && !ensureWebRTC()) return;
     try {
       await rtcPC.setRemoteDescription({ type: "offer", sdp: msg.sdp });
       const answer = await rtcPC.createAnswer();
@@ -607,7 +654,13 @@
     }
     if (canvas) canvas.style.display = "block";
     if (window.__ggTransport === "webrtc") {
-      window.__ggTransport = "ws-binary";
+      // Restore the transport we switched away from (tile for a Phase-24 episode,
+      // else the WS fallback). The canvas path kept running underneath, and on a
+      // tile revert the server sends a fresh full-tile frame (ForceKeyframe) that
+      // repaints the now-visible canvas.
+      window.__ggTransport = preVideoTransport || "ws-binary";
+      preVideoTransport = null;
+      setStatus("connected");
     }
     if (rtcPC) {
       try {

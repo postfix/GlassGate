@@ -84,6 +84,16 @@ type Sink struct {
 	// zero value until the first, so the T-interval trigger keys off it).
 	frameCount uint64
 	lastFull   time.Time
+	// changedArea is an EWMA (over produced DELTA frames) of the changed-tile-area
+	// fraction (changed tiles / total tiles) — the Phase-24 large-area-motion signal
+	// (ADAPT-01, D-04), read via RecentChangedAreaFraction. Guarded by mu. Only
+	// genuine delta frames feed it: forced full frames (fresh attach, keyframe, or
+	// the periodic WIRE-05 refresh) would spike it to 1.0 without any real content
+	// change, so they are excluded. It naturally FREEZES at its last value while the
+	// sink is swapped out for WebRTC (video mode) — correct, since exit is then
+	// driven by the settling produced-FPS, not by a stale area reading.
+	changedArea    float64
+	changedAreaSet bool
 }
 
 // NewSink returns a tile FrameSink bound to sess (Phase 22, D-01), mirroring
@@ -133,9 +143,18 @@ func (s *Sink) SendFrame(seq uint64, ts int64, format string, w, h int, payload 
 	}
 	if len(updates) == 0 && !full {
 		// Nothing changed and not a refresh: don't enqueue an empty envelope (it
-		// would drop a pending real frame). Record the pipeline CPU only.
+		// would drop a pending real frame). Record the pipeline CPU only. This is
+		// a genuine "nothing moved" delta frame, so it feeds the changed-area
+		// signal as 0.0 — the settle observation the exit detector needs.
+		s.recordChangedArea(0)
 		s.sess.Metrics().RecordEncoded(0, 0, encodeNS+pipelineNS)
 		return
+	}
+	if !full {
+		// A genuine delta frame: feed its changed-tile-area fraction to the EWMA
+		// (ADAPT-01, D-04). Forced full frames (fresh attach / keyframe / periodic
+		// refresh) are excluded — their all-tiles-changed is a retransmit, not motion.
+		s.recordChangedArea(float64(len(updates)) / float64(max(tileCount(w, h), 1)))
 	}
 	if full {
 		s.markFull()
@@ -182,6 +201,37 @@ func (s *Sink) markFull() {
 	s.mu.Lock()
 	s.lastFull = time.Now()
 	s.mu.Unlock()
+}
+
+// areaWindowAlpha is the EWMA weight on the newest delta frame's changed-area
+// fraction (ADAPT-01, D-04). 0.3 gives a ~1 s effective window at the default
+// 15 fps cap — matching the metrics recent-FPS window — so a lone low-change
+// frame in a video stream doesn't collapse the signal, while the state machine's
+// enter/exit dwell times remain the actual anti-flap mechanism.
+const areaWindowAlpha = 0.3
+
+// recordChangedArea folds one delta frame's changed-tile-area fraction into the
+// EWMA (ADAPT-01, D-04). Guarded by mu (the same lock buildFrame takes) so it is
+// coherent with the diff state and race-safe against RecentChangedAreaFraction.
+func (s *Sink) recordChangedArea(frac float64) {
+	s.mu.Lock()
+	if !s.changedAreaSet {
+		s.changedArea = frac
+		s.changedAreaSet = true
+	} else {
+		s.changedArea += areaWindowAlpha * (frac - s.changedArea)
+	}
+	s.mu.Unlock()
+}
+
+// RecentChangedAreaFraction returns the recent-window (EWMA) changed-tile-area
+// fraction in [0,1] — the Phase-24 large-area-motion signal (ADAPT-01, D-04)
+// the video-mode detector reads alongside the recent produced-FPS. 0 before any
+// delta frame has been observed. Safe to call from the detector goroutine.
+func (s *Sink) RecentChangedAreaFraction() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changedArea
 }
 
 // ForceKeyframe implements internal/session's optional keyframeForcer seam

@@ -147,6 +147,37 @@ type StreamingConfig struct {
 	// Sink emits full frames only on connect/navigation/resize. Ignored unless
 	// Transport is "tile". Validated at Load (>= 0).
 	TileRefreshInterval Duration `yaml:"tile_refresh_interval"`
+
+	// --- Adaptive video-mode switch (ADAPT-01, Phase 24) ------------------------
+	// When Transport is "tile" AND WebRTC is enabled, a per-session detector hands
+	// the session off from the tile transport to WebRTC/VP8 on detected video
+	// (sustained near-cap produced-FPS over a large changed-tile area) and reverts
+	// on settle. Separate ENTER/EXIT thresholds + dwell times give hysteresis so a
+	// bounded motion blip never switches and motion oscillating around a threshold
+	// never flaps (KasmVNC enter/exit_video_encoding_mode). Inert on any other
+	// transport, or when WebRTC is disabled. All validated at Load.
+	//
+	// VideoModeEnterFPS/ExitFPS are recent-window produced-FPS thresholds; the
+	// defaults (10 enter / 4 exit) are tuned for the default 15 fps cap ("enter
+	// near two-thirds of cap, exit once clearly settled") — adjust them if MaxFPS
+	// changes. Enter MUST exceed exit (the hysteresis gap).
+	VideoModeEnterFPS float64 `yaml:"video_mode_enter_fps"`
+	VideoModeExitFPS  float64 `yaml:"video_mode_exit_fps"`
+	// VideoModeEnterArea/ExitArea are changed-tile-area fractions in [0,1]
+	// (changed tiles / total tiles). Defaults 0.5 enter / 0.15 exit derive from the
+	// Phase-21 regime change-rates (idle 0%, partial-repaint ~8%, scroll ~87%,
+	// navigate ~94%): a partial repaint stays on tile; only large sustained area
+	// (real full-viewport video, or sustained scrolling) crosses enter. Enter MUST
+	// exceed exit.
+	VideoModeEnterArea float64 `yaml:"video_mode_enter_area"`
+	VideoModeExitArea  float64 `yaml:"video_mode_exit_area"`
+	// VideoModeEnterDwell is how long BOTH enter conditions must hold continuously
+	// before handing off (default 1s — absorbs a transient spike / a scroll blip).
+	// VideoModeExitDwell is how long an exit condition must hold before reverting
+	// (default 2s — a momentary settle inside a video does not bounce back to tile;
+	// mirrors the WIRE-05 refresh / WebRTC keyframe cadence).
+	VideoModeEnterDwell Duration `yaml:"video_mode_enter_dwell"`
+	VideoModeExitDwell  Duration `yaml:"video_mode_exit_dwell"`
 }
 
 // DownloadsConfig describes the download policy (consumed from a later phase).
@@ -246,6 +277,15 @@ func Defaults() Config {
 			// within ~2s at 15fps. 2s mirrors the WebRTC keyframe interval.
 			TileRefreshFrames:   60,
 			TileRefreshInterval: Duration(2 * time.Second),
+			// Adaptive video-mode switch (ADAPT-01): hysteresis thresholds + dwell.
+			// Enter on sustained near-cap FPS AND large changed-area; exit once
+			// motion settles. Defaults tuned for the 15fps cap + Phase-21 regimes.
+			VideoModeEnterFPS:   10,
+			VideoModeExitFPS:    4,
+			VideoModeEnterArea:  0.5,
+			VideoModeExitArea:   0.15,
+			VideoModeEnterDwell: Duration(1 * time.Second),
+			VideoModeExitDwell:  Duration(2 * time.Second),
 		},
 		Downloads: DownloadsConfig{
 			Mode:          "quarantine",
@@ -320,6 +360,12 @@ func Load(args []string) (Config, error) {
 	tileLossyFormat := fs.String("tile-lossy-format", "", `tile transport per-tile lossy encoder: "jpeg" or "webp" (webp needs cgo; falls back to jpeg in a cgo-free build)`)
 	tileRefreshFrames := fs.Int("tile-refresh-frames", 0, "tile transport: emit a full-tile refresh every N frames (WIRE-05; 0 = off)")
 	tileRefreshInterval := fs.Duration("tile-refresh-interval", 0, "tile transport: emit a full-tile refresh at least every T (WIRE-05; 0 = off)")
+	videoModeEnterFPS := fs.Float64("video-mode-enter-fps", 0, "adaptive video-mode: recent-window produced-FPS to ENTER video (ADAPT-01; tile+webrtc only)")
+	videoModeExitFPS := fs.Float64("video-mode-exit-fps", 0, "adaptive video-mode: recent-window produced-FPS below which to EXIT video (ADAPT-01)")
+	videoModeEnterArea := fs.Float64("video-mode-enter-area", 0, "adaptive video-mode: changed-tile-area fraction 0..1 to ENTER video (ADAPT-01)")
+	videoModeExitArea := fs.Float64("video-mode-exit-area", 0, "adaptive video-mode: changed-tile-area fraction below which to EXIT video (ADAPT-01)")
+	videoModeEnterDwell := fs.Duration("video-mode-enter-dwell", 0, "adaptive video-mode: how long enter conditions must hold before hand-off (ADAPT-01)")
+	videoModeExitDwell := fs.Duration("video-mode-exit-dwell", 0, "adaptive video-mode: how long an exit condition must hold before revert (ADAPT-01)")
 
 	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
 	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
@@ -372,6 +418,18 @@ func Load(args []string) (Config, error) {
 			cfg.Streaming.TileRefreshFrames = *tileRefreshFrames
 		case "tile-refresh-interval":
 			cfg.Streaming.TileRefreshInterval = Duration(*tileRefreshInterval)
+		case "video-mode-enter-fps":
+			cfg.Streaming.VideoModeEnterFPS = *videoModeEnterFPS
+		case "video-mode-exit-fps":
+			cfg.Streaming.VideoModeExitFPS = *videoModeExitFPS
+		case "video-mode-enter-area":
+			cfg.Streaming.VideoModeEnterArea = *videoModeEnterArea
+		case "video-mode-exit-area":
+			cfg.Streaming.VideoModeExitArea = *videoModeExitArea
+		case "video-mode-enter-dwell":
+			cfg.Streaming.VideoModeEnterDwell = Duration(*videoModeEnterDwell)
+		case "video-mode-exit-dwell":
+			cfg.Streaming.VideoModeExitDwell = Duration(*videoModeExitDwell)
 		case "webrtc":
 			cfg.WebRTC.Enabled = *webrtcEnabled
 		case "webrtc-bitrate":
@@ -422,6 +480,31 @@ func Load(args []string) (Config, error) {
 	}
 	if cfg.Streaming.TileRefreshInterval < 0 {
 		return Config{}, fmt.Errorf("invalid streaming.tile_refresh_interval %s: want >= 0 (0 = off)", time.Duration(cfg.Streaming.TileRefreshInterval))
+	}
+
+	// Validate the adaptive video-mode thresholds, same fail-loud discipline. The
+	// hysteresis contract REQUIRES enter > exit for both FPS and area (a separated
+	// enter/exit band is the whole anti-flap mechanism); dwell times must be > 0 so
+	// a switch always requires a sustained interval; area fractions live in [0,1].
+	// Inert unless Transport is "tile" AND WebRTC is enabled, but a nonsensical
+	// value is still an operator error.
+	if cfg.Streaming.VideoModeEnterArea < 0 || cfg.Streaming.VideoModeEnterArea > 1 {
+		return Config{}, fmt.Errorf("invalid streaming.video_mode_enter_area %v: want 0..1", cfg.Streaming.VideoModeEnterArea)
+	}
+	if cfg.Streaming.VideoModeExitArea < 0 || cfg.Streaming.VideoModeExitArea > 1 {
+		return Config{}, fmt.Errorf("invalid streaming.video_mode_exit_area %v: want 0..1", cfg.Streaming.VideoModeExitArea)
+	}
+	if cfg.Streaming.VideoModeEnterFPS <= cfg.Streaming.VideoModeExitFPS {
+		return Config{}, fmt.Errorf("invalid streaming.video_mode_enter_fps %v: want > video_mode_exit_fps %v (hysteresis gap)", cfg.Streaming.VideoModeEnterFPS, cfg.Streaming.VideoModeExitFPS)
+	}
+	if cfg.Streaming.VideoModeEnterArea <= cfg.Streaming.VideoModeExitArea {
+		return Config{}, fmt.Errorf("invalid streaming.video_mode_enter_area %v: want > video_mode_exit_area %v (hysteresis gap)", cfg.Streaming.VideoModeEnterArea, cfg.Streaming.VideoModeExitArea)
+	}
+	if cfg.Streaming.VideoModeEnterDwell <= 0 {
+		return Config{}, fmt.Errorf("invalid streaming.video_mode_enter_dwell %s: want > 0", time.Duration(cfg.Streaming.VideoModeEnterDwell))
+	}
+	if cfg.Streaming.VideoModeExitDwell <= 0 {
+		return Config{}, fmt.Errorf("invalid streaming.video_mode_exit_dwell %s: want > 0", time.Duration(cfg.Streaming.VideoModeExitDwell))
 	}
 
 	// Validate the frame codec after all overlays, same fail-loud discipline as

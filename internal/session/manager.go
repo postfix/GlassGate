@@ -299,7 +299,16 @@ func (m *Manager) CreateWithToken(token string) (*Session, error) {
 	// Per-session performance recorder (Phase 8): live when the metrics toggle
 	// is on, else a cost-free no-op. Set before the session is published so the
 	// screencast callback and write pump always see a stable, non-nil recorder.
-	s.metrics = metrics.New(m.cfg.Metrics.Enabled)
+	//
+	// It is ALSO forced live when the adaptive video-mode detector is active
+	// (Phase 24, ADAPT-01): that path is the tile transport with WebRTC enabled,
+	// and the detector's "near-cap production" signal is metrics.RecentProducedFPS,
+	// which a no-op recorder reports as 0 — the detector would never fire. This is
+	// the minimal condition (no hand-off is possible when WebRTC is off, so no FPS
+	// signal is needed there); it does NOT register the /debug/metrics endpoint
+	// (that stays gated on Metrics.Enabled), only the live recorder.
+	adaptive := m.cfg.Streaming.Transport == "tile" && m.cfg.WebRTC.Enabled
+	s.metrics = metrics.New(m.cfg.Metrics.Enabled || adaptive)
 
 	// Wire the Browser-domain download interceptor (Phase 6): the Manager's
 	// Send field is the session's WS enqueue (single write pump, SPEC §14.5),

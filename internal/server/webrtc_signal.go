@@ -48,6 +48,13 @@ type webrtcSignaler struct {
 	prevSink   session.FrameSink          // WS sink to revert to on WebRTC close
 	remoteSet  bool                       // remote (answer) description applied
 	pendingICE []pwebrtc.ICECandidateInit // remote candidates arrived pre-answer
+
+	// onClosedHook, if set, is invoked at the end of onClosed (after the sink
+	// reverts). Phase 24's adaptive detector uses it to learn about an UNEXPECTED
+	// WebRTC teardown (an ICE failure mid-video) so it can return to tile state and
+	// re-detect, instead of being stranded thinking it is still in video mode. Nil
+	// for the plain Phase-13 client-opt-in path.
+	onClosedHook func()
 }
 
 // newWebRTCSignaler binds a signaler to a WS connection's session.
@@ -55,21 +62,29 @@ func newWebRTCSignaler(srv *Server, sess *session.Session) *webrtcSignaler {
 	return &webrtcSignaler{srv: srv, sess: sess}
 }
 
-// start mints the WebRTC engine and sends the SDP offer. It is idempotent (one
-// negotiation per connection) and degrades to the WS transport on any failure:
-// disabled, at capacity (ErrAtCapacity), or a cgo-free build (vp8.ErrNoCGO).
-func (w *webrtcSignaler) start() {
+// start mints the WebRTC engine and sends the SDP offer, returning true iff a
+// negotiation actually began (a Conn was minted and the offer enqueued) and false
+// if it degraded to the WS/tile transport: disabled, at capacity (ErrAtCapacity),
+// or a cgo-free build (vp8.ErrNoCGO). It is idempotent within one negotiation
+// (one Conn per start), but onClosed resets the negotiation state so the Phase-24
+// adaptive detector can re-negotiate a FRESH Conn on a later motion episode.
+//
+// Server-triggerable (Phase 24, D-01): the client's select_transport{webrtc} calls
+// it (Phase 13), and so does the server-side video-mode controller on ENTER — the
+// bool return tells the controller "video is available (stay-on-video)" vs "video
+// unavailable (stay-on-tile, no flap)".
+func (w *webrtcSignaler) start() bool {
 	w.mu.Lock()
 	if w.started {
 		w.mu.Unlock()
-		return
+		return true // a negotiation is already in flight/active for this connection
 	}
 	w.started = true
 	w.mu.Unlock()
 
 	if !w.srv.cfg.WebRTC.Enabled {
 		w.srv.log.Debug("webrtc opt-in ignored (disabled)", slog.String("session_id", w.sess.ID))
-		return
+		return false
 	}
 
 	// Defensively close any WebRTC Conn still attached to this session (e.g. a
@@ -91,11 +106,12 @@ func (w *webrtcSignaler) start() {
 	}
 	conn, err := w.srv.rtc.TryStart(opts)
 	if err != nil {
-		// At capacity, disabled, or cgo-free build: stay on WS (the always-
-		// available fallback). Never surfaced as an error to the client.
-		w.srv.log.Info("webrtc not started; client stays on WS",
+		// At capacity, disabled, or cgo-free build: stay on WS/tile (the always-
+		// available fallback). Never surfaced as an error to the client. The
+		// adaptive detector reads the false return and stays on tile (ADAPT-01 #2).
+		w.srv.log.Info("webrtc not started; session stays on WS/tile",
 			slog.String("session_id", w.sess.ID), slog.String("reason", err.Error()))
-		return
+		return false
 	}
 
 	w.mu.Lock()
@@ -117,15 +133,16 @@ func (w *webrtcSignaler) start() {
 	if err != nil {
 		w.srv.log.Error("webrtc create offer failed", slog.String("session_id", w.sess.ID), slog.String("err", err.Error()))
 		conn.Close()
-		return
+		return false
 	}
 	if err := conn.PC().SetLocalDescription(offer); err != nil {
 		w.srv.log.Error("webrtc set local offer failed", slog.String("session_id", w.sess.ID), slog.String("err", err.Error()))
 		conn.Close()
-		return
+		return false
 	}
 	w.sess.Send(webrtcOfferMsg{Type: "webrtc_offer", SDP: offer.SDP})
 	applog.Event(w.srv.log, "webrtc_offered", slog.String("session_id", w.sess.ID))
+	return true
 }
 
 // onAnswer applies the client's SDP answer and flushes any ICE candidates that
@@ -209,14 +226,34 @@ func (w *webrtcSignaler) onConnected() {
 	applog.Event(w.srv.log, "webrtc_connected", slog.String("session_id", w.sess.ID))
 }
 
-// onClosed reverts the session sink to the WS fallback when the PeerConnection
-// closes/fails, so streaming continues over WS with no gap.
+// onClosed reverts the session sink to the previous (WS/tile) sink when the
+// PeerConnection closes/fails, so streaming continues with no gap. It also RESETS
+// the per-negotiation state (started/conn/prevSink/remoteSet/pendingICE) so a
+// later start() — the Phase-24 adaptive re-entry on a fresh motion episode —
+// negotiates a brand-new Conn instead of no-op'ing on the stale started flag,
+// while the SAME signaler (the one readLoop routes answer/ICE to) is reused. On a
+// revert to the tile sink it forces a full-tile keyframe so the tile canvas
+// repaints cleanly instead of delta-diffing against pre-video content. Finally it
+// invokes onClosedHook (Phase 24) so the detector can leave video state on an
+// unexpected teardown.
 func (w *webrtcSignaler) onClosed() {
 	w.mu.Lock()
 	prev := w.prevSink
+	w.started = false
+	w.conn = nil
+	w.prevSink = nil
+	w.remoteSet = false
+	w.pendingICE = nil
+	hook := w.onClosedHook
 	w.mu.Unlock()
 	if prev != nil {
 		w.sess.SetSink(prev)
+		// Repaint the reverted sink from a clean baseline (no-op for the WS sinks,
+		// a full-tile frame for the tile sink so the canvas isn't a stale delta).
+		w.sess.ForceKeyframe()
 	}
 	applog.Event(w.srv.log, "webrtc_closed", slog.String("session_id", w.sess.ID))
+	if hook != nil {
+		hook()
+	}
 }

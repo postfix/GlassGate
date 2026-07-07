@@ -27,6 +27,16 @@ streaming:
   tile_lossy_format: "jpeg"    # per-tile >256-colour encoder: jpeg | webp (webp needs cgo; falls back to jpeg cgo-free)
   tile_refresh_frames: 60      # full-tile refresh every N frames so a dropped frame self-heals (WIRE-05; 0 = off)
   tile_refresh_interval: "2s"  # full-tile refresh at least every T since the last full frame (WIRE-05; 0 = off)
+  # Adaptive video-mode switch (ADAPT-01, Phase 24) — inert unless transport is "tile" AND webrtc.enabled.
+  # On detected video (sustained near-cap produced-FPS AND large changed-tile area) the server hands the
+  # session off to WebRTC/VP8, reverting on settle. Separate enter/exit thresholds + dwell = hysteresis
+  # (no flap). Enter MUST exceed exit for both fps and area. FPS defaults tuned for max_fps: 15.
+  video_mode_enter_fps: 10     # recent-window produced-FPS to ENTER video (~2/3 of the 15fps cap)
+  video_mode_exit_fps: 4       # produced-FPS below which to EXIT video (settled)
+  video_mode_enter_area: 0.5   # changed-tile-area fraction 0..1 to ENTER (partial repaint ~0.08 stays tile)
+  video_mode_exit_area: 0.15   # changed-tile-area fraction below which to EXIT
+  video_mode_enter_dwell: "1s" # both enter conditions must hold this long before hand-off (absorbs blips)
+  video_mode_exit_dwell: "2s"  # an exit condition must hold this long before revert (no bounce-back)
 
 webrtc:
   enabled: true              # negotiated high-perf VP8 path; coexists with the WS fallback
