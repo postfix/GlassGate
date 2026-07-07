@@ -1,0 +1,63 @@
+{
+  "capturedAt": "2026-07-07T16:47:59Z",
+  "host": "warhammer",
+  "viewport": "1366x768",
+  "chromium": "/usr/bin/chromium",
+  "invocation": "go run ./perf/cmd/tilecapture -out perf/corpus-tiles -jpeg-frames 30 -png-frames 16 -jpeg-quality 95",
+  "article1": "https://www.bbc.com/news/articles/cly85qjg45no",
+  "article2": "https://www.bbc.com/news/articles/c9d227e5zj6o",
+  "regimes": [
+    {
+      "regime": "idle",
+      "source": "https://www.bbc.com/news/articles/cly85qjg45no",
+      "detail": "bbc.com article held static (nudge-composited)",
+      "framesByFormat": {
+        "jpeg": 30,
+        "png": 16
+      },
+      "firstFrameBytesByFormat": {
+        "jpeg": 156746,
+        "png": 603502
+      }
+    },
+    {
+      "regime": "scroll",
+      "source": "https://www.bbc.com/news/articles/cly85qjg45no",
+      "detail": "bbc.com article auto-scrolled via injected rAF",
+      "framesByFormat": {
+        "jpeg": 30,
+        "png": 16
+      },
+      "firstFrameBytesByFormat": {
+        "jpeg": 171834,
+        "png": 503914
+      }
+    },
+    {
+      "regime": "navigate",
+      "source": "https://www.bbc.com/news/articles/cly85qjg45no \u003c-\u003e https://www.bbc.com/news/articles/c9d227e5zj6o",
+      "detail": "alternating top-level navigations + scroll offsets (~100% change/frame)",
+      "framesByFormat": {
+        "jpeg": 30,
+        "png": 16
+      },
+      "firstFrameBytesByFormat": {
+        "jpeg": 154878,
+        "png": 536223
+      }
+    },
+    {
+      "regime": "partial-repaint",
+      "source": "http://127.0.0.1:41563/",
+      "detail": "hermetic partial-repaint.html small ticker region",
+      "framesByFormat": {
+        "jpeg": 30,
+        "png": 16
+      },
+      "firstFrameBytesByFormat": {
+        "jpeg": 197142,
+        "png": 119337
+      }
+    }
+  ]
+}

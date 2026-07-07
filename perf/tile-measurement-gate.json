@@ -1,0 +1,1161 @@
+{
+  "schema": "glassgate.tile-measurement-gate/1",
+  "generatedAt": "2026-07-07T17:36:07Z",
+  "host": "warhammer",
+  "viewport": "1366x768",
+  "corpus": "perf/corpus-tiles",
+  "ceilingMsPerFrame": 33.333333333333336,
+  "ceilingRef": "perf/webrtc-budget.json#perSessionCpuMsPerFrameCeiling (Phase-11)",
+  "tileSizes": [
+    256,
+    128
+  ],
+  "colourThreshold": 256,
+  "iters": 10,
+  "combinedP95MaxRegimeByConfig": {
+    "128/jpeg": 47.81026304999996,
+    "128/png": 49.35245945,
+    "256/jpeg": 36.366265549999994,
+    "256/png": 33.9320821
+  },
+  "metrics": [
+    {
+      "regime": "idle",
+      "captureFormat": "png",
+      "tileSize": 256,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "clarity": {
+        "tilesTotal": 288,
+        "le256Fraction": 0.2777777777777778,
+        "gt256Fraction": 0.7222222222222222,
+        "near256TailFractionOfAll": 0.1111111111111111,
+        "near256FractionOfPassing": 0.4,
+        "colourHistogram": {
+          "1-16": 32,
+          "129-199": 0,
+          "17-64": 0,
+          "200-256": 32,
+          "65-128": 16,
+          "\u003e256": 208
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "fullFrameMeanBytes": 95778,
+        "changedMeanBytes": 0
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 10.2150865,
+          "p95": 15.733995199999999,
+          "mean": 11.19011375694444,
+          "min": 9.579452,
+          "max": 19.056744
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 0.000281,
+          "p95": 0.000651,
+          "mean": 0.0003115416666666664,
+          "min": 0.00003,
+          "max": 0.000821
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.00023,
+          "p95": 0.000481,
+          "mean": 0.0002551458333333335,
+          "min": 0.00004,
+          "max": 0.000822
+        },
+        "combinedMsPerFrame": {
+          "p50": 13.272214,
+          "p95": 20.488431299999995,
+          "mean": 14.451159125000007,
+          "min": 12.567831,
+          "max": 25.979315
+        }
+      }
+    },
+    {
+      "regime": "idle",
+      "captureFormat": "png",
+      "tileSize": 128,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "clarity": {
+        "tilesTotal": 1056,
+        "le256Fraction": 0.5,
+        "gt256Fraction": 0.5,
+        "near256TailFractionOfAll": 0.06060606060606061,
+        "near256FractionOfPassing": 0.12121212121212122,
+        "colourHistogram": {
+          "1-16": 224,
+          "129-199": 128,
+          "17-64": 32,
+          "200-256": 64,
+          "65-128": 80,
+          "\u003e256": 528
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "fullFrameMeanBytes": 95778,
+        "changedMeanBytes": 0
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 10.1407585,
+          "p95": 18.268263100000002,
+          "mean": 11.267959152777777,
+          "min": 9.400549,
+          "max": 22.109383
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 0.000431,
+          "p95": 0.00079965,
+          "mean": 0.00044639583333333337,
+          "min": 0.00008,
+          "max": 0.000952
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.000446,
+          "p95": 0.0008504999999999999,
+          "mean": 0.00047305555555555556,
+          "min": 0.000091,
+          "max": 0.001392
+        },
+        "combinedMsPerFrame": {
+          "p50": 13.250779,
+          "p95": 20.3768811,
+          "mean": 14.30675686111111,
+          "min": 12.478354,
+          "max": 26.178706
+        }
+      }
+    },
+    {
+      "regime": "scroll",
+      "captureFormat": "png",
+      "tileSize": 256,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 88.88888888888889,
+        "mean": 87.40740740740742,
+        "max": 100
+      },
+      "clarity": {
+        "tilesTotal": 288,
+        "le256Fraction": 0.5590277777777778,
+        "gt256Fraction": 0.4409722222222222,
+        "near256TailFractionOfAll": 0.1701388888888889,
+        "near256FractionOfPassing": 0.30434782608695654,
+        "colourHistogram": {
+          "1-16": 72,
+          "129-199": 7,
+          "17-64": 6,
+          "200-256": 49,
+          "65-128": 27,
+          "\u003e256": 127
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.20343739294591,
+          "mean": 1.1663538980339432,
+          "max": 1.351779060983573
+        },
+        "fullFrameMeanBytes": 93888.2,
+        "changedMeanBytes": 110578.6
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 8.644264,
+          "p95": 13.874794999999995,
+          "mean": 8.637728763888887,
+          "min": 4.294574,
+          "max": 17.389217
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 38.804860500000004,
+          "p95": 119.48224785,
+          "mean": 51.92274188194444,
+          "min": 15.001266,
+          "max": 137.518096
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 10.7251625,
+          "p95": 14.545748349999998,
+          "mean": 10.743395999999995,
+          "min": 7.486802,
+          "max": 21.139996
+        },
+        "combinedMsPerFrame": {
+          "p50": 27.0937715,
+          "p95": 33.529068699999996,
+          "mean": 27.31855892361112,
+          "min": 21.427763,
+          "max": 44.733825
+        }
+      }
+    },
+    {
+      "regime": "scroll",
+      "captureFormat": "png",
+      "tileSize": 128,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 84.84848484848484,
+        "mean": 81.010101010101,
+        "max": 96.96969696969697
+      },
+      "clarity": {
+        "tilesTotal": 1056,
+        "le256Fraction": 0.7178030303030303,
+        "gt256Fraction": 0.2821969696969697,
+        "near256TailFractionOfAll": 0.20928030303030304,
+        "near256FractionOfPassing": 0.29155672823219,
+        "colourHistogram": {
+          "1-16": 407,
+          "129-199": 50,
+          "17-64": 21,
+          "200-256": 221,
+          "65-128": 59,
+          "\u003e256": 298
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.5208886831751909,
+          "mean": 1.4712685663240737,
+          "max": 1.6135275850069923
+        },
+        "fullFrameMeanBytes": 93888.2,
+        "changedMeanBytes": 140081.66666666666
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 7.6715065,
+          "p95": 12.28272295,
+          "mean": 8.057377229166663,
+          "min": 4.27122,
+          "max": 14.705234
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 38.815621,
+          "p95": 108.42337369999998,
+          "mean": 50.94788343750002,
+          "min": 18.91537,
+          "max": 134.540706
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 10.311015999999999,
+          "p95": 12.613299099999999,
+          "mean": 10.15682013888889,
+          "min": 7.121552,
+          "max": 19.221261
+        },
+        "combinedMsPerFrame": {
+          "p50": 31.542467000000002,
+          "p95": 47.581220849999994,
+          "mean": 33.570448555555544,
+          "min": 24.303442,
+          "max": 63.50154
+        }
+      }
+    },
+    {
+      "regime": "navigate",
+      "captureFormat": "png",
+      "tileSize": 256,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 100,
+        "mean": 94.07407407407409,
+        "max": 100
+      },
+      "clarity": {
+        "tilesTotal": 288,
+        "le256Fraction": 0.5,
+        "gt256Fraction": 0.5,
+        "near256TailFractionOfAll": 0.11805555555555555,
+        "near256FractionOfPassing": 0.2361111111111111,
+        "colourHistogram": {
+          "1-16": 75,
+          "129-199": 5,
+          "17-64": 5,
+          "200-256": 34,
+          "65-128": 25,
+          "\u003e256": 144
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.2688019338268621,
+          "mean": 1.2660193224959722,
+          "max": 1.693875055580258
+        },
+        "fullFrameMeanBytes": 94084.2,
+        "changedMeanBytes": 119369.86666666667
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 7.665851,
+          "p95": 12.585696149999997,
+          "mean": 8.079261187500006,
+          "min": 3.986399,
+          "max": 16.303232
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 44.4481215,
+          "p95": 80.08241035,
+          "mean": 45.68091579166666,
+          "min": 14.25173,
+          "max": 120.275443
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 11.205397000000001,
+          "p95": 13.011472649999998,
+          "mean": 11.262973798611114,
+          "min": 8.507835,
+          "max": 18.500869
+        },
+        "combinedMsPerFrame": {
+          "p50": 26.91326,
+          "p95": 33.9320821,
+          "mean": 28.36807531250001,
+          "min": 22.189653,
+          "max": 55.180213
+        }
+      }
+    },
+    {
+      "regime": "navigate",
+      "captureFormat": "png",
+      "tileSize": 128,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 90.9090909090909,
+        "mean": 87.77777777777777,
+        "max": 100
+      },
+      "clarity": {
+        "tilesTotal": 1056,
+        "le256Fraction": 0.7064393939393939,
+        "gt256Fraction": 0.2935606060606061,
+        "near256TailFractionOfAll": 0.17803030303030304,
+        "near256FractionOfPassing": 0.2520107238605898,
+        "colourHistogram": {
+          "1-16": 375,
+          "129-199": 71,
+          "17-64": 49,
+          "200-256": 188,
+          "65-128": 63,
+          "\u003e256": 310
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.5581012741056488,
+          "mean": 1.757861222054609,
+          "max": 2.9934081814139617
+        },
+        "fullFrameMeanBytes": 94084.2,
+        "changedMeanBytes": 165649.86666666667
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 7.2556665,
+          "p95": 11.098235399999995,
+          "mean": 7.642557298611111,
+          "min": 4.011867,
+          "max": 16.438114
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 45.025959,
+          "p95": 77.73761575,
+          "mean": 46.778254381944436,
+          "min": 17.360844,
+          "max": 110.941127
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 10.4654785,
+          "p95": 12.749394799999997,
+          "mean": 10.524964041666665,
+          "min": 8.331897,
+          "max": 18.189447
+        },
+        "combinedMsPerFrame": {
+          "p50": 37.010913,
+          "p95": 49.35245945,
+          "mean": 37.26156459027778,
+          "min": 27.566292,
+          "max": 70.470768
+        }
+      }
+    },
+    {
+      "regime": "partial-repaint",
+      "captureFormat": "png",
+      "tileSize": 256,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 11.11111111111111,
+        "mean": 8.51851851851852,
+        "max": 11.11111111111111
+      },
+      "clarity": {
+        "tilesTotal": 288,
+        "le256Fraction": 0.9444444444444444,
+        "gt256Fraction": 0.05555555555555555,
+        "near256TailFractionOfAll": 0.4444444444444444,
+        "near256FractionOfPassing": 0.47058823529411764,
+        "colourHistogram": {
+          "1-16": 128,
+          "129-199": 15,
+          "17-64": 0,
+          "200-256": 128,
+          "65-128": 1,
+          "\u003e256": 16
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0.02245871742986335,
+          "mean": 0.022967800307977054,
+          "max": 0.025115069041424853
+        },
+        "fullFrameMeanBytes": 120095.73333333334,
+        "changedMeanBytes": 2758.3333333333335
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 4.5210905,
+          "p95": 6.989268649999998,
+          "mean": 5.079889694444443,
+          "min": 4.177245,
+          "max": 9.039647
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 1.0577865,
+          "p95": 1.23448765,
+          "mean": 0.9824484861111112,
+          "min": 0.761298,
+          "max": 2.082561
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.7583685,
+          "p95": 0.7964161,
+          "mean": 0.6795444652777779,
+          "min": 0.549974,
+          "max": 0.970258
+        },
+        "combinedMsPerFrame": {
+          "p50": 9.0381535,
+          "p95": 10.053695449999998,
+          "mean": 9.200811777777776,
+          "min": 8.445319,
+          "max": 16.050021
+        }
+      }
+    },
+    {
+      "regime": "partial-repaint",
+      "captureFormat": "png",
+      "tileSize": 128,
+      "frames": 16,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 6.0606060606060606,
+        "mean": 6.464646464646465,
+        "max": 7.575757575757576
+      },
+      "clarity": {
+        "tilesTotal": 1056,
+        "le256Fraction": 0.9696969696969697,
+        "gt256Fraction": 0.030303030303030304,
+        "near256TailFractionOfAll": 0.30303030303030304,
+        "near256FractionOfPassing": 0.3125,
+        "colourHistogram": {
+          "1-16": 464,
+          "129-199": 206,
+          "17-64": 0,
+          "200-256": 320,
+          "65-128": 34,
+          "\u003e256": 32
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0.027810177625220783,
+          "mean": 0.026689338148832297,
+          "max": 0.028769659267165897
+        },
+        "fullFrameMeanBytes": 120095.73333333334,
+        "changedMeanBytes": 3205.4
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 4.516628,
+          "p95": 7.58875545,
+          "mean": 4.949122409722225,
+          "min": 4.343545,
+          "max": 8.057496
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 1.07085,
+          "p95": 1.4365434999999998,
+          "mean": 1.0966294861111106,
+          "min": 0.530689,
+          "max": 2.760484
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.602673,
+          "p95": 0.8848597499999998,
+          "mean": 0.6391002708333333,
+          "min": 0.29555,
+          "max": 1.868612
+        },
+        "combinedMsPerFrame": {
+          "p50": 9.4163175,
+          "p95": 13.48254185,
+          "mean": 9.97390178472222,
+          "min": 8.311289,
+          "max": 18.289865
+        }
+      }
+    },
+    {
+      "regime": "idle",
+      "captureFormat": "jpeg",
+      "tileSize": 256,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "clarity": {
+        "tilesTotal": 540,
+        "le256Fraction": 0.3333333333333333,
+        "gt256Fraction": 0.6666666666666666,
+        "near256TailFractionOfAll": 0.05555555555555555,
+        "near256FractionOfPassing": 0.16666666666666666,
+        "colourHistogram": {
+          "1-16": 30,
+          "129-199": 60,
+          "17-64": 30,
+          "200-256": 30,
+          "65-128": 30,
+          "\u003e256": 360
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "fullFrameMeanBytes": 87029,
+        "changedMeanBytes": 0
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 10.0507855,
+          "p95": 12.945506049999999,
+          "mean": 10.541093296296298,
+          "min": 9.195997,
+          "max": 15.844818
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 0.00039,
+          "p95": 0.000851,
+          "mean": 0.0004299481481481479,
+          "min": 0.00004,
+          "max": 0.001303
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.000251,
+          "p95": 0.00057155,
+          "mean": 0.00027931481481481476,
+          "min": 0.00003,
+          "max": 0.000722
+        },
+        "combinedMsPerFrame": {
+          "p50": 12.4129225,
+          "p95": 15.457895999999995,
+          "mean": 12.846939485185187,
+          "min": 11.838131,
+          "max": 24.194468
+        }
+      }
+    },
+    {
+      "regime": "idle",
+      "captureFormat": "jpeg",
+      "tileSize": 128,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "clarity": {
+        "tilesTotal": 1980,
+        "le256Fraction": 0.5151515151515151,
+        "gt256Fraction": 0.48484848484848486,
+        "near256TailFractionOfAll": 0.06060606060606061,
+        "near256FractionOfPassing": 0.11764705882352941,
+        "colourHistogram": {
+          "1-16": 480,
+          "129-199": 240,
+          "17-64": 90,
+          "200-256": 120,
+          "65-128": 90,
+          "\u003e256": 960
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "fullFrameMeanBytes": 87029,
+        "changedMeanBytes": 0
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 9.095095,
+          "p95": 12.744516099999998,
+          "mean": 9.592168688888892,
+          "min": 8.489621,
+          "max": 18.59849
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 0.0003655,
+          "p95": 0.0007164999999999998,
+          "mean": 0.0003768222222222222,
+          "min": 0.00008,
+          "max": 0.001072
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.00029549999999999997,
+          "p95": 0.0006164999999999999,
+          "mean": 0.00031884814814814804,
+          "min": 0.00007,
+          "max": 0.001192
+        },
+        "combinedMsPerFrame": {
+          "p50": 12.371039,
+          "p95": 14.4551829,
+          "mean": 12.645607285185184,
+          "min": 11.781656,
+          "max": 21.675504
+        }
+      }
+    },
+    {
+      "regime": "scroll",
+      "captureFormat": "jpeg",
+      "tileSize": 256,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 83.33333333333333,
+        "mean": 79.11877394636014,
+        "max": 100
+      },
+      "clarity": {
+        "tilesTotal": 540,
+        "le256Fraction": 0.5185185185185185,
+        "gt256Fraction": 0.48148148148148145,
+        "near256TailFractionOfAll": 0.003703703703703704,
+        "near256FractionOfPassing": 0.007142857142857143,
+        "colourHistogram": {
+          "1-16": 145,
+          "129-199": 44,
+          "17-64": 49,
+          "200-256": 2,
+          "65-128": 40,
+          "\u003e256": 260
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.0287018011514042,
+          "mean": 0.9490009435111046,
+          "max": 1.1142204530882667
+        },
+        "fullFrameMeanBytes": 82668.31034482758,
+        "changedMeanBytes": 78259.24137931035
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 8.880880999999999,
+          "p95": 9.81752315,
+          "mean": 8.934612118518517,
+          "min": 7.62531,
+          "max": 15.932412
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 28.414201499999997,
+          "p95": 102.2764512,
+          "mean": 40.49257835925928,
+          "min": 0.0001,
+          "max": 150.972148
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 9.25908,
+          "p95": 11.71831205,
+          "mean": 9.012605792592588,
+          "min": 0.000111,
+          "max": 19.778087
+        },
+        "combinedMsPerFrame": {
+          "p50": 25.1604185,
+          "p95": 31.669287349999998,
+          "mean": 25.063035199999998,
+          "min": 11.06453,
+          "max": 49.050479
+        }
+      }
+    },
+    {
+      "regime": "scroll",
+      "captureFormat": "jpeg",
+      "tileSize": 128,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 81.81818181818181,
+        "mean": 75.23510971786833,
+        "max": 96.96969696969697
+      },
+      "clarity": {
+        "tilesTotal": 1980,
+        "le256Fraction": 0.6212121212121212,
+        "gt256Fraction": 0.3787878787878788,
+        "near256TailFractionOfAll": 0.022222222222222223,
+        "near256FractionOfPassing": 0.03577235772357724,
+        "colourHistogram": {
+          "1-16": 911,
+          "129-199": 90,
+          "17-64": 92,
+          "200-256": 44,
+          "65-128": 93,
+          "\u003e256": 750
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.206729555417843,
+          "mean": 1.1583907963198319,
+          "max": 1.5699655568312285
+        },
+        "fullFrameMeanBytes": 82668.31034482758,
+        "changedMeanBytes": 95159.89655172414
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 8.959116,
+          "p95": 10.767865349999997,
+          "mean": 9.032950818518517,
+          "min": 7.635158,
+          "max": 17.925405
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 29.365720500000002,
+          "p95": 94.3929139,
+          "mean": 39.610405874074054,
+          "min": 0.00015,
+          "max": 114.99449
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 9.147091,
+          "p95": 10.783303949999999,
+          "mean": 8.605085496296299,
+          "min": 0.00011,
+          "max": 13.52219
+        },
+        "combinedMsPerFrame": {
+          "p50": 28.0050645,
+          "p95": 41.62172715,
+          "mean": 28.773721255555575,
+          "min": 11.229938,
+          "max": 53.425372
+        }
+      }
+    },
+    {
+      "regime": "navigate",
+      "captureFormat": "jpeg",
+      "tileSize": 256,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 94.44444444444444,
+        "mean": 93.29501915708809,
+        "max": 100
+      },
+      "clarity": {
+        "tilesTotal": 540,
+        "le256Fraction": 0.4111111111111111,
+        "gt256Fraction": 0.5888888888888889,
+        "near256TailFractionOfAll": 0.005555555555555556,
+        "near256FractionOfPassing": 0.013513513513513514,
+        "colourHistogram": {
+          "1-16": 111,
+          "129-199": 43,
+          "17-64": 40,
+          "200-256": 3,
+          "65-128": 25,
+          "\u003e256": 318
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.0614492258327874,
+          "mean": 1.0852946786727564,
+          "max": 1.441220427548185
+        },
+        "fullFrameMeanBytes": 91171.86206896552,
+        "changedMeanBytes": 99128.58620689655
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 9.444189999999999,
+          "p95": 12.526957699999993,
+          "mean": 9.60261306296296,
+          "min": 7.59271,
+          "max": 18.350977
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 60.085633,
+          "p95": 84.50759384999999,
+          "mean": 54.687241092592586,
+          "min": 21.397906,
+          "max": 99.494184
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 11.632062000000001,
+          "p95": 15.08110069999999,
+          "mean": 11.894550711111108,
+          "min": 8.467499,
+          "max": 22.708518
+        },
+        "combinedMsPerFrame": {
+          "p50": 27.1327935,
+          "p95": 36.366265549999994,
+          "mean": 28.473903540740736,
+          "min": 23.394227,
+          "max": 51.944211
+        }
+      }
+    },
+    {
+      "regime": "navigate",
+      "captureFormat": "jpeg",
+      "tileSize": 128,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 87.87878787878788,
+        "mean": 85.6844305120167,
+        "max": 100
+      },
+      "clarity": {
+        "tilesTotal": 1980,
+        "le256Fraction": 0.5404040404040404,
+        "gt256Fraction": 0.4595959595959596,
+        "near256TailFractionOfAll": 0.0297979797979798,
+        "near256FractionOfPassing": 0.05514018691588785,
+        "colourHistogram": {
+          "1-16": 709,
+          "129-199": 130,
+          "17-64": 102,
+          "200-256": 59,
+          "65-128": 70,
+          "\u003e256": 910
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 1.2566191059341745,
+          "mean": 1.3489721006727995,
+          "max": 2.900176023204065
+        },
+        "fullFrameMeanBytes": 91171.86206896552,
+        "changedMeanBytes": 122933.62068965517
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 9.6682875,
+          "p95": 14.529588049999997,
+          "mean": 10.168336629629637,
+          "min": 7.696603,
+          "max": 18.978909
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 56.995228999999995,
+          "p95": 78.70073595,
+          "mean": 52.758981074074114,
+          "min": 22.545775,
+          "max": 109.339462
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 9.826798,
+          "p95": 11.769126499999999,
+          "mean": 9.950684459259271,
+          "min": 8.267067,
+          "max": 16.442361
+        },
+        "combinedMsPerFrame": {
+          "p50": 29.712211,
+          "p95": 47.81026304999996,
+          "mean": 31.904668296296304,
+          "min": 23.83607,
+          "max": 71.638433
+        }
+      }
+    },
+    {
+      "regime": "partial-repaint",
+      "captureFormat": "jpeg",
+      "tileSize": 256,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 5.555555555555555,
+        "mean": 8.237547892720306,
+        "max": 11.11111111111111
+      },
+      "clarity": {
+        "tilesTotal": 540,
+        "le256Fraction": 0.6111111111111112,
+        "gt256Fraction": 0.3888888888888889,
+        "near256TailFractionOfAll": 0.1685185185185185,
+        "near256FractionOfPassing": 0.27575757575757576,
+        "colourHistogram": {
+          "1-16": 210,
+          "129-199": 6,
+          "17-64": 0,
+          "200-256": 91,
+          "65-128": 23,
+          "\u003e256": 210
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0.03247200617565762,
+          "mean": 0.03659279424002609,
+          "max": 0.0461427421830279
+        },
+        "fullFrameMeanBytes": 120312.06896551725,
+        "changedMeanBytes": 4403
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 9.5346685,
+          "p95": 11.687295749999999,
+          "mean": 9.910221788888881,
+          "min": 9.087145,
+          "max": 17.611551
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 1.2688095000000001,
+          "p95": 1.6285363999999998,
+          "mean": 1.3254919407407404,
+          "min": 1.001887,
+          "max": 2.910775
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.6912235,
+          "p95": 0.8180461,
+          "mean": 0.7015757518518515,
+          "min": 0.567277,
+          "max": 1.713072
+        },
+        "combinedMsPerFrame": {
+          "p50": 13.698653,
+          "p95": 16.144364149999998,
+          "mean": 13.9899725074074,
+          "min": 12.87883,
+          "max": 22.754344
+        }
+      }
+    },
+    {
+      "regime": "partial-repaint",
+      "captureFormat": "jpeg",
+      "tileSize": 128,
+      "frames": 30,
+      "width": 1366,
+      "height": 768,
+      "changeRatePctPerFrame": {
+        "p50": 6.0606060606060606,
+        "mean": 6.112852664576802,
+        "max": 7.575757575757576
+      },
+      "clarity": {
+        "tilesTotal": 1980,
+        "le256Fraction": 0.9616161616161616,
+        "gt256Fraction": 0.03838383838383838,
+        "near256TailFractionOfAll": 0.4681818181818182,
+        "near256FractionOfPassing": 0.48686974789915966,
+        "colourHistogram": {
+          "1-16": 722,
+          "129-199": 126,
+          "17-64": 4,
+          "200-256": 927,
+          "65-128": 125,
+          "\u003e256": 76
+        }
+      },
+      "bandwidthFraction": {
+        "fractionOfFullFrameQ70": {
+          "p50": 0.04955326288792852,
+          "mean": 0.04673423519960274,
+          "max": 0.06285207031865735
+        },
+        "fullFrameMeanBytes": 120312.06896551725,
+        "changedMeanBytes": 5622.620689655172
+      },
+      "cpuMsPerFrame": {
+        "decodeMsPerFrame": {
+          "p50": 9.423802,
+          "p95": 11.890652299999996,
+          "mean": 9.747943392592589,
+          "min": 9.130945,
+          "max": 17.133429
+        },
+        "reencodePngMsPerFrame": {
+          "p50": 1.353352,
+          "p95": 1.70641425,
+          "mean": 1.3541038851851877,
+          "min": 0.721154,
+          "max": 2.922286
+        },
+        "reencodeJpegMsPerFrame": {
+          "p50": 0.5884615,
+          "p95": 0.8147395499999999,
+          "mean": 0.600337762962963,
+          "min": 0.294508,
+          "max": 1.708503
+        },
+        "combinedMsPerFrame": {
+          "p50": 14.219784,
+          "p95": 17.23036549999999,
+          "mean": 14.637652800000003,
+          "min": 12.648181,
+          "max": 26.825561
+        }
+      }
+    }
+  ],
+  "cpuVerdict": "ADJUST",
+  "clarityVerdict": "ADJUST",
+  "bandwidthVerdict": "GO",
+  "verdict": "ADJUST",
+  "verdictReasoning": "CPU ADJUST — primary 256×256 PNG-capture combined p95* = 33.93 \u003e 33.333 ms/frame (navigate ≈100%-re-encode worst case; the smaller 128 tile is measured worse at 49.35). ADJUST — cap concurrency to ~3 @ 15 fps, raising the derived per-frame ceiling to 44.44 ms (knob: concurrency). Clarity ADJUST — text regimes (idle+navigate) under PNG @256: ≤256 39% (tail 11.5%); @128: ≤256 60% (tail 11.9%); under JPEG-q95 @256: ≤256 37% (Δ=+2 pts). Near-256 tail \u003c15% at 256 shows text is comfortably ≤256 (not marginally passing); the \u003e256 tiles are genuine photos correctly routed lossy. CAP-01 clean demo: hermetic partial-repaint ≤256 is +33 pts higher under PNG than JPEG-q95 — capture must be near-lossless. Bandwidth GO — partial-repaint changed-tile bytes = 3.7% of full-frame q70 baseline at 256×256 (4.7% at sensitivity size). Overall ADJUST.",
+  "decisionRules": [
+    "CPU (hard): GO iff primary 256×256 near-lossless combined p95* ≤ 33.333 ms/frame; ADJUST iff a cheaper measured config (128 tiles / jpeg-only / concurrency cap) reaches it; NO-GO iff none do.",
+    "Clarity (text regimes idle+navigate, PNG capture): GO iff ≤256-colour tile fraction ≥ 50% AND near-256 tail \u003c 15% of tiles; NO-GO iff text tiles predominantly \u003e256 even under PNG; else ADJUST. PNG−JPEG-q95 ≤256 delta reported (CAP-01) but not itself gating.",
+    "Bandwidth (falsifiable): GO iff partial-repaint changed-tile bytes ≤ 40% of full-frame q70 baseline; NO-GO iff ≥ 80% at both tile sizes; else ADJUST naming tile-size.",
+    "Overall: GO iff CPU∧Clarity∧Bandwidth all GO; NO-GO if any sub-metric NO-GO; else ADJUST naming every knob."
+  ],
+  "clarityAdjudication": [
+    {
+      "regime": "idle",
+      "captureFormat": "png",
+      "le256AtPrimary": 0.2777777777777778,
+      "le256ByTileRowAtPrimary": [
+        33.33,
+        33.33,
+        16.67
+      ],
+      "le256AtSensitivity": 0.5,
+      "subdivRecoveryRateOfGt256": 0.36538461538461536,
+      "recoveredTextLikeFraction": 0.10526315789473684,
+      "recoveredFlatFraction": 0.8947368421052632,
+      "recoveredSubTiles": 304
+    },
+    {
+      "regime": "navigate",
+      "captureFormat": "png",
+      "le256AtPrimary": 0.5,
+      "le256ByTileRowAtPrimary": [
+        38.54,
+        53.13,
+        58.33
+      ],
+      "le256AtSensitivity": 0.7064393939393939,
+      "subdivRecoveryRateOfGt256": 0.45422535211267606,
+      "recoveredTextLikeFraction": 0.31007751937984496,
+      "recoveredFlatFraction": 0.689922480620155,
+      "recoveredSubTiles": 258
+    },
+    {
+      "regime": "partial-repaint",
+      "captureFormat": "png",
+      "le256AtPrimary": 0.9444444444444444,
+      "le256ByTileRowAtPrimary": [
+        83.33,
+        100,
+        100
+      ],
+      "le256AtSensitivity": 0.9696969696969697,
+      "subdivRecoveryRateOfGt256": 0.5,
+      "recoveredTextLikeFraction": 1,
+      "recoveredFlatFraction": 0,
+      "recoveredSubTiles": 32
+    }
+  ],
+  "validatedParams": {
+    "tileSize": 256,
+    "colourThreshold": 256,
+    "encoder": "mixed: stdlib PNG for ≤256-colour tiles, stdlib JPEG q70 otherwise",
+    "captureFormat": "png",
+    "cpuHeadroomMsPerFrame": -0.6,
+    "recommendedConcurrentSessionCap": 3
+  }
+}

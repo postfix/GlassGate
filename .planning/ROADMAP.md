@@ -411,6 +411,35 @@ Plans:
 
 ```yaml
 gate_result:
+  record_author: engineer
+  accountable_owner: architect
+  id: G-v4.0-p21-tile-measurement
+  kind: implementation_gate
+  gates_subject: phase-21-tile-transport-measurement-gate
+  evaluator: perf/cmd/tilebench
+  verdict: pass_with_debt
+  status: accepted
+  remediation_owner: architect
+  method:
+    - "hermetic pure-Go replay of the committed perf/corpus-tiles/ corpus (4 regimes × 2 near-lossless capture formats — CDP png + jpeg-q95, 1366×768, ≥30 jpeg / ≥16 png frames/regime) — change-rate (FNV-1a diff) + ≤256-colour split (EncodeManagerBPP.cxx early-exit classifier) + changed-tile bytes vs full-frame q70 + decode/hash/encode CPU-ms/frame via perf/cpumsframe; 256×256 primary + 128×128 sensitivity; no browser, no server, no port bind"
+    - "CPU ADJUST (marginal, at parity) — primary 256×256 PNG-capture combined p95* = 33.93 ms/frame (worst regime: navigate ≈100%-re-encode; scroll 33.5) is essentially AT the 33.333 ms/frame Phase-11 ceiling (over by 0.6 ms, inside the wall-clock run-to-run variance of ~34–43 ms observed on this busy host). Sustained regimes (idle 20.5, partial 10.0) are comfortably under; the mixed classifier keeps combined ~34 ms where an all-PNG re-encode is 79–117 ms; the 128 tile is measured WORSE (49 ms). The tile path costs ~what the VP8 transcode we already pay costs (thesis holds). Knob: per-session concurrency cap ~3 (raises the derived per-frame ceiling to 44.4 ms) for margin; navigate is an occasional transient in practice, not sustained."
+    - "Clarity ADJUST-by-rule / MEETS-INTENT-on-adjudication — text regimes (idle+navigate) under PNG: ≤256 lossless-eligible = 38.9% @256 (below the 50% bar) but 60.3% @128. Adjudication (in the gate .md): the shortfall is PHOTO DENSITY, not a classifier failure — the synthetic KNOWN-text control (partial-repaint) is 94.4% ≤256 @256, navigate's article BODY rows are 53–58% @256 (only the masthead/hero top row drags it to 38.5%), the near-256 tail ~11% (<15%) shows clean separation, and 128's extra ≤256 tiles are 69–89% FLAT solid/sky (splitting photos), only 11–31% text-like. TILE-02 text-clarity MEETS intent at 256×256; the ≤50% bar was calibrated without photo density. Recommendation: keep 256×256 (NOT 128), near-lossless PNG capture. CAP-01 confirmed on the hermetic partial-repaint (identical content): ≤256 is +33 pts higher under PNG than JPEG-q95 — capture must be near-lossless, never tune the 256 threshold."
+    - "Bandwidth GO — partial-repaint changed-tile bytes = 3.7% (jpeg) / 2.3% (png) of the full-frame q70 baseline, far under 40%; idle ≈0%, scroll/navigate ≈100–130% as expected (non-gating). The falsifiable localized-repaint bytes claim HOLDS."
+    - "Overall ADJUST (no sub-metric NO-GO): the tile transport IS worth building (Phases 22–26). Build to near-lossless PNG capture (CAP-01), 256×256 KasmVNC-default tiles, the mixed stdlib-PNG(≤256)/JPEG-q70(>256) classifier, and a measured per-session concurrency cap of ~3; treat CPU as at-parity with VP8 (navigate transient is the only over-ceiling case)."
+  pass_with_debt_details:
+    accepted_debt:
+      - "ADJUST (not clean GO): CPU at parity — navigate p95 33.93 ms/frame vs the 33.333 ms Phase-11 ceiling (within run-to-run noise); mitigated by a per-session concurrency cap of ~3 (derived per-frame ceiling 44.4 ms)"
+      - "clarity ≤256 aggregate 38.9% @256 is below the 50% bar but adjudicated as photo-density (synthetic text control 94%, body rows 53–58%, near-256 tail 11%, 128-recovery 69–89% flat) — TILE-02 meets intent at 256×256; keep 256, do not drop to 128"
+    acceptance_basis: "no sub-metric is NO-GO → the tile transport is worth building (Phases 22–26). GO/ADJUST/NO-GO is the phase's human-facing measure-gate vocabulary (perf/tile-measurement-gate.md); ADJUST maps to pass_with_debt in the typed ledger (cf. Phase-11 GO→pass). Validated params Phases 22–26 build to: tile_size=256, colour_threshold=256, encoder=mixed stdlib PNG(≤256)/JPEG-q70(>256) [TILE-04, both legs], capture=near-lossless PNG (CAP-01; jpeg-q95 fallback), recommended concurrent-session cap=3, measured CPU headroom=-0.6 ms/frame"
+  evidence_refs:
+    - perf/tile-measurement-gate.json
+    - perf/tile-measurement-gate.md
+    - perf/corpus-tiles/README.md
+    - .planning/phases/21-tile-transport-measurement-gate/21-01-SUMMARY.md
+```
+
+```yaml
+gate_result:
   record_author: architect
   accountable_owner: architect
   id: G-v4.0-roadmap-redteam

@@ -1,0 +1,141 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GlassGate Phase-21 partial-repaint workload</title>
+<!--
+  GlassGate Phase-21 partial-repaint workload (MEAS-01, D-02).
+
+  A HERMETIC, DETERMINISTIC workload for the tile-transport measurement gate's
+  "partial-repaint" regime. It loads NO external network resource (no images,
+  fonts, scripts, or fetches): every pixel is a pure function of a monotonically
+  advancing integer frame counter `t`, seeded at 0, so the capture is
+  reproducible.
+
+  Unlike perf/workload/animation.html (a FULL-viewport repaint used for the
+  Phase-8/11 JPEG corpus), this workload changes only a SMALL, localized region
+  each frame — a ticker/cursor box in the top-right — while the rest of the
+  viewport (a text-dense UI mock: header bar + paragraphs of black-on-white
+  monospace body text) is drawn ONCE and never touched again. The framebuffer
+  outside the ticker box is therefore byte-identical frame to frame, so the tile
+  differ sees only the handful of ticker tiles change per frame. This is the
+  honest "small animated region: cursor/spinner/ticker" that MEAS-01 requires;
+  animation.html's whole-viewport gradient would report ~100% tiles changed and
+  falsify the partial-repaint bandwidth claim by construction.
+
+  The static text is intentionally few-colour (black text on white) so those
+  tiles land <=256 colours (lossless-eligible) under near-lossless capture — the
+  same clarity property the tile transport exploits.
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
+  #c { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+(function () {
+  var canvas = document.getElementById("c");
+  var ctx = canvas.getContext("2d", { alpha: false });
+
+  function fit() {
+    canvas.width = window.innerWidth || 1366;
+    canvas.height = window.innerHeight || 768;
+  }
+  fit();
+
+  var t = 0;
+  window.__ggWorkloadFrame = 0;
+
+  // Ticker box geometry: a small localized region in the top-right corner. Only
+  // this rectangle is repainted each frame; everything else is static.
+  var boxW = 220, boxH = 96;
+
+  // Deterministic lorem-style body text (no clock, no randomness). Drawn once.
+  var LINES = [
+    "GlassGate remote browser isolation — tile transport measurement corpus.",
+    "The quick brown fox jumps over the lazy dog. Pack my box with five dozen",
+    "liquor jugs. How vexingly quick daft zebras jump! Sphinx of black quartz,",
+    "judge my vow. The five boxing wizards jump quickly. Jackdaws love my big",
+    "sphinx of quartz. Body text on a light background is only a few colours per",
+    "tile, so the classifier routes it to the lossless PNG path (<=256 colours).",
+    "Photographs and gradients exceed 256 colours per tile and route to lossy",
+    "JPEG. This static page mimics a document reader: header, columns, footer.",
+    "Section 1. Introduction. Lorem ipsum dolor sit amet, consectetur adipiscing",
+    "elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
+    "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut",
+    "aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in",
+    "voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint",
+    "occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit.",
+    "Section 2. Method. We capture consecutive near-lossless frames, tile them at",
+    "256x256, hash each tile with FNV-1a, and diff against the previous frame.",
+    "Only tiles whose hash changed are re-encoded, so a localized animation costs",
+    "only its own tiles of bandwidth — the falsifiable partial-repaint claim.",
+    "Section 3. Results. See perf/tile-measurement-gate.md for the numbers this",
+    "hermetic workload produces under the tilebench replay harness (pure Go).",
+  ];
+
+  function drawStatic() {
+    var w = canvas.width, h = canvas.height;
+    // Page background.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    // Header bar (solid, few-colour).
+    ctx.fillStyle = "#12305a";
+    ctx.fillRect(0, 0, w, 56);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 28px monospace";
+    ctx.textBaseline = "middle";
+    ctx.fillText("GlassGate Reader", 24, 28);
+    // Body text, two columns, black on white.
+    ctx.fillStyle = "#000000";
+    ctx.font = "18px monospace";
+    ctx.textBaseline = "top";
+    var y = 84, lh = 30;
+    for (var i = 0; i < LINES.length; i++) {
+      ctx.fillText(LINES[i], 24, y + i * lh);
+    }
+    // Footer rule.
+    ctx.fillStyle = "#12305a";
+    ctx.fillRect(0, h - 40, w, 4);
+  }
+
+  function drawTicker() {
+    var w = canvas.width;
+    var bx = w - boxW - 24, by = 72;
+    // Repaint ONLY the ticker box region.
+    ctx.fillStyle = "#f2f2f2";
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeStyle = "#12305a";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx + 1, by + 1, boxW - 2, boxH - 2);
+    ctx.fillStyle = "#000000";
+    ctx.font = "bold 22px monospace";
+    ctx.textBaseline = "top";
+    ctx.fillText("TICK " + t, bx + 12, by + 12);
+    // A blinking block cursor (pure function of t).
+    var on = (t % 2) === 0;
+    ctx.fillStyle = on ? "#c81e1e" : "#f2f2f2";
+    ctx.fillRect(bx + 12, by + 52, 24, 28);
+    // A small deterministic progress sweep inside the box.
+    var sweep = (t * 7) % (boxW - 24);
+    ctx.fillStyle = "#12305a";
+    ctx.fillRect(bx + 12, by + 86, sweep, 4);
+  }
+
+  drawStatic();
+
+  function draw() {
+    drawTicker();
+    t++;
+    window.__ggWorkloadFrame = t;
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: milestone_active
-stopped_at: "Phase 21 context gathered (discuss-phase-21 complete) 2026-07-07 — 21-CONTEXT.md + 21-DISCUSSION-LOG.md written (co-driver ratified: capture-once→commit→replay corpus; bbc.com text + animation.html partial-repaint; both PNG+q95 near-lossless; 33.33ms p95 ceiling; 3-way GO/ADJUST/NO-GO). Next: plan-phase-21. Still pending: co-driver roadmap approval + keyframe-fix commit decision."
-last_updated: "2026-07-07T19:20:00.000Z"
-last_activity: "2026-07-07 - discuss-phase-21 complete (CONTEXT authored, methodology decision recorded)"
+stopped_at: "Phase 21 complete (measurement gate) 2026-07-07 — perf/cmd/tilecapture + tilebench + committed perf/corpus-tiles/ (42MB) + perf/tile-measurement-gate.{json,md} produced; verdict ADJUST (→ pass_with_debt): the tile transport IS worth building. Independently QA-verified (measurement fully sound — deterministic reproduction byte-exact; sole gap was records-conformance, remediated → anvil-cc ledger validate clean). Baseline (UAT/keyframe/planning) + phase-21 committed. Next: discuss-phase-22 (Tile Sink Core)."
+last_updated: "2026-07-07T21:30:00.000Z"
+last_activity: "2026-07-07 - phase 21 measurement gate executed + QA-verified (gate ADJUST/pass_with_debt); baseline + phase-21 committed; autonomous run continuing to phase 22"
 progress:
   total_phases: 26
-  completed_phases: 20
+  completed_phases: 21
   total_plans: 26
-  completed_plans: 15
-  percent: 77
+  completed_plans: 16
+  percent: 81
 ---
 
 # Project State
@@ -19,26 +19,25 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-07)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — Phase 21 context gathered; next is plan-phase-21.
+**Current focus:** v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — Phase 21 measurement gate COMPLETE (verdict ADJUST → build with knobs); next is Phase 22 (Tile Sink Core).
 
 ## Current Position
 
-Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — DECOMPOSED. v1.0, v2.0, v3.0 SHIPPED.
-Status: Requirements + roadmap authored (phases 21-26, 17 requirements); independent roadmap red-team pre-mortem folded (verdict sound-with-folds; 3 BLOCKER + 6 MAJOR + 4 MINOR). Awaiting co-driver approval, then discuss-phase-21.
-Last activity: 2026-07-07 — v4.0 decomposed.
+Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — IN PROGRESS (21/26 phases done). v1.0, v2.0, v3.0 SHIPPED.
+Status: Phase 21 (measurement gate) executed + independently QA-verified. Gate verdict ADJUST → pass_with_debt: the tile transport IS worth building. Validated params for Phases 22–26: 256×256 tiles, colour-threshold 256, mixed stdlib PNG(≤256)/JPEG-q70(>256) encoder, near-lossless PNG capture (CAP-01), per-session concurrency cap ~3, CPU at parity with the VP8 transcode. Baseline UAT/keyframe/planning commits + phase-21 committed this session.
+Last activity: 2026-07-07 — phase 21 measurement gate complete (ADJUST); autonomous run continuing to phase 22.
 
 ## ▶ Next Up
 
-**Phase 21: Tile-Transport Measurement Gate** — context gathered (`21-CONTEXT.md`). Ready to plan.
+**Phase 22: Tile Sink Core** — discuss → plan → execute → verify. Build the pure-Go dirty-tile
+`FrameSink` to the Phase-21 validated params (256×256 tiles, threshold 256, mixed stdlib
+PNG(≤256)/JPEG-q70(>256) encoder, near-lossless PNG capture, per-session concurrency cap ~3),
+verified server-side against the committed `perf/corpus-tiles/` corpus (no client yet; Phase-12
+loopback precedent). Requirements: CAP-01, TILE-01, TILE-02, TILE-03, TILE-04.
 
-`/anvil-plan-phase 21` — author the 21-01 plan (throwaway `perf/cmd/tilebench` harness +
-committed `perf/corpus-tiles/` + `perf/tile-measurement-gate.{json,md}` + typed GO/ADJUST/NO-GO gate_result).
-
-**Two co-driver decisions pending before build:**
-1. Approve the v4.0 roadmap (phases 21-26) — or request adjustments.
-2. The uncommitted v3.0-era **keyframe-on-navigation** WebRTC fix (see `docs/UAT-SESSION-2026-07-07.md`
-   + RESUME): decide whether to commit it separately before v4.0 begins. It improves the current
-   WebRTC path; v4.0's ADAPT-01 reserves WebRTC for detected video but does not remove it.
+**Pre-build co-driver decisions — RESOLVED this session:** v4.0 roadmap approved (autonomous-run
+invocation); the pre-existing UAT/keyframe/planning work committed in four scoped commits before
+the build began.
 
 ## v4.0 Decomposition Summary (2026-07-07)
 
