@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: milestone_active
-stopped_at: "Phase 22 complete (Tile Sink Core) 2026-07-07 — pure-Go internal/tile.Sink (session.FrameSink + keyframeForcer): CAP-01 near-lossless capture coupling, decode→256-tile→FNV-1a-64 diff (per-attach baseline)→≤256-PNG/>256-JPEG-q70 classify→bounded LRU dedup (cap 512); verified server-side vs perf/corpus-tiles/ (changed-tile rates reproduce the P21 gate EXACTLY: idle 0%, navigate 94.1%, scroll 87.4%, partial 8.5%). Both legs + -race green; no import cycle; decoder-safety hardened. Also root-fixed a pre-existing NavTimeout data race. Independently QA-verified PASS (0 gaps). Committed. Next: discuss-phase-23 (Wire Format, Client Compositor & Negotiation)."
-last_updated: "2026-07-07T23:15:00.000Z"
-last_activity: "2026-07-07 - phase 22 Tile Sink Core executed + QA-verified PASS; committed; autonomous run continuing to phase 23"
+stopped_at: "Phase 23 complete (Wire Format, Client Compositor & Negotiation) 2026-07-07 — the first END-TO-END tile transport: per-frame N-tile FrameEnvelope pack (Meta manifest + concat Payload, whole-frame atomic, SetReadLimit preserved), web/client.js bounds-checked tile compositor (canvas pinned 1:1, UI-01), caps.Tile negotiation + tile→ws-binary→ws-base64 fallback, config-tunable periodic full-tile refresh + resize→ForceKeyframe. 4 requireChromium E2E tests PASS: pixel-correct + crisper vs ws-binary (tile 0/4096 vs q70 4096/4096), no-freeze drop-convergence, manifest-rejection (client bounds-check airtight), fallback streams. Both legs + -race green. NOTE: engineer worker was cancelled at 47m near completion; lead finalized gofmt + re-verified both legs + authored SUMMARY. Independently QA-verified PASS (0 gaps). Committed. Next: discuss-phase-24 (Adaptive Video-Mode Switch)."
+last_updated: "2026-07-08T01:00:00.000Z"
+last_activity: "2026-07-07 - phase 23 executed (worker cancelled near done; lead-finalized) + QA-verified PASS; committed; autonomous run continuing to phase 24"
 progress:
   total_phases: 26
-  completed_phases: 22
+  completed_phases: 23
   total_plans: 26
-  completed_plans: 19
-  percent: 85
+  completed_plans: 22
+  percent: 88
 ---
 
 # Project State
@@ -19,24 +19,28 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-07)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code, storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered pixels and sends input.
-**Current focus:** v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — Phase 22 (Tile Sink Core) COMPLETE + QA-verified; next is Phase 23 (Wire Format, Client Compositor & Negotiation).
+**Current focus:** v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — Phase 23 (end-to-end tile transport) COMPLETE + QA-verified; next is Phase 24 (Adaptive Video-Mode Switch).
 
 ## Current Position
 
-Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — IN PROGRESS (22/26 phases done). v1.0, v2.0, v3.0 SHIPPED.
-Status: Phase 22 (Tile Sink Core) executed + independently QA-verified PASS (0 gaps). The pure-Go internal/tile.Sink implements the full dirty-tile pipeline to the P21 validated params, verified server-side against the committed corpus (change-rates reproduce the gate exactly). Phase-22/23 seam: Sink.buildFrame(...) []tileUpdate{Rect,Format,Data,Hash} — Phase 23 packs the wire envelope with no Sink reshape.
-Last activity: 2026-07-07 — phase 22 complete (QA PASS); autonomous run continuing to phase 23.
+Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — IN PROGRESS (23/26 phases done). v1.0, v2.0, v3.0 SHIPPED.
+Status: Phase 23 (Wire Format, Client Compositor & Negotiation) executed + independently QA-verified PASS (0 gaps). The tile transport now works END-TO-END in a real browser: pixel-correct + crisper than ws-binary, no-freeze drop-convergence proven, bounds-checked client compositor (UI-01), caps negotiation + fallback. A user can SEE tile-streamed browsing. (Engineer worker was cancelled at 47m near completion; lead finalized gofmt + re-verified both legs + authored the SUMMARY — QA independently confirmed completeness + genuineness.)
+Last activity: 2026-07-07 — phase 23 complete (QA PASS); autonomous run continuing to phase 24.
 
 ## ▶ Next Up
 
-**Phase 23: Wire Format, Client Compositor & Negotiation** — discuss → plan → execute → verify.
-The first end-to-end tile transport a user can SEE: per-frame N-tile `FrameEnvelope` (Meta manifest
-of tile rects + offsets, Payload = concatenated tile blobs, atomic latest-wins drop, SetReadLimit
-preserved), `web/client.js` canvas partial-redraw compositor (pinned server dims, resize→full
-refresh, UI-01 images-only), `caps` tile-tier negotiation + transport fallback chain
-(tile→ws-binary→ws-base64), and the periodic full-tile refresh (bounded-staleness no-freeze
-convergence, provable under netem). Builds on the Phase-22 `Sink.buildFrame(...) []tileUpdate` seam.
-Requirements: WIRE-01, WIRE-02, WIRE-03, WIRE-04, WIRE-05.
+**Phase 24: Adaptive Video-Mode Switch** — discuss → plan → execute → verify. On detected sustained
+near-cap frame production over a large changed-tile area (real video), hand off tile→WebRTC/VP8 with
+HYSTERESIS (enter/exit time+area thresholds) to prevent flapping; revert to tile when motion settles.
+On `webrtc.ErrAtCapacity` (session cap full) STAY on tile (degraded video, documented) — no failure,
+no flap. Reuses internal/metrics produced-FPS + the TILE-01 changed-tile-area signal. Requirement: ADAPT-01.
+
+**Tracked for milestone-audit / Phase 26 (from Phase-23 QA, non-blocking):**
+1. The per-frame tile envelope's 1 MB fit is proven only at the default 1366×768 viewport (319 KiB);
+   a very large resized viewport could exceed the client `SetReadLimit(1<<20)` on a full-tile frame —
+   verify/bound in Phase 26 invariant re-verification.
+2. Pre-existing repo-wide gofmt-version drift (Go 1.26 re-aligns untouched committed files:
+   navigation.go, persistence/*, session/*_test.go) — candidate milestone-close hygiene sweep.
 
 ## v4.0 Decomposition Summary (2026-07-07)
 

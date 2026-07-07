@@ -182,6 +182,9 @@
       case "frame_meta":
         stashFrameMeta(msg, arrival);
         break;
+      case "tile_frame":
+        stashTileFrame(msg, arrival);
+        break;
       case "status":
         setStatus(`status: ${msg.state}`);
         break;
@@ -266,7 +269,21 @@
   // discipline: unknown caps keys (webrtc, future codecs) are ignored, never a
   // hard-fail.
   function handleCaps(msg) {
-    if (msg.binary === true) {
+    // The operator's configured wire-format preference, injected by the server
+    // into window.__ggConfig.transport (browser.html): "tile" | "ws-binary" |
+    // "ws-base64" | "auto". The fallback chain is tile → ws-binary → ws-base64:
+    // select tile only when configured AND offered; else binary when offered;
+    // else base64 (the always-working fallback). Forward-compatible — unknown
+    // caps keys (future codecs) are ignored, never a hard-fail.
+    const pref = (window.__ggConfig && window.__ggConfig.transport) || "auto";
+    if (msg.tile === true && pref === "tile") {
+      // Dirty-tile transport (WIRE-03): tile_frame messages composite decoded
+      // tiles onto the canvas. A forced-tile server already installed the tile
+      // Sink at connect and ignores this select; sending it keeps __ggTransport
+      // truthful and drives the auto-mode select path.
+      window.__ggTransport = "tile";
+      send({ type: "select_transport", mode: "tile" });
+    } else if (msg.binary === true) {
       window.__ggTransport = "ws-binary";
       send({ type: "select_transport", mode: "ws-binary" });
     } else {
@@ -275,22 +292,34 @@
       window.__ggTransport = "ws-base64";
     }
     // WebRTC (Phase 13): opt in when the server offers it AND this browser
-    // supports RTCPeerConnection. The WS binary/base64 path above stays active
-    // as the fallback until (and unless) WebRTC actually connects — so a WebRTC
-    // failure never leaves a blank screen.
+    // supports RTCPeerConnection. The WS canvas path above (tile/binary/base64)
+    // stays active as the fallback until (and unless) WebRTC actually connects —
+    // so a WebRTC failure never leaves a blank screen. (A forced-tile server
+    // suppresses the webrtc cap so the video path can't steal the tile canvas.)
     if (msg.webrtc === true && typeof RTCPeerConnection === "function") {
       startWebRTC();
     }
   }
 
-  // pendingMeta holds the most recent Option B frame_meta (seq/ts/width/height +
-  // arrival); the raw-JPEG MessageBinary payload the single-writer pump sends
-  // immediately after is paired with it in handleBinaryFrame. Only the latest is
-  // kept — a binary body always pairs with the meta that just preceded it (WS
-  // preserves message order).
-  let pendingMeta = null;
+  // --- Tile transport telemetry (Phase 23, WIRE-02) ------------------------
+  // __ggTileStats is read OUT-OF-BAND (like __ggMetrics; UI-01-safe, no DOM
+  // injection): composited tile frames, composited tiles, and manifests REJECTED
+  // by the bounds-check. `rejected` proves the client refuses a crafted/
+  // out-of-bounds tile_frame instead of compositing garbage (security gate).
+  const ggTileStats = { frames: 0, tiles: 0, rejected: 0 };
+  window.__ggTileStats = ggTileStats;
+
+  // pendingBinary holds the most recent frame_meta (kind:"frame", the ws-binary
+  // Option-B path) or tile_frame (kind:"tile", the dirty-tile path) text control
+  // message; the MessageBinary payload the single-writer pump sends immediately
+  // after is paired with it in handleBinaryFrame. Only the latest is kept — WS
+  // preserves message order, so a binary body always pairs with the meta that
+  // just preceded it. Each stash overwrites the other, so a mid-session transport
+  // switch never pairs a stale meta with the wrong payload.
+  let pendingBinary = null;
   function stashFrameMeta(msg, arrival) {
-    pendingMeta = {
+    pendingBinary = {
+      kind: "frame",
       seq: typeof msg.seq === "number" ? msg.seq : -1,
       ts: typeof msg.ts === "number" ? msg.ts : 0,
       width: typeof msg.width === "number" ? msg.width : 0,
@@ -300,25 +329,142 @@
     };
   }
 
-  // handleBinaryFrame decodes the raw-JPEG MessageBinary payload paired with
-  // the frame_meta that preceded it. Decode is via the SAME base64 data-URI +
-  // Image path as the base64 transport (UAT finding, 2026-07-07 — see
-  // bytesToBase64's doc comment above and docs/benches.md "Client decode
-  // cost"): measured ~14x faster end-to-end than the prior
-  // createImageBitmap(Blob) decode for a typical frame, because data: URIs
-  // are parsed inline while Blob-based decode (createImageBitmap OR
-  // Image+createObjectURL — both measured equally slow) routes through
-  // Chromium's Blob-registry/URL-loader machinery. Feeds the SAME __ggMetrics
-  // latency hook (seq/serverTS/arrival/rendered) so latency stays measurable
-  // across the wire change (PERF-04), shares the stale-seq drop + grow-only
-  // canvas resize with the base64 path, and accumulates decode wall-time for
-  // the F8 floor-robust aggregate.
+  // stashTileFrame stashes a tile_frame manifest (WIRE-02, D-03): the server
+  // frame dims (w,h), the full flag, and the per-tile rect+format+byte-window
+  // list. Its concatenated-blob MessageBinary payload follows and is composited
+  // in compositeTileFrame. The manifest is treated as UNTRUSTED input — every
+  // off/len is bounds-checked against the payload before any slice.
+  function stashTileFrame(msg, arrival) {
+    pendingBinary = {
+      kind: "tile",
+      seq: typeof msg.seq === "number" ? msg.seq : -1,
+      ts: typeof msg.ts === "number" ? msg.ts : 0,
+      w: typeof msg.w === "number" ? msg.w : 0,
+      h: typeof msg.h === "number" ? msg.h : 0,
+      full: msg.full === true,
+      tiles: Array.isArray(msg.tiles) ? msg.tiles : [],
+      arrival: arrival,
+    };
+  }
+
+  // handleBinaryFrame routes the MessageBinary payload to the compositor for the
+  // meta that preceded it: a tile_frame → compositeTileFrame, a frame_meta →
+  // drawBinaryFrame. Orphan binary (no pending meta) is dropped defensively.
   function handleBinaryFrame(buf) {
-    const meta = pendingMeta;
-    pendingMeta = null;
-    if (!meta) {
-      return; // orphan binary with no preceding frame_meta; drop defensively
+    const p = pendingBinary;
+    pendingBinary = null;
+    if (!p) {
+      return; // orphan binary with no preceding meta; drop defensively
     }
+    if (p.kind === "tile") {
+      compositeTileFrame(p, buf);
+    } else {
+      drawBinaryFrame(p, buf);
+    }
+  }
+
+  // compositeTileFrame composites a tile_frame's decoded tiles onto the canvas
+  // (WIRE-02, D-03). It PINS the canvas backing store to the server frame dims
+  // 1:1 (tile offsets are raw device coords) and draws each decoded tile at its
+  // (x,y): a full:true frame's tiles cover every pixel (repaint), a delta frame
+  // leaves untouched regions intact (partial redraw). UI-01: tiles are decoded
+  // IMAGES only, never remote HTML/DOM.
+  //
+  // SECURITY (trust boundary): the manifest is attacker-influenceable, so EVERY
+  // tile's off/len is bounds-checked against the payload length BEFORE any slice.
+  // A single out-of-bounds / negative / overflowing entry REJECTS THE WHOLE FRAME
+  // (no partial composite, no OOB read, no giant alloc, no compositing non-image
+  // bytes) and leaves the canvas untouched.
+  function compositeTileFrame(meta, buf) {
+    if (meta.seq >= 0 && meta.seq <= lastSeq) {
+      return; // stale frame; a newer one already rendered (shared cursor)
+    }
+    const bytes = new Uint8Array(buf);
+    const total = bytes.length;
+    const tiles = meta.tiles;
+    // Bounds-check the ENTIRE manifest before compositing anything.
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const off = t.off,
+        len = t.len;
+      if (
+        !Number.isInteger(off) ||
+        !Number.isInteger(len) ||
+        off < 0 ||
+        len < 0 ||
+        off > total ||
+        off + len > total
+      ) {
+        ggTileStats.rejected += 1;
+        return; // OOB/negative/overflow → reject whole frame, no partial composite
+      }
+    }
+    // Validation passed: advance the shared stale-frame cursor (a rejected frame
+    // above never advances it, so it cannot poison later frames).
+    if (meta.seq >= 0) {
+      lastSeq = meta.seq;
+    }
+    // Pin the canvas to server dims 1:1. Assigning canvas.width/height CLEARS the
+    // surface, so only reassign when dims actually change: a delta at the same
+    // dims must NOT be cleared (partial redraw preserves untouched regions); a
+    // resize arrives as a full-tile frame at new dims, so its clear+repaint is
+    // complete.
+    if (meta.w > 0 && meta.h > 0 && (canvas.width !== meta.w || canvas.height !== meta.h)) {
+      canvas.width = meta.w;
+      canvas.height = meta.h;
+    }
+    ggTileStats.frames += 1;
+    if (tiles.length === 0) {
+      // A full frame always carries tiles; an empty manifest is a no-op
+      // heartbeat. Record timing so latency stays measurable, then return.
+      recordFrameTiming(meta.seq, meta.ts, meta.arrival, performance.now());
+      return;
+    }
+    const decodeStart = performance.now();
+    let remaining = tiles.length;
+    const done = () => {
+      remaining -= 1;
+      if (remaining === 0) {
+        recordDecode(performance.now() - decodeStart);
+        recordFrameTiming(meta.seq, meta.ts, meta.arrival, performance.now());
+      }
+    };
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const slice = bytes.subarray(t.off, t.off + t.len);
+      const b64 = bytesToBase64(slice);
+      const img = new Image();
+      const x = t.x | 0,
+        y = t.y | 0;
+      img.onload = () => {
+        // Draw the decoded tile at its device-pixel offset inside a rAF so paint
+        // tracks the browser's cadence (matches the base64/binary paths).
+        requestAnimationFrame(() => {
+          ctx.drawImage(img, x, y);
+          ggTileStats.tiles += 1;
+          done();
+        });
+      };
+      img.onerror = () => {
+        // A tile failed to decode (corrupt bytes): skip it, keep compositing the
+        // rest; the next full refresh repaints it. Never blocks convergence.
+        done();
+      };
+      img.src = "data:image/" + (t.format || "png") + ";base64," + b64;
+    }
+  }
+
+  // drawBinaryFrame decodes the raw-JPEG MessageBinary payload paired with the
+  // frame_meta that preceded it (the ws-binary Option-B path). Decode is via the
+  // SAME base64 data-URI + Image path as the base64 transport (UAT finding,
+  // 2026-07-07 — see bytesToBase64's doc comment and docs/benches.md "Client
+  // decode cost"): ~14x faster end-to-end than createImageBitmap(Blob) for a
+  // typical frame, because data: URIs are parsed inline while Blob-based decode
+  // routes through Chromium's Blob-registry/URL-loader machinery. Feeds the SAME
+  // __ggMetrics latency hook (PERF-04), shares the stale-seq drop + grow-only
+  // canvas resize, and accumulates decode wall-time for the F8 floor-robust
+  // aggregate.
+  function drawBinaryFrame(meta, buf) {
     if (meta.seq >= 0 && meta.seq <= lastSeq) {
       return; // stale frame; a newer one already rendered (shared cursor)
     }
@@ -334,9 +480,6 @@
     const decodeStart = performance.now();
     const img = new Image();
     img.onload = () => {
-      // Decode done: record its wall-time for the floor-robust aggregate (F8),
-      // then paint in a rAF so 'rendered' tracks paint cadence, matching the
-      // base64 path's drawFrame exactly.
       recordDecode(performance.now() - decodeStart);
       requestAnimationFrame(() => {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);

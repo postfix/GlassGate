@@ -25,6 +25,8 @@ streaming:
   tile_capture_format: "png"   # near-lossless CDP capture for the tile Sink (CAP-01): png | jpeg
   tile_capture_quality: 95     # jpeg capture quality 1..100 (only when tile_capture_format is jpeg)
   tile_lossy_format: "jpeg"    # per-tile >256-colour encoder: jpeg | webp (webp needs cgo; falls back to jpeg cgo-free)
+  tile_refresh_frames: 60      # full-tile refresh every N frames so a dropped frame self-heals (WIRE-05; 0 = off)
+  tile_refresh_interval: "2s"  # full-tile refresh at least every T since the last full frame (WIRE-05; 0 = off)
 
 webrtc:
   enabled: true              # negotiated high-perf VP8 path; coexists with the WS fallback

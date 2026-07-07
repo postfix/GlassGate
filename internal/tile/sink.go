@@ -17,6 +17,16 @@ type Options struct {
 	// LossyWebP selects WebP for the >256-colour lossy branch instead of JPEG.
 	// Ignored (JPEG fallback) in a CGO_ENABLED=0 build.
 	LossyWebP bool
+
+	// RefreshFrames emits a full-tile refresh every N produced frames (WIRE-05,
+	// D-06) and resets the diff baseline, so any invisible mailbox drop self-heals
+	// within N frames. 0 disables the frame-count trigger.
+	RefreshFrames int
+	// RefreshInterval emits a full-tile refresh at least every T since the last
+	// full frame (WIRE-05, D-06). 0 disables the time trigger. When BOTH are 0 the
+	// Sink emits full frames only on connect/navigation/resize (no periodic
+	// refresh, so bounded-staleness convergence relies on those events alone).
+	RefreshInterval time.Duration
 }
 
 // tileUpdate is one changed tile ready for the Phase-23 wire envelope: its pixel
@@ -33,22 +43,23 @@ type tileUpdate struct {
 	Hash   uint64
 }
 
-// Sink is the coexisting tile-transport screencast Sink (Phase 22). It plugs
-// into the Phase-9 session.FrameSink seam so the screencast source drives it
-// exactly like the WS/WebRTC sinks, but instead of re-encoding the whole frame
-// it runs the dirty-tile pipeline (decode -> tile -> hash -> per-attach diff ->
-// classify -> encode only changed tiles -> bounded dedup cache) and exposes the
-// changed-tile set through buildFrame. It also implements the optional
+// Sink is the coexisting tile-transport screencast Sink (Phase 22 core, Phase 23
+// wire). It plugs into the Phase-9 session.FrameSink seam so the screencast
+// source drives it exactly like the WS/WebRTC sinks, but instead of re-encoding
+// the whole frame it runs the dirty-tile pipeline (decode -> tile -> hash ->
+// per-attach diff -> classify -> encode only changed tiles -> bounded dedup
+// cache) exposed through buildFrame. It also implements the optional
 // keyframeForcer seam (ForceKeyframe resets the diff baseline). It mirrors
 // webrtc.Sink's package separation and imports internal/session, never the
 // reverse.
 //
-// Phase 22 is server-side core + correctness only: SendFrame runs the full
-// pipeline and records the honest encode metric, but does NOT pack a wire
-// envelope or enqueue onto the mailbox — the per-frame N-tile envelope + client
-// compositor are Phase 23. Until then a live --transport tile session captures
-// near-lossless (CAP-01) and exercises the pipeline server-side; no tile frame
-// reaches a client yet (there is no tile client this phase).
+// Phase 23 (WIRE-01/04/05): SendFrame now PACKS the changed-tile set into ONE
+// session.FrameEnvelope{Meta,Payload} (JSON tile_frame manifest + concatenated
+// tile blobs) and enqueues it on the capacity-1 latest-wins mailbox — a whole
+// frame drops atomically, never mid-frame — and emits a config-tunable periodic
+// full-tile refresh (RefreshFrames/RefreshInterval) so any invisible mailbox drop
+// self-heals within the refresh interval. The web/client.js compositor decodes
+// and draws each tile at its offset (UI-01: images only).
 type Sink struct {
 	sess *session.Session
 	log  *slog.Logger
@@ -66,6 +77,13 @@ type Sink struct {
 	// gets every tile, never a partial first frame — TILE-01).
 	baseline map[image.Point]uint64
 	dedup    *dedupCache
+	// frameCount + lastFull drive the periodic full-tile refresh (WIRE-05, D-06),
+	// guarded by mu. frameCount is the count of frames handed to SendFrame (it
+	// advances even on a no-change frame, so the N-frame cadence still fires on a
+	// low-churn page); lastFull is when the last full-tile frame was emitted (the
+	// zero value until the first, so the T-interval trigger keys off it).
+	frameCount uint64
+	lastFull   time.Time
 }
 
 // NewSink returns a tile FrameSink bound to sess (Phase 22, D-01), mirroring
@@ -84,14 +102,28 @@ func NewSink(sess *session.Session, log *slog.Logger, opts Options) *Sink {
 }
 
 // SendFrame implements session.FrameSink: it runs the dirty-tile pipeline over
-// the near-lossless frame and records the honest server-side encode metric (the
-// changed-tile bytes and the decode+hash+classify+encode CPU). It does NOT pack
-// a wire envelope or enqueue onto the mailbox — that is Phase 23 (WIRE-01). A
-// per-frame decode/encode failure drops the frame and keeps the stream alive
-// (the next frame is independent), exactly like the WS/codec paths. It never
-// blocks the CDP event loop beyond the pipeline's own CPU.
+// the near-lossless frame, packs the changed tiles into ONE
+// session.FrameEnvelope{Meta,Payload} (WIRE-01, D-01) and enqueues it on the
+// capacity-1 latest-wins mailbox (WIRE-04, D-02 — a whole frame drops atomically,
+// never mid-frame). Meta is the JSON tile_frame manifest; Payload is the
+// concatenation of the changed tiles' blobs. It also records the honest
+// server-side metric (changed-tile raw bytes, full meta+payload wire size, and
+// the decode+hash+classify+encode+marshal CPU). A per-frame decode/encode failure
+// drops the frame and keeps the stream alive (the next frame is independent),
+// exactly like the WS/codec paths. It never blocks the CDP event loop beyond the
+// pipeline's own CPU.
+//
+// A no-change delta frame (0 tiles, not a full/refresh frame) is deliberately NOT
+// enqueued: an empty envelope carries no pixels but would evict a still-pending
+// real frame from the latest-wins slot, so skipping it preserves the last useful
+// frame. Its pipeline CPU is still recorded (0 bytes) so the metric stays honest.
 func (s *Sink) SendFrame(seq uint64, ts int64, format string, w, h int, payload []byte, encodeNS int64) {
 	start := time.Now()
+	// Advance the periodic-refresh cadence and learn whether this frame is a
+	// full-tile frame (empty baseline at entry — a refresh, keyframe, or fresh
+	// attach). beginFrame resets the baseline when a refresh is due, so buildFrame
+	// then emits every tile.
+	full := s.beginFrame()
 	updates, err := s.buildFrame(format, w, h, payload)
 	pipelineNS := time.Since(start).Nanoseconds()
 	if err != nil {
@@ -99,16 +131,57 @@ func (s *Sink) SendFrame(seq uint64, ts int64, format string, w, h int, payload 
 			slog.String("format", format), slog.Any("err", err))
 		return
 	}
+	if len(updates) == 0 && !full {
+		// Nothing changed and not a refresh: don't enqueue an empty envelope (it
+		// would drop a pending real frame). Record the pipeline CPU only.
+		s.sess.Metrics().RecordEncoded(0, 0, encodeNS+pipelineNS)
+		return
+	}
+	if full {
+		s.markFull()
+	}
+	env, err := packEnvelope(seq, ts, w, h, full, updates)
+	if err != nil {
+		s.log.Warn("tile: frame envelope pack failed (frame dropped)",
+			slog.String("format", format), slog.Any("err", err))
+		return
+	}
+	s.sess.SendFrameEnvelope(env)
 	changedBytes := 0
 	for _, u := range updates {
 		changedBytes += len(u.Data)
 	}
-	// Record the changed-tile bytes as both raw and wire size: Phase 22 has no
-	// envelope, so there is no manifest/base64 inflation to separate yet (Phase
-	// 23 adds the meta). encodeNS folds the (near-zero) capture-side transform
-	// cost with this pipeline's real decode+hash+classify+encode CPU, keeping the
-	// PERF-01 metric honest for the tile transport.
-	s.sess.Metrics().RecordEncoded(changedBytes, changedBytes, encodeNS+pipelineNS)
+	// raw = changed-tile bytes; wire = the true envelope size (manifest meta +
+	// concatenated payload, no base64 inflation on the binary Payload); CPU folds
+	// the (near-zero) capture transform with this pipeline + marshal cost.
+	s.sess.Metrics().RecordEncoded(changedBytes, len(env.Meta)+len(env.Payload), encodeNS+pipelineNS)
+}
+
+// beginFrame advances the periodic-refresh counter and, when a refresh is due
+// (RefreshFrames produced frames, or RefreshInterval elapsed since the last full
+// frame), resets the diff baseline so this frame becomes a full-tile refresh
+// (WIRE-05, D-06). It returns whether this frame will be a full-tile frame — an
+// empty baseline at entry, i.e. a fresh/reconnected/post-keyframe attach or a
+// refresh — which the envelope carries as full:true. Guarded by mu (the same
+// lock buildFrame takes), so the reset and the full determination are coherent.
+func (s *Sink) beginFrame() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.frameCount++
+	due := (s.opts.RefreshFrames > 0 && s.frameCount%uint64(s.opts.RefreshFrames) == 0) ||
+		(s.opts.RefreshInterval > 0 && !s.lastFull.IsZero() && time.Since(s.lastFull) >= s.opts.RefreshInterval)
+	if due {
+		s.baseline = nil
+	}
+	return len(s.baseline) == 0
+}
+
+// markFull records that a full-tile frame was just emitted, arming the
+// RefreshInterval timer for the next periodic refresh.
+func (s *Sink) markFull() {
+	s.mu.Lock()
+	s.lastFull = time.Now()
+	s.mu.Unlock()
 }
 
 // ForceKeyframe implements internal/session's optional keyframeForcer seam

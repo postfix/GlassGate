@@ -135,6 +135,18 @@ type StreamingConfig struct {
 	// (optional cgo libwebp; a CGO_ENABLED=0 build silently falls back to jpeg).
 	// The <=256-colour lossless path is always stdlib PNG. Validated at Load.
 	TileLossyFormat string `yaml:"tile_lossy_format"`
+	// TileRefreshFrames emits a full-tile refresh every N produced frames on the
+	// tile transport (WIRE-05): it resets the diff baseline so any invisible
+	// latest-wins mailbox drop self-heals within N frames (no single keyframe
+	// whose loss stalls the stream). 0 disables the frame-count trigger. Ignored
+	// unless Transport is "tile". Validated at Load (>= 0).
+	TileRefreshFrames int `yaml:"tile_refresh_frames"`
+	// TileRefreshInterval emits a full-tile refresh at least every T since the
+	// last full frame on the tile transport (WIRE-05), the time-based counterpart
+	// of TileRefreshFrames. 0 disables the time trigger. When both are 0 the tile
+	// Sink emits full frames only on connect/navigation/resize. Ignored unless
+	// Transport is "tile". Validated at Load (>= 0).
+	TileRefreshInterval Duration `yaml:"tile_refresh_interval"`
 }
 
 // DownloadsConfig describes the download policy (consumed from a later phase).
@@ -229,6 +241,11 @@ func Defaults() Config {
 			TileCaptureFormat:  "png",
 			TileCaptureQuality: 95,
 			TileLossyFormat:    "jpeg",
+			// Periodic full-tile refresh cadence (WIRE-05): every 60 frames OR 2s,
+			// whichever comes first, so a dropped frame's staleness self-heals
+			// within ~2s at 15fps. 2s mirrors the WebRTC keyframe interval.
+			TileRefreshFrames:   60,
+			TileRefreshInterval: Duration(2 * time.Second),
 		},
 		Downloads: DownloadsConfig{
 			Mode:          "quarantine",
@@ -301,6 +318,8 @@ func Load(args []string) (Config, error) {
 	tileCaptureFormat := fs.String("tile-capture-format", "", `tile transport near-lossless capture format: "png" or "jpeg" (CAP-01)`)
 	tileCaptureQuality := fs.Int("tile-capture-quality", 0, "tile transport near-lossless JPEG capture quality 1..100 (only when tile-capture-format is jpeg)")
 	tileLossyFormat := fs.String("tile-lossy-format", "", `tile transport per-tile lossy encoder: "jpeg" or "webp" (webp needs cgo; falls back to jpeg in a cgo-free build)`)
+	tileRefreshFrames := fs.Int("tile-refresh-frames", 0, "tile transport: emit a full-tile refresh every N frames (WIRE-05; 0 = off)")
+	tileRefreshInterval := fs.Duration("tile-refresh-interval", 0, "tile transport: emit a full-tile refresh at least every T (WIRE-05; 0 = off)")
 
 	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
 	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
@@ -349,6 +368,10 @@ func Load(args []string) (Config, error) {
 			cfg.Streaming.TileCaptureQuality = *tileCaptureQuality
 		case "tile-lossy-format":
 			cfg.Streaming.TileLossyFormat = *tileLossyFormat
+		case "tile-refresh-frames":
+			cfg.Streaming.TileRefreshFrames = *tileRefreshFrames
+		case "tile-refresh-interval":
+			cfg.Streaming.TileRefreshInterval = Duration(*tileRefreshInterval)
 		case "webrtc":
 			cfg.WebRTC.Enabled = *webrtcEnabled
 		case "webrtc-bitrate":
@@ -391,6 +414,14 @@ func Load(args []string) (Config, error) {
 	case "jpeg", "webp":
 	default:
 		return Config{}, fmt.Errorf("invalid streaming.tile_lossy_format %q: want jpeg or webp", cfg.Streaming.TileLossyFormat)
+	}
+	// Refresh cadence knobs: 0 means the trigger is off (both off = full frames
+	// only on connect/nav/resize), so only a NEGATIVE value is an operator error.
+	if cfg.Streaming.TileRefreshFrames < 0 {
+		return Config{}, fmt.Errorf("invalid streaming.tile_refresh_frames %d: want >= 0 (0 = off)", cfg.Streaming.TileRefreshFrames)
+	}
+	if cfg.Streaming.TileRefreshInterval < 0 {
+		return Config{}, fmt.Errorf("invalid streaming.tile_refresh_interval %s: want >= 0 (0 = off)", time.Duration(cfg.Streaming.TileRefreshInterval))
 	}
 
 	// Validate the frame codec after all overlays, same fail-loud discipline as

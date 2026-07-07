@@ -19,9 +19,13 @@ import (
 var browserTmpl = template.Must(template.ParseFS(web.FS, "browser.html"))
 
 // browserPageData is the browser.html template payload. UI is emitted into the
-// page's window.__ggConfig by html/template's JS-context escaping (JSON).
+// page's window.__ggConfig by html/template's JS-context escaping (JSON), and
+// Transport tells the client which wire format the operator selected so a
+// tile-configured client selects the tile transport on the caps handshake
+// (WIRE-03).
 type browserPageData struct {
-	UI config.UIConfig
+	UI        config.UIConfig
+	Transport string
 }
 
 // sessionNewResponse is the JSON body returned by GET /session/new when the
@@ -134,7 +138,7 @@ func (s *Server) handleBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := browserTmpl.Execute(w, browserPageData{UI: s.cfg.UI}); err != nil {
+	if err := browserTmpl.Execute(w, browserPageData{UI: s.cfg.UI, Transport: s.cfg.Streaming.Transport}); err != nil {
 		s.log.Error("render browser page failed", "err", err)
 	}
 }

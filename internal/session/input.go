@@ -14,5 +14,14 @@ func (s *Session) Input(ev input.Event) error {
 	if s.Page == nil {
 		return nil
 	}
-	return input.Dispatch(s.Page, ev)
+	err := input.Dispatch(s.Page, ev)
+	if ev.Type == "resize" && err == nil {
+		// A viewport resize invalidates every tile offset (and any codec's
+		// reference frame): force the next frame to be a full-tile/keyframe so the
+		// resized canvas repaints completely (WIRE-05, D-04). Nil-safe / a no-op
+		// for the WS stills sinks (they send complete frames every frame anyway);
+		// the tile Sink resets its diff baseline, and WebRTC forces a VP8 keyframe.
+		s.ForceKeyframe()
+	}
+	return err
 }

@@ -35,6 +35,11 @@ type caps struct {
 	Binary bool   `json:"binary"`
 	Base64 bool   `json:"base64"`
 	WebRTC bool   `json:"webrtc"`
+	// Tile advertises the v4.0 dirty-tile transport (WIRE-03, Phase 23). Additive
+	// and forward-compatible: an older client ignores it. A tile-aware client
+	// selects it via select_transport{mode:"tile"} when this server offers it AND
+	// the client is configured for tile (window.__ggConfig.transport === "tile").
+	Tile bool `json:"tile"`
 }
 
 // handleWS upgrades the connection for a known session and runs the two
@@ -82,11 +87,21 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	applog.Event(s.log, "client_connected", slog.String("session_id", id))
 
-	// Advertise capabilities BEFORE the status message (XPORT-05, T1): the client
-	// learns which wire formats this server offers (binary + base64 always;
-	// webrtc when cfg.WebRTC.Enabled — RTC-04) and may select one via
-	// select_transport. Enqueued first so it is the first frame on connect.
-	sess.Send(caps{Type: "caps", Binary: true, Base64: true, WebRTC: s.cfg.WebRTC.Enabled})
+	// Advertise capabilities BEFORE the status message (XPORT-05, T1/WIRE-03): the
+	// client learns which wire formats this server offers (binary + base64 always;
+	// tile always — the pipeline is pure-Go; webrtc when cfg.WebRTC.Enabled —
+	// RTC-04) and may select one via select_transport. Enqueued first so it is the
+	// first frame on connect. WebRTC is suppressed when the tile transport is
+	// forced: tile IS the chosen path this phase and the video-mode handoff is
+	// Phase 24 (ADAPT-01), so advertising webrtc alongside forced tile would let
+	// the video path steal the screen from the tile compositor.
+	sess.Send(caps{
+		Type:   "caps",
+		Binary: true,
+		Base64: true,
+		Tile:   true,
+		WebRTC: s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
+	})
 
 	// Resolve the active screencast Sink from the negotiated transport mode (T3),
 	// BEFORE stream.Start so its base64-fallback default never overrides a forced
@@ -96,15 +111,14 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// On a reconnect this re-establishes the sink so a new client re-negotiates
 	// from scratch. The atomic SetSink is race-safe against the frame producer.
 	//
-	// tile (v4.0/Phase 22) is the coexisting dirty-tile transport: forced from
-	// connect, it pairs with the CAP-01 near-lossless capture in stream.Start. Its
-	// Sink runs the server-side pipeline + records the encode metric but does NOT
-	// yet emit a wire envelope (Phase 23), so no tile frame reaches a client here.
+	// tile (v4.0) is the coexisting dirty-tile transport: forced from connect, it
+	// pairs with the CAP-01 near-lossless capture in stream.Start and (Phase 23)
+	// packs each frame's changed tiles into one FrameEnvelope the client composites.
 	switch s.cfg.Streaming.Transport {
 	case "ws-binary":
 		sess.SetSink(stream.NewWSBinarySink(sess))
 	case "tile":
-		sess.SetSink(tile.NewSink(sess, s.log, tile.Options{LossyWebP: s.cfg.Streaming.TileLossyFormat == "webp"}))
+		sess.SetSink(s.newTileSink(sess))
 	default:
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 	}
@@ -450,9 +464,28 @@ func (s *Server) selectTransport(sess *session.Session, mode string) {
 	case "ws-base64":
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 		s.log.Debug("transport switched to ws-base64", slog.String("session_id", sess.ID))
+	case "tile":
+		// Client opted into the dirty-tile transport (WIRE-03). Only reachable in
+		// auto mode (forced modes returned above); the tile Sink packs each frame's
+		// changed tiles into one FrameEnvelope the client compositor renders.
+		sess.SetSink(s.newTileSink(sess))
+		s.log.Debug("transport switched to tile", slog.String("session_id", sess.ID))
 	default:
 		s.log.Debug("select_transport unknown mode ignored (stays on current sink)",
 			slog.String("session_id", sess.ID),
 			slog.String("requested", mode))
 	}
+}
+
+// newTileSink builds the tile-transport Sink from the operator's config: the
+// per-tile lossy encoder (TILE-04) and the periodic full-tile refresh cadence
+// (WIRE-05, RefreshFrames/RefreshInterval). Shared by the connect-time forced-
+// tile install and the auto-mode select_transport:tile path so both honor the
+// same config.
+func (s *Server) newTileSink(sess *session.Session) *tile.Sink {
+	return tile.NewSink(sess, s.log, tile.Options{
+		LossyWebP:       s.cfg.Streaming.TileLossyFormat == "webp",
+		RefreshFrames:   s.cfg.Streaming.TileRefreshFrames,
+		RefreshInterval: time.Duration(s.cfg.Streaming.TileRefreshInterval),
+	})
 }
