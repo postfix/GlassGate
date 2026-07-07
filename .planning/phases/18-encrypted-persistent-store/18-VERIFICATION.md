@@ -73,13 +73,12 @@ finding:
   record_author: architect
   accountable_owner: architect
   id: F-18-M1-hashpk
-  kind: finding
+  subject_ref: persistence-store-token-pk
+  finder: architect
+  kind: security_finding
   severity: medium
-  status: open_routed_to_phase_19
-  subject: persistence-store-token-pk
-  description: "Restore tokens are stored in PLAINTEXT as the SQLite PRIMARY KEY; a local user who reads the DB file lifts replayable bearer tokens and restores the victim's full state against the running server (which holds the key) — no key required by the attacker. The Phase-18 at-rest-encryption claim (DB-file theft alone yields nothing) is weakened by token replay."
-  routed_to: phase-19-threat-model-hardening
-  planned_fix: "Store hash(token) (SHA-256) as the PK (lookup hashes the presented token; keep token as AAD) so DB-file theft yields neither plaintext state nor replayable tokens; enforce 0600 (done) + move default off /tmp. The Tester's direct-SQL tests inspect the schema, so the hash-PK lands with the Phase-19 hardening rework."
+  statement: "Restore tokens are stored in PLAINTEXT as the SQLite PRIMARY KEY; a local user who reads the DB file lifts replayable bearer tokens and restores the victim's full state against the running server (which holds the key) — no key required by the attacker. The Phase-18 at-rest-encryption claim (DB-file theft alone yields nothing) is weakened by token replay. Routed to phase-19-persistence-threat-model-hardening; planned fix: store hash(token) (SHA-256) as the PK (lookup hashes the presented token; keep token as AAD) so DB-file theft yields neither plaintext state nor replayable tokens; enforce 0600 (done) + move default off /tmp. The Tester's direct-SQL tests inspect the schema, so the hash-PK lands with the Phase-19 hardening rework."
+  disposition: open
   evidence_refs:
     - agent://P18Review
 ```

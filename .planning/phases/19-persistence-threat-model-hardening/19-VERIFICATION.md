@@ -67,12 +67,12 @@ finding:
   record_author: architect
   accountable_owner: architect
   id: F-18-M1-hashpk
-  kind: finding
+  subject_ref: persistence-store-token-pk
+  finder: architect
+  kind: security_finding
   severity: medium
-  status: resolved
-  subject: persistence-store-token-pk
-  description: "Restore tokens were stored in PLAINTEXT as the SQLite PRIMARY KEY (Phase 18); a local DB-file reader could lift replayable bearer tokens. Resolved in Phase 19: the PK is now hash(token) (SHA-256 hex); the raw token is never persisted (it remains the GCM AAD). A stolen DB file yields only hashes (unreplayable) + ciphertext (undecryptable without the key)."
-  resolved_in: phase-19-persistence-threat-model-hardening
+  statement: "Restore tokens were stored in PLAINTEXT as the SQLite PRIMARY KEY (Phase 18); a local DB-file reader could lift replayable bearer tokens. Resolved in Phase 19: the PK is now hash(token) (SHA-256 hex); the raw token is never persisted (it remains the GCM AAD). A stolen DB file yields only hashes (unreplayable) + ciphertext (undecryptable without the key)."
+  disposition: resolved
   evidence_refs:
     - agent://P18Review
     - agent://P19Review

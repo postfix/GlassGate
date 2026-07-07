@@ -91,7 +91,10 @@ gate_result:
   method:
     - "adversarial real-Chromium suite proves SSRF enforcement in the browser request path (Pitfall 6 mitigation)"
     - "covers literal private IP, hostname->private, metadata IP, redirect-to-private, sub-resources"
-  pass_with_debt_details: "residual DNS-rebinding TOCTOU accepted as a documented POC limitation (SPEC §7/§22); full closure = resolve-and-dial proxy or netns, future work"
+  pass_with_debt_details:
+    accepted_debt:
+      - "residual DNS-rebinding TOCTOU"
+    acceptance_basis: "documented POC limitation (SPEC §7/§22); full closure = resolve-and-dial proxy or netns, future work"
   remediation_owner: security-engineer
   evidence_refs:
     - E3-1
