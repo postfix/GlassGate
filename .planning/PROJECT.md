@@ -36,6 +36,27 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
+## Current Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired)
+
+**Goal:** Add a new coexisting **adaptive tile transport** — content-classified, dirty-rectangle
+tile encoding — as the primary path for document/desktop content, giving crisp text (a per-tile
+≤256-colour lossless/lossy classifier) and no-freeze navigation (independent tile updates, no
+VP8-style keyframe dependency), while reserving VP8/WebRTC for detected video. Pure-Go → ships in
+both build legs. Measure-first: a throwaway gate must GO before build.
+
+**Target features:**
+- Dirty-tile updates: decode each CDP frame, tile + hash it, send only changed tiles (server-side
+  reconstruction of the "dirty" signal CDP does not provide).
+- Per-tile content classification: ≤256 colours → lossless PNG (crisp text); else → lossy JPEG/WebP.
+- Near-lossless capture for the tile path (the current q70 JPEG capture would defeat the clarity win).
+- Bounded-staleness periodic full-tile refresh (no keyframe stall) + per-attach baseline.
+- Adaptive video-mode switch: hand off to WebRTC/VP8 on detected sustained motion, revert on settle.
+- Measured comparison vs ws-binary/WebRTC → a numeric default-transport decision; invariants + leak audit.
+
+**Status:** Decomposed 2026-07-07 (phases 21–26, 17 requirements) — an independent roadmap red-team
+pre-mortem (3 BLOCKER + 6 MAJOR + 4 MINOR) is folded. See `REQUIREMENTS.md` + `ROADMAP.md`. Awaiting
+co-driver approval + discuss-phase-21.
+
 ## Shipped Milestone: v3.0 Session Persistence via Isolated Contexts (2026-07-07)
 
 **Goal:** Give every session a clean, isolated browser context with an instant full
@@ -96,12 +117,19 @@ the coexisting WebRTC VP8 pipeline (primary + WS fallback, measured ~9 ms/frame
 receive latency), and the v1.0 invariants re-verified across the rework (both build
 legs, `-race`).
 
+All **18 v3.0 requirements** (ISO-01..04, STATE-01..04, STORE-01..03, PSEC-01..04, INV-03..04)
+shipped + verified in **v3.0** (2026-07-07): dual-mode session isolation (default shared) + origin
+tracking, cookie + per-origin-localStorage capture/restore, an encrypted (AES-256-GCM) pure-Go
+SQLite store keyed by an opaque restore token (persistence off by default), a persistence threat
+model, and the v1.0/v2.0 invariants re-verified across the rework (both build legs, `-race`).
+
 ### Active
 
-**v3.0 Session Persistence** — requirements grouped as ISO (isolated contexts) / STATE
-(capture & restore) / STORE (encrypted SQLite store) / PSEC (persistence security) / INV
-(re-verification). See `REQUIREMENTS.md`. Isolated incognito contexts + cookie/per-origin-
-localStorage capture/restore + encrypted store keyed by an opaque restore token + threat model.
+**v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — requirements grouped as MEAS (measurement
+gate) / CAP (near-lossless capture) / TILE (tile transport core) / WIRE (wire format + client
+compositor + negotiation + bounded-staleness refresh) / ADAPT (video-mode switch) / PERF (measured
+comparison + default decision) / INV (re-verification + leak audit). See `REQUIREMENTS.md`.
+Decomposed 2026-07-07; awaiting discuss-phase-21.
 
 ### Out of Scope (POC)
 
@@ -137,6 +165,11 @@ localStorage capture/restore + encrypted store keyed by an opaque restore token 
 | **v3.0** Dual-mode isolation: `shared` (one process, N incognito contexts, default) or `process` (one process per session) | Co-driver overrode incognito-only for resource efficiency (discuss-phase-15); crash-blast-radius risk documented + mitigated by persistence | Locked (v3.0) |
 | **v3.0** Persistence = **SQLite (pure-Go driver) + app-level AES-256-GCM** at rest | Credential-bearing store must be encrypted; pure-Go keeps the `CGO_ENABLED=0` fallback shippable | Locked (v3.0) |
 | **v3.0** Persist **cookies + per-origin localStorage** only | Core of the persistence goal; sessionStorage (ephemeral) + IndexedDB (async/large) deferred | Locked (v3.0) |
+| **v4.0** Adaptive tile transport COEXISTS (new negotiated tier; ws-binary/ws-base64/WebRTC retained) | KasmVNC-style content-classified dirty-tile encoding is the right tool for document/text content; coexisting-transport discipline (v2.0) | Planned (v4.0) |
+| **v4.0** Durable wins = clarity + no-freeze; bandwidth conditional (folded from red-team) | CDP already repaint-gates whole frames + VP8 P-frames already region-diff → the tile bandwidth win is real only on partial-repaint; clarity (lossless text) + no-freeze always hold | Planned (v4.0) |
+| **v4.0** Near-lossless capture for the tile path (folded from red-team) | The current q70 JPEG capture is itself lossy — PNG re-encode recovers no crispness and JPEG ringing misroutes text to the lossy branch | Planned (v4.0) |
+| **v4.0** Tile transport is pure-Go → ships in BOTH build legs | JPEG/PNG decode+encode+hash are stdlib; unlike VP8/WebP (cgo), tile can be the strong default even in the `CGO_ENABLED=0` binary | Planned (v4.0) |
+| **v4.0** Measure-first gate includes encode/decode/hash CPU (folded from red-team) | The one genuinely-new cost (mandatory full-frame decode + per-tile hash + PNG encode) must be gated before build, Phase-11-style | Planned (v4.0) |
 
 ## Context
 
@@ -168,4 +201,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-07 — v3.0 Session Persistence via Isolated Contexts SHIPPED (dual-mode isolation default-shared, encrypted SQLite store, cookies + per-origin localStorage, threat model). v1.0 + v2.0 also SHIPPED.*
+*Last updated: 2026-07-07 — v4.0 Adaptive Tile Streaming (KasmVNC-inspired) DECOMPOSED (phases 21–26, 17 requirements, independent red-team folded; awaiting approval + discuss-phase-21). v1.0 + v2.0 + v3.0 SHIPPED.*

@@ -17,7 +17,8 @@ status: active
 
 - ✅ **v1.0 POC** — Phases 1–7 (shipped 2026-07-05)
 - ✅ **v2.0 Streaming Performance & WebRTC** — Phases 8–14 (shipped 2026-07-06)
-- 🚧 **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (planned)
+- ✅ **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (shipped 2026-07-07)
+- 🚧 **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — Phases 21–26 (planned)
 
 ## Phases
 
@@ -43,6 +44,12 @@ status: active
 - [ ] **Phase 18: Encrypted Persistent Store** (v3.0) - pure-Go SQLite + AES-256-GCM (nonce-per-record) at rest; restore-token flow; bounded retention; crypto-design note up front; off-by-default; `CGO_ENABLED=0` intact
 - [ ] **Phase 19: Persistence Threat Model & Hardening** (v3.0) - threat model (posture inversion, co-located key, bearer-theft, nonce) + adversarial verification (no client/log leak, token-scoping, fail-closed key)
 - [ ] **Phase 20: Invariant Re-verification & Leak Audit** (v3.0) - v1.0/v2.0 invariants re-verified under both paths; leak audit across six triggers (named snapshot goroutine, DB handles, context metric per arch); no SPEC §20 regression
+- [ ] **Phase 21: Tile-Transport Measurement Gate** (v4.0) - throwaway PoC: tile-change-rate + ≤256-colour split + changed-tile bytes + encode/decode/hash CPU on real CDP frames (idle/scroll/navigate/partial-repaint) under near-lossless capture; numeric GO/NO-GO
+- [ ] **Phase 22: Tile Sink Core** (v4.0) - pure-Go dirty-tile `FrameSink`: near-lossless capture + decode→tile→hash→diff (per-attach baseline)→classify(≤256 lossless / else lossy)→encode changed tiles; bounded per-session dedup cache; both build legs; verified server-side vs the P21 corpus
+- [ ] **Phase 23: Wire Format, Client Compositor & Negotiation** (v4.0) - per-frame N-tile envelope (manifest meta + concatenated payload, atomic drop) + canvas partial-redraw compositor (pinned dims, resize→full refresh) + `caps` negotiation + periodic full-tile refresh (bounded staleness, drop-convergence) — first end-to-end tile transport
+- [ ] **Phase 24: Adaptive Video-Mode Switch** (v4.0) - detect sustained large-area motion → hand off to WebRTC/VP8 (hysteresis, WebRTC-cap-aware stay-on-tile fallback), revert on settle
+- [ ] **Phase 25: Measured Comparison & Default Decision** (v4.0) - tile vs ws-binary vs WebRTC on the benches methodology (bytes, CPU, text SSIM, nav latency, no-freeze drop-convergence); numeric default-transport decision
+- [ ] **Phase 26: Invariant Re-verification & Leak Audit** (v4.0) - v1/v2/v3 invariants re-verified under the tile path (both legs, `-race`); leak audit (per-attach baseline cleared + bounded dedup cache) across six triggers; no SPEC §20 regression
 
 ## Phase Details
 
@@ -262,9 +269,98 @@ Plans:
 Plans:
 - [x] 20-01: invariant re-verification (both paths, both build legs, `-race`) + six-trigger leak matrix (named snapshot goroutine + DB handles + context metric per arch) + SPEC §20 regression pass
 
+### 🚧 v4.0 Adaptive Tile Streaming (KasmVNC-inspired) (Phases 21–26) — PLANNED
+
+**Milestone goal:** Add a new **coexisting adaptive tile transport** — content-classified, dirty-rectangle tile encoding — as the primary path for document/desktop content, reserving VP8/WebRTC for detected video. The durable wins are **crisp text** (a per-tile ≤256-colour lossless/lossy classifier) and **no-freeze** (independent tile updates with a bounded-staleness refresh — no VP8-style keyframe dependency); the bandwidth win is **conditional** (real only on partial-repaint frames — CDP already change-gates whole frames) and is made explicitly falsifiable, never assumed. Pure-Go → ships in BOTH build legs. Measure-first: a throwaway gate (incl. encode CPU) must GO before build. Coexisting-transport discipline: tile is a negotiated tier; the ws-binary / ws-base64 / WebRTC paths stay. **An independent roadmap red-team pre-mortem (2026-07-07) is folded into the requirements + success criteria below** (3 BLOCKER + 6 MAJOR + 4 MINOR — near-lossless capture, encode-CPU gate, bounded-staleness refresh, per-attach baseline, value-prop reframe, and the P24 split — all folded).
+
+**Root cause (UAT-confirmed):** VP8-always-on is the wrong tool for text (lossy DCT smears edges; inter-frame prediction freezes on a lost keyframe). See `docs/UAT-SESSION-2026-07-07.md` + `docs/BACKLOG.md` (source-verified KasmVNC parameters).
+
+#### Phase 21: Tile-Transport Measurement Gate
+**Goal**: Quantify the real headroom — clarity, bandwidth, AND CPU — on GlassGate's own content before building anything; a numeric GO/NO-GO that parameterizes Phases 22-26 and never strands a half-built phase (Phase-11 precedent).
+**Depends on**: Phase 20 (v3.0 complete)
+**Requirements**: MEAS-01, MEAS-02
+**Success Criteria** (what must be TRUE):
+  1. A throwaway harness captures consecutive CDP frames (bbc.com) in **four** regimes — idle / scroll / navigate / **partial-repaint** — under **near-lossless capture** (CAP-01 approach), tiles them (256×256, parameterized), hashes each, and reports per regime: % tiles changed/frame, the ≤256-colour vs >256-colour split, and changed-tile encoded bytes as a fraction of the full-frame JPEG. The colour-threshold (256) and tile-size are validated against real content (a text-tile >256 result reads as "capture must be near-lossless," not "tune the threshold").
+  2. The harness measures full-frame decode + per-tile hash + changed-tile (re)encode CPU-ms/frame (p50/p95), stdlib PNG vs JPEG, via `perf/cpumsframe`, against the committed Phase-11 per-session CPU ceiling.
+  3. A recorded numeric **GO/NO-GO `gate_result`**: GO requires the colour-split favours lossless text under near-lossless capture, the partial-repaint changed-tile bytes win, AND p95 encode+decode+hash CPU ≤ the Phase-11 ceiling. "Adjust" tunes tile-size/threshold/encoder; "NO-GO" re-scopes or stops. *(Thresholds pinned at plan-time against the committed baseline.)*
+**Plans**: 1 plan
+
+Plans:
+- [ ] 21-01: throwaway tile-measurement harness (4 regimes, near-lossless capture, 256×256 tiles + hash) → change-rate + colour-split + changed-tile-bytes + decode/hash/encode CPU (PNG vs JPEG) + numeric GO/NO-GO gate_result
+
+#### Phase 22: Tile Sink Core
+**Goal**: A pure-Go dirty-tile `FrameSink` — near-lossless capture, decode→tile→hash→diff→classify→encode only changed tiles, bounded per-session dedup cache — verified server-side against the Phase-21 corpus (no client yet; the Phase-12 loopback precedent).
+**Depends on**: Phase 21 (GO + validated params), Phase 9 (`FrameSink` seam), Phase 10 (codec seam)
+**Requirements**: CAP-01, TILE-01, TILE-02, TILE-03, TILE-04
+**Success Criteria** (what must be TRUE):
+  1. When the tile transport is active the screencast captures at near-lossless quality (CDP `png` or JPEG q≈95–100); capture format is coupled to the active transport (WS-binary unchanged); the extra in-process decode cost is within the Phase-21 budget.
+  2. Given two successive frames the Sink emits exactly the tiles whose content changed (unit-proven on synthetic + Phase-21-corpus frames); the diff **baseline is per-sink-instance, reset on construction** (an empty baseline ⇒ all tiles dirty = a full-tile frame); the Sink implements `keyframeForcer`. Tile hash is ≥64-bit (`hash/fnv`) with an adversarial collision test.
+  3. Classification: a ≤256-colour tile encodes lossless (stdlib `image/png`, byte-identical decode); a >256-colour tile encodes lossy (stdlib `image/jpeg`, or cgo WebP) — early-exit colour count at 256, on the near-lossless pixels.
+  4. A **per-session** content-addressed dedup cache reuses encoded bytes on recurring tile content and is memory-bounded (documented cap/eviction), proven not to grow unbounded over a long frame sequence.
+  5. The tile encode path is a new decoded-image→bytes path (NOT `codec.Transform`); both `cgo` and `CGO_ENABLED=0` builds compile + run it (pure-Go png/jpeg; optional cgo webp behind a build tag); `-race` clean.
+**Plans**: 3 plans
+
+Plans:
+- [ ] 22-01: near-lossless capture wiring (transport-coupled) + decode + tiling + ≥64-bit hash + per-attach diff baseline + `keyframeForcer` + changed-tile emit; server-side verification vs the P21 corpus
+- [ ] 22-02: content classifier (≤256-colour early-exit) + pure-Go decoded-image encoders (png lossless / jpeg lossy, both legs) + optional cgo-webp tile path behind a build tag + `CGO_ENABLED=0` check
+- [ ] 22-03: per-session bounded dedup cache (hash→bytes, LRU cap) + unbounded-growth guard test
+
+#### Phase 23: Wire Format, Client Compositor & Negotiation
+**Goal**: The tile transport works end-to-end in a real browser — per-frame N-tile envelope, canvas partial-redraw compositor, `caps` negotiation, and the bounded-staleness periodic refresh — the first phase a user can SEE tile-streamed browsing.
+**Depends on**: Phase 22 (tile Sink core)
+**Requirements**: WIRE-01, WIRE-02, WIRE-03, WIRE-04, WIRE-05
+**Success Criteria** (what must be TRUE):
+  1. One `FrameEnvelope` per frame carries N tile updates — `Meta` = a JSON manifest of tile rects + per-tile offset/length; `Payload` = the length-framed concatenation of tile blobs — fitting the current mailbox shape with no seam/pump change; latest-wins drops a whole frame's tiles atomically. `SetReadLimit(1<<20)` preserved.
+  2. `web/client.js` composites each decoded tile onto the canvas at its offset (partial redraws); a full browse session renders pixel-correctly vs the ws-binary path; unchanged regions untouched; the canvas is pinned to server frame dims 1:1 and a resize forces a full-tile frame. UI-01 holds (images only).
+  3. `caps` advertises the tile tier; the client selects it; transport mode config/CLI-selectable; the fallback chain tile→ws-binary→ws-base64 works; a forced fallback still streams; a fresh/reconnected client's first frame is always a full-tile frame (per-attach baseline + `keyframeForcer`).
+  4. The Sink emits a full-tile refresh every N frames / T seconds (config-tunable) resetting the baseline; under `netem` loss/slowdown that forces mailbox drops, the canvas provably reconciles to pixel-correct within the refresh interval (the falsifiable no-freeze gate); a stale intermediate frame never permanently corrupts the canvas.
+**Plans**: 3 plans
+
+Plans:
+- [ ] 23-01: per-frame N-tile binary envelope (manifest meta + concatenated payload, atomic drop, SetReadLimit preserved) + server-side pack
+- [ ] 23-02: client canvas partial-redraw compositor (pinned dims, per-tile decode, resize→full refresh) + `caps` tile-tier negotiation + config/CLI transport mode + fallback chain
+- [ ] 23-03: periodic full-tile refresh + per-attach baseline/keyframeForcer wiring + `netem`-forced-drop convergence test (no-freeze)
+
+#### Phase 24: Adaptive Video-Mode Switch
+**Goal**: Hold up across content types — detect real video and hand off to VP8/WebRTC, reverting on settle, without flapping and without assuming WebRTC is always available.
+**Depends on**: Phase 23 (working tile transport), Phase 13 (WebRTC path)
+**Requirements**: ADAPT-01
+**Success Criteria** (what must be TRUE):
+  1. Sustained near-cap production over a large changed-tile area (real video playback) triggers a hand-off to WebRTC/VP8; motion settling reverts to tile mode; hysteresis (enter/exit time+area thresholds) prevents flapping — demonstrated on a video-playback page vs a static document, reusing `internal/metrics` produced-FPS + the changed-tile-area signal.
+  2. On `webrtc.ErrAtCapacity` (concurrent cap full) the session stays on tile (degraded video, documented) — no failure, no flap; the state machine treats "WebRTC unavailable" as a stable state.
+**Plans**: 1 plan
+
+Plans:
+- [ ] 24-01: motion detector (produced-FPS + changed-tile-area) + hysteresis state machine + tile↔WebRTC hand-off/revert + ErrAtCapacity stay-on-tile
+
+#### Phase 25: Measured Comparison & Default-Transport Decision
+**Goal**: Decide, on measured evidence, whether tile becomes the default path — the milestone's central falsifiable claim.
+**Depends on**: Phases 23, 24
+**Requirements**: PERF-06, PERF-07
+**Success Criteria** (what must be TRUE):
+  1. On the `docs/benches.md` methodology, tile vs ws-binary vs WebRTC are measured across the four regimes: bytes (netem; tile-vs-WebRTC reported honestly), server encode+hash CPU, worst-case client decode+composite CPU (navigate/all-tiles), text SSIM, glass-to-glass nav latency, and the no-freeze drop-convergence test; committed baseline record.
+  2. A documented default-transport decision (`gate_result`/`decision`) with explicit numeric criteria (SSIM ≥ ws-binary by ≥ε, partial-repaint bytes win ≥Z%, convergence under ≥W% loss, within the CPU ceiling → default; else selectable non-default tier); if the default changes, a new baseline is captured and committed.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 25-01: measured comparison harness (tile/ws-binary/WebRTC × 4 regimes) → bytes/CPU/SSIM/nav-latency/drop-convergence, committed baseline
+- [ ] 25-02: numeric default-transport decision (gate_result) + baseline re-capture if the default changes
+
+#### Phase 26: Invariant Re-verification & Leak Audit
+**Goal**: Prove every v1/v2/v3 safety invariant survived the tile rework and the tile transport leaks nothing across all triggers — no MVP regression.
+**Depends on**: Phases 22, 23, 24, 25
+**Requirements**: INV-05, INV-06
+**Success Criteria** (what must be TRUE):
+  1. v1.0+v2.0+v3.0 invariants re-verified under the tile path (single-writer WS `-race`, UI-01, DL quarantine, SSRF, `SetReadLimit`, WebRTC coexistence + WS fallback, session isolation + encrypted persistence); both build legs compile + stream.
+  2. A leak audit (pprof + pgrep) after many tile-transport sessions: goroutine + Chromium-process + DB-handle + the per-session dedup cache (bounded) + per-attach diff baseline (cleared) return to baseline / stay bounded across all six teardown triggers (incl. crash); SPEC §20 no regression.
+**Plans**: 1 plan
+
+Plans:
+- [ ] 26-01: invariant re-verification (tile path, both legs, `-race`) + six-trigger leak matrix (dedup cache bounded + baseline cleared) + SPEC §20 regression pass
+
 ## Progress
 
-**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20
+**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20 → 21 → 22 → 23 → 24 → 25 → 26
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -288,6 +384,12 @@ Plans:
 | 18. Encrypted Persistent Store | v3.0 | 3/3 | Complete | 2026-07-06 |
 | 19. Persistence Threat Model & Hardening | v3.0 | 2/2 | Complete | 2026-07-06 |
 | 20. Invariant Re-verification & Leak Audit | v3.0 | 1/1 | Complete | 2026-07-07 |
+| 21. Tile-Transport Measurement Gate | v4.0 | 0/1 | Planned | - |
+| 22. Tile Sink Core | v4.0 | 0/3 | Planned | - |
+| 23. Wire Format, Client Compositor & Negotiation | v4.0 | 0/3 | Planned | - |
+| 24. Adaptive Video-Mode Switch | v4.0 | 0/1 | Planned | - |
+| 25. Measured Comparison & Default Decision | v4.0 | 0/2 | Planned | - |
+| 26. Invariant Re-verification & Leak Audit | v4.0 | 0/1 | Planned | - |
 
 ## Future Optimizations (for discussion — not scheduled)
 
@@ -306,6 +408,30 @@ Plans:
   works this way" parts before building anything.
 
 ## Records
+
+```yaml
+gate_result:
+  record_author: architect
+  accountable_owner: architect
+  id: G-v4.0-roadmap-redteam
+  kind: design_gate
+  gates_subject: roadmap-v4.0
+  evaluator: V40RoadmapRedTeam (independent pre-mortem subagent)
+  verdict: pass
+  status: accepted
+  method:
+    - "independent adversarial pre-mortem of the drafted phases 21-26, grounded in the actual transport code (internal/session, internal/stream, internal/webrtc, internal/codec, web/client.js); verdict sound-with-folds; 3 BLOCKER + 6 MAJOR + 4 MINOR, all folded before approval"
+    - "B1 capture is already lossy JPEG q70 (screencast.go) -> PNG re-encode recovers no crispness + JPEG ringing inflates the tile colour count, misrouting text to lossy -> new CAP-01 near-lossless capture + P21 measures colour-split under near-lossless"
+    - "B2 P21 measured change-rate/colour-split but NOT encode/decode/hash CPU (the one uncertain cost; seed Q3) -> new MEAS-02 gates p95 encode+decode+hash CPU <= Phase-11 ceiling before build"
+    - "B3 diff baseline advances on produce while the latest-wins mailbox drops envelopes invisibly -> dropped deltas never retransmit -> 'no keyframe cannot freeze' false -> new WIRE-05 periodic full-tile refresh + PERF-06 drop-convergence test"
+    - "M1 per-session baseline + SetSink reconnect seeding = blank/partial first frame -> baseline per-sink-attach (reset on construct) + keyframeForcer; dedup cache stays per-session (TILE-01/03/INV-06)"
+    - "M2 bandwidth over-claimed (CDP already repaint-gates; VP8 P-frames already region-diff) -> reframe value-prop to clarity+no-freeze primary + partial-repaint P21 regime + falsifiable bytes claim (MEAS-01/PERF-06)"
+    - "M3 draft P24 bundled dynamic-quality + video-switch -> defer dynamic per-region quality to v4.1; P24 = video-mode switch only (ADAPT-01)"
+    - "M4 video hand-off ignored the WebRTC concurrent cap -> ADAPT-01 stays-on-tile on ErrAtCapacity; M5 gates not numeric -> Phase-11-style numeric thresholds (MEAS-02/PERF-07); M6 codec.Transform is whole-frame-[]byte-in + EncodeWebP is cgo-only -> TILE-04 new decoded-image png/jpeg encode path (both legs) + optional cgo webp"
+    - "minors: m1 >=64-bit tile hash + collision test (TILE-01); m2 canvas pinned to server dims + resize->full refresh (WIRE-02); m3 PERF-06 measures worst-case client decode fan-out; m4 dedup cache is P22's last plan"
+  evidence_refs:
+    - agent://V40RoadmapRedTeam
+```
 
 ```yaml
 gate_result:

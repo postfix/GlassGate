@@ -1,0 +1,208 @@
+# GlassGate — backlog / research items
+
+Ideas surfaced during UAT that are out of scope for an immediate fix but worth
+tracking. Not prioritized against the roadmap — this is a parking lot.
+
+## Adaptive/quality-driven VP8 rate control (from KasmVNC research)
+
+**Motivation:** UAT (2026-07-07) found real quantization artifacts under
+sustained scroll motion at the 2000kbps CBR default (QP ~70→~98, see
+`docs/best-practices.md`). Fixed for now by raising the default to 6000kbps —
+a blunt, bandwidth-costly fix (3× bandwidth at idle-adjacent moments too,
+since CBR reserves the ceiling even when not fully used). Investigated
+[KasmVNC](https://github.com/kasmtech/KasmVNC) (a mature, widely-deployed
+browser-based remote desktop project explicitly optimized for image quality +
+transport speed) for a more principled alternative — not benchmarked or
+implemented, just researched from their README.
+
+**What KasmVNC does differently (source: their README's `encoding:` config
+block + "New Features" list):**
+
+1. **Quality-target rate control, not fixed CBR.** Their
+   `video_streaming_mode.quality: 17` config is a quality target, not a
+   bitrate ceiling — the encoder spends however many bits are needed to hit
+   that quality, rather than quantizing harder when a fixed ceiling is
+   exceeded. libvpx (what we already use for VP8) supports this natively:
+   `vpx_codec_enc_cfg.rc_end_usage` can be `VPX_VBR` (variable bitrate) or
+   `VPX_CQ` (constant quality), not just the `VPX_CBR` we currently hardcode
+   (`internal/vp8/vp8.go:79`). **Actionable, low-effort investigation:** swap
+   `rc_end_usage` to `VPX_CQ` (or `VPX_VBR` with a generous ceiling) and
+   re-run the exact QP-under-scroll measurement from this UAT session
+   (idle vs. active-scroll `qpSum`/`framesDecoded` delta) to see whether it
+   holds QP steady across motion levels at a LOWER average bitrate than our
+   blunt 6000kbps fix — likely the more correct fix, not just a bigger number.
+
+2. **Adaptive encoding-mode switching based on actual screen-change
+   characteristics**, not a single fixed pipeline:
+   `video_encoding_mode.enter_video_encoding_mode: { time_threshold: 5,
+   area_threshold: 45% }` / `exit_video_encoding_mode: { time_threshold: 3 }`
+   — KasmVNC stays on cheap tile/rect-based JPEG/WebP encoding for typical
+   desktop use, and only switches to video-codec streaming mode when it
+   detects SUSTAINED, LARGE-AREA change (i.e., real motion/video playback),
+   switching back once things settle. GlassGate currently runs one fixed
+   pipeline (WebRTC/VP8 always-on when negotiated) regardless of actual
+   content behavior. A GlassGate equivalent would mean: stay on ws-binary
+   (now cheap post-fix, see the client-decode entry in `docs/benches.md`) for
+   normal browsing, and only hand off to the WebRTC/VP8 path when the
+   screencast frame-production rate sustains near the FPS cap for some
+   window — bigger lift than (1), needs real design work (where does the
+   "area changed" signal come from — CDP screencast doesn't expose dirty
+   rects directly, would need frame-diffing).
+
+3. **Region/tile-based dirty-rect updates**, the classic RFB/VNC model:
+   encode only CHANGED rectangles at their own quality, not the whole frame
+   every time. GlassGate's CDP `Page.startScreencast` gives full frames only
+   (no dirty-rect granularity) — adopting this would mean a different capture
+   strategy entirely (e.g. `Page.captureScreenshot` + our own diffing, or a
+   CDP domain that exposes damage regions if one exists). Biggest lift of the
+   three, but potentially the biggest bandwidth win for typical desktop-like
+   usage (most of the screen is static most of the time) — has NOT been
+   scoped, just noted as a real technique worth understanding before
+   dismissing.
+
+4. **Multi-threaded image encoding** ("for smoother frame rate for servers
+   with more cores") — our current VP8 encoder is explicitly single-threaded
+   (`internal/vp8/vp8.go`: "Single-threaded so wall≈CPU time"). Worth
+   revisiting for session DENSITY (many concurrent sessions on a many-core
+   host) rather than single-session latency — the Phase-11 gate's concurrent
+   cap (4 sessions) was set against single-threaded encode CPU; a
+   multi-threaded encoder could raise that cap on beefier hardware.
+
+5. **Modern codecs (H.264/H.265/AV1 via WebCodecs)** — potentially better
+   quality-per-bit than VP8, especially AV1. Real trade-off: AV1 encode is
+   typically much slower than VP8 at matched effort settings; would need its
+   own CPU-budget gate (like Phase 11's VP8 gate) before considering it, and
+   browser/hardware encode support varies.
+
+**Not investigated / explicitly out of scope for this backlog entry:**
+KasmVNC's clipboard/DLP features, multi-user/API surface, X11-specific
+integration (KasmVNC wraps a real Xorg session; GlassGate wraps Chromium via
+CDP — the capture mechanisms are fundamentally different, so not everything
+transfers). This entry is scoped to the encoding/transport pipeline only,
+which is what this UAT session's findings were about.
+
+**Priority suggestion, cheapest-to-most-expensive:** (1) VP8 rate-control mode
+swap (hours, testable with the exact QP methodology already in
+`docs/benches.md`) → (4) multi-threaded encode (moderate, self-contained) →
+(2) adaptive mode-switching (design work, touches the transport-negotiation
+architecture) → (3) dirty-rect capture (biggest lift, likely needs a capture
+strategy beyond CDP screencast) → (5) modern codecs (needs its own perf gate
+like Phase 11's, mirroring the existing methodology).
+
+## KasmVNC deep-dive (source-level) — the real lesson + a GlassGate-shaped proposal
+
+Deeper research past the README (DeepWiki source analysis of KasmVNC
+`common/rfb/EncodeManager.cxx`, `TightJPEGEncoder.cxx` @ commit e170785a). This
+reframes the WS-vs-WebRTC finding we keep hitting in UAT.
+
+**Core insight: KasmVNC does NOT use a video codec for document/desktop
+content.** It uses **content-classified, dirty-rectangle tile encoding**, and
+switches to a video codec (H.264/H.265) ONLY when it detects sustained,
+large-area motion (real video playback). GlassGate does the inverse — VP8 video
+always-on as the primary negotiated path — which is exactly why UAT keeps
+finding (a) blurry text (VP8's DCT + chroma subsampling smears sharp text edges;
+JPEG q70 measured SSIM ~1.0 on the same content) and (b) intermittent
+navigation freezes (VP8 inter-frame prediction: stall/lose one keyframe and the
+decoder holds the last good frame until PLI recovery; JPEG stills / independent
+tiles have NO such dependency). WS-binary "wins" in our UAT because JPEG stills
+are the *right tool* for this workload — not because WebRTC is misconfigured.
+
+**What KasmVNC actually does (source-verified):**
+1. **Per-rectangle content classification** (`EncodeManager::analyseRect()`):
+   counts unique colours + detects RLE runs per rect, classifies
+   solid / bitmap(RLE) / indexed(RLE) / fullColour, routes each to the best of
+   8 encoders (Raw, RRE, Hextile, Tight, TightJPEG, TightWEBP, TightQOI, ZRLE).
+   Text/UI (few colours) → palette/Tight or lossless QOI; photos (many colours)
+   → lossy JPEG/WebP. **Text never goes through a lossy codec** — the clarity win.
+2. **Dirty-rectangle updates** (classic RFB): only *changed* rects are encoded +
+   sent. On a mostly-static document, a large bandwidth + latency win.
+3. **Per-region dynamic quality** (`qualityList` + TightJPEGEncoder's 0-9 →
+   {JPEG quality, chroma subsampling} table): frequently-changing regions get
+   lower quality (motion hides detail); static regions stay crisp.
+4. **Rectangle dedup cache** (`EncCache`): hash a rect, reuse its encoded bytes
+   when identical content recurs (toolbars, backgrounds, scroll-back).
+5. **Multi-threaded encode** (Intel TBB, `rectThreads`): parallel per-rect.
+
+**The hard constraint that makes GlassGate != KasmVNC:** KasmVNC captures a real
+Xorg framebuffer → native damage/dirty regions + raw pixels for free. GlassGate
+captures via CDP `Page.startScreencast` → **full-frame JPEG stills only**, no
+dirty-rect granularity, no raw framebuffer. So the damage signal has to be
+*reconstructed server-side*; KasmVNC's pipeline can't be lifted directly.
+
+**A GlassGate-shaped adaptation (fits existing seams, no architecture change):**
+a "dirty-tile" Sink alongside the current WS/WebRTC sinks — same
+`session.FrameSink` interface (the Phase-9 seam):
+- The screencast producer already hands each frame's JPEG to the active Sink,
+  and the WebRTC path already `jpeg.Decode`s it to `image.Image`. A dirty-tile
+  Sink decodes once, splits into fixed tiles (e.g. 128x128), hashes each, diffs
+  against the previous frame's tile hashes.
+- Only **changed** tiles are (re)encoded + sent, each classified KasmVNC-style:
+  few-colour tile → PNG/lossless (crisp text); photographic tile → JPEG/WebP
+  q~70 (reuse the Phase-10 codec seam). A per-tile dedup cache
+  (hash -> last-encoded bytes) covers scroll-back/repeat.
+- Wire format: extend the Phase-9 binary envelope to carry a tile rect + payload;
+  the client composites each tile onto the canvas at its offset (it already
+  draws decoded images to the canvas). **No keyframe concept -> structurally
+  cannot freeze** the way VP8 does; a late tile just updates next frame.
+- Reserve the VP8/WebRTC path for KasmVNC-style *detected video* (sustained
+  near-cap production over a large changed area) — mirrors their video-mode
+  switch and the adaptive-mode idea in item (2) of the entry above.
+
+**Why this shape:** same measure-first, coexisting-transport discipline the
+project already uses (add a tier, keep the fallbacks); targets the exact failure
+modes UAT found (text blur + nav freeze); plays to CDP's actual output (full
+frames we diff) instead of fighting it.
+
+**Cost / risk, honestly:** per-tile hashing every frame is new server CPU
+(cheaper than VP8 encode, not free); the client compositor is more complex than
+"draw one image"; and the bandwidth/clarity win is *asserted from KasmVNC's
+design, NOT yet measured on GlassGate's own content*. Per the project's
+measure-first rule the correct FIRST step is a **measurement PoC**: capture
+consecutive real CDP frames (bbc.com: idle / scroll / navigate), tile + hash
+them, report (a) % tiles changed per frame in each regime and (b) the
+few-colour-vs-photographic split. That quantifies real headroom before
+committing to the encoder. Expected: idle ~0% changed, scroll high,
+navigate ~100%; large few-colour fraction on news text. Only if the numbers
+hold does the dirty-tile Sink earn its complexity.
+
+### Source-verified algorithm parameters (from a full clone, `common/rfb/`)
+
+Read directly, not paraphrased — these are the concrete constants a GlassGate
+port would reuse:
+
+- **Subrect sizing** (`EncodeManager.cxx`): `SubRectMaxArea = 65536` (i.e. up to
+  256x256), `SubRectMaxWidth = 2048`; solid-colour search on `SolidSearchBlock =
+  16` (16x16), `SolidBlockMinArea = 2048`. → a tile of ~256x256 is the natural
+  classification unit; 16x16 is the solid-fill granularity.
+- **The entire content classifier** (`getEncoderType` + `analyseRect` /
+  `EncodeManagerBPP.cxx`): build a palette by inserting unique colours, **bail
+  the moment the palette exceeds `maxColours` (256)**. Then branch purely on
+  palette size:
+  - `0` (>256 colours) → `encoderFullColour` → **lossy** JPEG / WebP / QOI (photos)
+  - `1` → `encoderSolid` (single-colour fill)
+  - `2` → `encoderBitmap[RLE]` → **lossless** (classic fg/bg text — the crisp case)
+  - `3..256` → `encoderIndexed[RLE]` → **lossless** palette (UI, few-colour text/icons)
+  **This one threshold — ≤256 unique colours per tile ⇒ lossless, else lossy —
+  IS the whole text-clarity mechanism.** Nothing more exotic. Body text on a
+  page is 2-colour (or a handful with anti-aliasing) per tile → always lossless;
+  a photo tile blows past 256 → JPEG. Trivially portable: Go's `image` gives us
+  pixels; a `map[uint32]struct{}` with an early-exit at 256 is the classifier.
+- **Lossy quality table** (`TightJPEGEncoder.cxx`, from VirtualGL research):
+  level 9=q100/no-subsample (lossless-ish) · 8=q92 · 7=q86 · 6=q79 (all no
+  subsample) · 5=q77/4:2:2 · 4=q62/4:2:2 · 3=q42/4:2:2 · 2=q41/4:2:0 ·
+  1=q29/4:2:0 · 0=q15/4:2:0. GlassGate already defaults JPEG q70 ≈ their level 6.
+- **Dynamic per-region quality** (`updateQualities`/`trackRectQuality`): a
+  per-rect score decays by `score/16` each pass and the entry is dropped after
+  5s idle → frequently-repainting regions get downgraded (motion hides detail),
+  static regions ride at full quality. Cheap to mirror.
+- **Full-colour rect dedup** (`EncCache`): hash a full-colour rect, reuse its
+  encoded bytes on recurrence (scroll-back, toolbars). Maps directly to the
+  per-tile hash we'd already compute for dirty-diffing — the hash does double
+  duty (change-detect + cache key).
+- **Downscale-then-high-quality** (`scaledpb`/`scaledrect` in `getEncoderType`):
+  their wiki's "best quality/bandwidth" combo is scale the image DOWN but keep
+  JPEG/WebP quality HIGH — a lever orthogonal to the classifier, worth noting.
+
+Net: the port is smaller than it looks. The clarity fix is one colour-count
+threshold; the bandwidth fix is per-tile hash-diff (which also serves as the
+dedup key); the quality knob is a 10-row table we mostly already have.
