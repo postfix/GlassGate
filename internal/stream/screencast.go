@@ -168,6 +168,23 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 		ts := time.Now().UnixMilli()
 		sess.CacheFrame(sq, ts, format, w, h, payload, encodeNS)
 		sess.Sink().SendFrame(sq, ts, format, w, h, payload, encodeNS)
+	}, func(e *proto.PageFrameNavigated) {
+		// Main-frame navigation (a link click, form submit, JS redirect, or an
+		// explicit navigate command — ALL of them, not just the WS-control ones)
+		// replaces the entire visible page at once. Tell the active Sink to make
+		// its next frame a full keyframe instead of a delta against the stale
+		// pre-navigation reference. This is the actual fix for the live-UAT
+		// finding that WebRTC navigation looked blockier / slower-to-settle than
+		// the WS JPEG-stills fallback: in the kiosk UI there is no URL bar, so
+		// real navigation is almost always a link click that never touches
+		// session.Navigate — this CDP event is the only place that path is
+		// observable. sess.ForceKeyframe is a no-op for WS sinks (they already
+		// send complete independent stills), so this only affects the WebRTC
+		// path. Sub-frame (ad/iframe) navigations carry a ParentID and are
+		// ignored — they do not replace the whole viewport.
+		if e.Frame != nil && e.Frame.ParentID == "" {
+			sess.ForceKeyframe()
+		}
 	})
 	go wait()
 

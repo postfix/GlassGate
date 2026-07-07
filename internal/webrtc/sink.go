@@ -43,5 +43,14 @@ func (s *Sink) SendFrame(seq uint64, ts int64, format string, w, h int, payload 
 	s.conn.PushFrame(payload)
 }
 
+// ForceKeyframe implements internal/session's optional keyframeForcer seam:
+// Session.ForceKeyframe type-asserts the active Sink against this method and
+// calls it after a real navigation/back/forward/reload completes, so the
+// VP8 encoder starts the new page with a full keyframe instead of several
+// delta frames rebuilt against unrelated pre-navigation content.
+func (s *Sink) ForceKeyframe() {
+	s.conn.ForceKeyframe()
+}
+
 // Compile-time proof the WebRTC sink satisfies the Phase-9 seam.
 var _ session.FrameSink = (*Sink)(nil)

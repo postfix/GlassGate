@@ -206,6 +206,20 @@ func New(opts Options, release func()) (*Conn, error) {
 				go c.opts.OnConnected() // fresh goroutine: never block the pion callback
 			}
 		case pwebrtc.PeerConnectionStateDisconnected:
+			// A transient or persistent ICE/network drop. emit() gates on
+			// c.connected and silently no-ops (no log, no metric) while this
+			// holds — Chromium keeps repainting, the CDP screencast keeps
+			// producing/acking frames, PushFrame keeps accepting them, but
+			// nothing gets encoded or written to the track until this
+			// recovers to Connected or degrades to Failed/Closed. Without
+			// this line a real "video looks frozen" report is otherwise
+			// invisible in server logs (found chasing
+			// docs/UAT-SESSION-2026-07-07.md's unresolved post-navigation
+			// scroll bug: the silent gate was the one place in the whole
+			// screencast->encode->RTP pipeline that swallowed frames without
+			// a trace). Logged at WARN so an operator can correlate a user's
+			// "frozen" report with a real PC state flap.
+			c.log.Warn("webrtc: peer connection disconnected; video paused until reconnect or teardown")
 			c.connected.Store(false)
 		case pwebrtc.PeerConnectionStateFailed, pwebrtc.PeerConnectionStateClosed:
 			c.connected.Store(false)
@@ -255,6 +269,20 @@ func (c *Conn) PushFrame(payload []byte) {
 // Connected reports whether the PeerConnection has reached the Connected state
 // (WriteSample only delivers after that).
 func (c *Conn) Connected() bool { return c.connected.Load() }
+
+// ForceKeyframe requests that the next encoded frame be a full VP8 keyframe
+// instead of a delta against whatever image was encoded last. Callers use
+// this after an event that makes delta-encoding against the previous frame
+// pointless — chiefly a real page navigation, where the entire visible
+// content changes at once. Without it, emit() keeps delta-encoding the new
+// page against the STALE pre-navigation reference until the next periodic
+// keyframe (opts.KeyframeInterval, default 2s) or a receiver PLI round-trip:
+// a real, live-UAT-found defect (WebRTC navigation looked visibly blockier
+// and slower to settle than the WS JPEG-stills fallback, which has no such
+// penalty — every JPEG frame is already a complete independent image).
+// Safe to call at any time, including pre-Connected (emit's own gate makes
+// an early call a harmless no-op) and concurrently with encodeLoop.
+func (c *Conn) ForceKeyframe() { c.forceKey.Store(true) }
 
 // Close tears the Conn down idempotently: it stops the transcode + RTCP
 // goroutines, closes the PeerConnection and the VP8 encoder, and releases the

@@ -56,6 +56,7 @@ func (s *Session) Navigate(rawURL string) {
 	}
 	s.Send(urlEvent{Type: "url", URL: finalURL})
 	s.Send(titleEvent{Type: "title", Title: title})
+	s.ForceKeyframe()
 	s.Send(statusEvent{Type: "status", State: "ready"})
 }
 
@@ -81,5 +82,6 @@ func (s *Session) runNav(fn func(*rod.Page) error) {
 		s.Send(urlEvent{Type: "url", URL: info.URL})
 		s.Send(titleEvent{Type: "title", Title: info.Title})
 	}
+	s.ForceKeyframe()
 	s.Send(statusEvent{Type: "status", State: "ready"})
 }

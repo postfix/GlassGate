@@ -303,6 +303,34 @@ func (s *Session) SetSink(sink FrameSink) {
 	}
 }
 
+// keyframeForcer is a narrow optional interface a FrameSink MAY implement to
+// receive a "the visible content just changed completely, don't bother
+// delta-encoding against the old frame" hint. Only the WebRTC sink cares (WS
+// JPEG sinks send a complete independent still every frame regardless, so
+// there is no stale-reference-frame problem for them to fix) — defined here,
+// not on FrameSink itself, so WSBase64Sink/WSBinarySink need no no-op method
+// and internal/session still never imports internal/webrtc (no cycle risk).
+type keyframeForcer interface {
+	ForceKeyframe()
+}
+
+// ForceKeyframe asks the active Sink for a fresh keyframe on its next
+// produced frame, if the Sink supports it. Nil-safe; a no-op for any Sink
+// that doesn't implement keyframeForcer (WS sinks, or no sink installed yet).
+//
+// Callers use this right after a real navigation/back/forward/reload
+// completes: without it, the WebRTC path keeps delta-encoding against the
+// PRE-navigation reference frame until the next periodic keyframe (up to
+// KeyframeInterval, default 2s) or a receiver-side PLI round-trip — a real,
+// live-UAT-confirmed defect (WebRTC navigation looked visibly blockier/
+// slower-to-settle than the WS JPEG-stills fallback, which has no such
+// penalty since every frame is already a complete independent image).
+func (s *Session) ForceKeyframe() {
+	if kf, ok := s.Sink().(keyframeForcer); ok {
+		kf.ForceKeyframe()
+	}
+}
+
 // CacheFrame retains the latest delivered frame (frameCache) so a sink installed
 // later via SetSink can be seeded with it. The screencast source calls it per
 // frame alongside SendFrame. Non-blocking (a single atomic store).

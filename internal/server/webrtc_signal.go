@@ -85,7 +85,7 @@ func (w *webrtcSignaler) start() {
 		FPS:              w.srv.cfg.Streaming.MaxFPS,
 		KeyframeInterval: time.Duration(w.srv.cfg.WebRTC.KeyframeIntervalSec) * time.Second,
 		Keepalive:        time.Duration(w.srv.cfg.WebRTC.KeepaliveInterval),
-		Log:              w.srv.log,
+		Log:              w.srv.log.With(slog.String("session_id", w.sess.ID)),
 		OnConnected:      w.onConnected,
 		OnClosed:         w.onClosed,
 	}
