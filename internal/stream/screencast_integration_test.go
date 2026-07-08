@@ -28,6 +28,11 @@ background:linear-gradient(#f0f,#0ff);animation:spin 1s linear infinite}
 func streamTestConfig(t *testing.T) config.Config {
 	t.Helper()
 	cfg := config.Defaults()
+	// Explicit auto (non-tile): these screencast tests exercise the whole-frame
+	// codec path (jpeg/webp Transform + the default base64 "frame" envelope),
+	// which tile mode bypasses (near-lossless capture handed verbatim to the tile
+	// Sink). Pin it rather than ride the tile default (v4.0/PERF-07).
+	cfg.Streaming.Transport = "auto"
 	cfg.Sessions.RootDir = t.TempDir()
 	cfg.Browser.Headless = true
 	// The animated target is served on loopback; permit it (SPEC §15).

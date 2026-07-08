@@ -163,6 +163,11 @@ func TestMetricsIntegrationChromium(t *testing.T) {
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	cfg := config.Defaults()
+	// Explicit ws-base64: this test asserts the ~33% base64 wire inflation
+	// (wireP50 > rawP50), which only holds on the base64 wire format — pin it
+	// rather than ride the tile default (v4.0/PERF-07), whose binary tile
+	// envelopes carry no such inflation.
+	cfg.Streaming.Transport = "ws-base64"
 	cfg.Metrics.Enabled = true
 	cfg.Browser.Headless = true
 	cfg.Security.AllowPrivateTargets = true // the animated page is loopback

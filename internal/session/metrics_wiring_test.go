@@ -14,6 +14,12 @@ func metricsManager(t *testing.T, enabled bool) *Manager {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	cfg := config.Defaults()
+	// Non-tile transport: these tests exercise the Metrics.Enabled toggle → recorder
+	// wiring in isolation. Under the tile default (v4.0/PERF-07) Manager.Create
+	// force-enables a LIVE recorder whenever transport=="tile" && WebRTC.Enabled
+	// (the Phase-24 adaptive detector needs RecentProducedFPS), which would mask
+	// the disabled→no-op path. Pin auto so the toggle alone governs the recorder.
+	cfg.Streaming.Transport = "auto"
 	cfg.Metrics.Enabled = enabled
 	cfg.Sessions.RootDir = t.TempDir()
 	m := New(cfg, logger)

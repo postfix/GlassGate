@@ -161,13 +161,13 @@ func TestMetricsYAMLEnables(t *testing.T) {
 	}
 }
 
-func TestTransportDefaultAuto(t *testing.T) {
+func TestTransportDefaultTile(t *testing.T) {
 	cfg, err := Load(nil)
 	if err != nil {
 		t.Fatalf("Load(nil): %v", err)
 	}
-	if got := cfg.Streaming.Transport; got != "auto" {
-		t.Errorf("Transport = %q, want auto by default", got)
+	if got := cfg.Streaming.Transport; got != "tile" {
+		t.Errorf("Transport = %q, want tile by default (v4.0/PERF-07 ratified default)", got)
 	}
 }
 

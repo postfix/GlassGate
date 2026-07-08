@@ -112,12 +112,15 @@ type StreamingConfig struct {
 	Quality            int    `yaml:"quality"`
 	MaxFPS             int    `yaml:"max_fps"`
 	DropFramesWhenSlow bool   `yaml:"drop_frames_when_slow"`
-	// Transport selects the screencast wire format (XPORT-05): "auto" (start on
-	// ws-base64, upgrade to ws-binary when the client selects it), "ws-binary"
-	// (forced Option B from connect), "ws-base64" (forced Option A / the working
-	// fallback), or "tile" (the coexisting dirty-tile transport, v4.0/Phase 22 —
-	// forced from connect, couples capture to near-lossless via CAP-01). Validated
-	// at Load; an unknown value is a load error.
+	// Transport selects the screencast wire format (XPORT-05). "tile" is the
+	// shipped DEFAULT (v4.0/PERF-07): the dirty-tile transport, forced from
+	// connect, coupling capture to near-lossless via CAP-01, with the Phase-24
+	// adaptive detector handing sustained video off to WebRTC/VP8 and reverting
+	// on settle. The WS family stays available via explicit config (the operator
+	// escape hatch): "auto" (start on ws-base64, upgrade to ws-binary when the
+	// client selects it), "ws-binary" (forced Option B from connect), or
+	// "ws-base64" (forced Option A / the working fallback). Validated at Load; an
+	// unknown value is a load error.
 	Transport string `yaml:"transport"`
 	// TileCaptureFormat is the CDP screencast capture format WHEN Transport is
 	// "tile" (CAP-01): "png" (near-lossless, the Phase-21 validated default) or
@@ -268,7 +271,7 @@ func Defaults() Config {
 			Quality:            70,
 			MaxFPS:             15,
 			DropFramesWhenSlow: true,
-			Transport:          "auto",
+			Transport:          "tile",
 			TileCaptureFormat:  "png",
 			TileCaptureQuality: 95,
 			TileLossyFormat:    "jpeg",

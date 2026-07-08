@@ -1,0 +1,325 @@
+{
+  "schema": "glassgate.tile-comparison/1",
+  "generatedAt": "2026-07-07T22:49:42Z",
+  "host": {
+    "hostname": "warhammer",
+    "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+    "numCpu": 32,
+    "goos": "linux",
+    "goarch": "amd64"
+  },
+  "corpus": "perf/corpus-tiles",
+  "captureFormat": "png (near-lossless) — the single ground-truth source; every transport encodes the identical pixels",
+  "viewport": "1366x768",
+  "transports": [
+    "tile",
+    "ws-binary",
+    "webrtc-vp8"
+  ],
+  "regimes": [
+    "idle",
+    "scroll",
+    "navigate",
+    "partial-repaint"
+  ],
+  "framesPerRegime": {
+    "idle": 16,
+    "navigate": 16,
+    "partial-repaint": 16,
+    "scroll": 16
+  },
+  "iterations": 30,
+  "jpegQuality": 70,
+  "vp8Params": {
+    "bitrateKbps": 6000,
+    "fps": 15,
+    "cpuUsed": 8,
+    "available": true,
+    "note": "VP8 transcode via internal/vp8 (cgo/libvpx)"
+  },
+  "perRegime": [
+    {
+      "regime": "idle",
+      "frames": 16,
+      "tile": {
+        "transport": "tile",
+        "available": true,
+        "bytesPerFrameMean": 7303.125,
+        "bytesPerFrameP50": 0,
+        "keyframeBytes": 116850,
+        "deltaMeanBytes": 0,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 12.806457,
+          "p95": 17.8219559,
+          "mean": 13.521068763888879,
+          "min": 12.11433,
+          "max": 25.884993
+        },
+        "note": "changed-tile envelope (meta manifest + concatenated tile blobs) via the real internal/tile.Sink; CPU = full SendFrame pipeline (decode+FNV hash+classify+per-tile encode+marshal)"
+      },
+      "wsBinary": {
+        "transport": "ws-binary",
+        "available": true,
+        "bytesPerFrameMean": 95856.375,
+        "bytesPerFrameP50": 95856,
+        "keyframeBytes": 95856,
+        "deltaMeanBytes": 95856.4,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 11.5238265,
+          "p95": 12.410212349999998,
+          "mean": 11.68085597222222,
+          "min": 10.898859,
+          "max": 21.424833
+        },
+        "note": "full-frame JPEG-q70 every frame via the real WSBinarySink (frame_meta+payload); CPU = full-frame q70 encode only (production ws-binary passes through the CDP-encoded JPEG)"
+      },
+      "webrtcVp8": {
+        "transport": "webrtc-vp8",
+        "available": true,
+        "bytesPerFrameMean": 9522.3125,
+        "bytesPerFrameP50": 0,
+        "keyframeBytes": 120083,
+        "deltaMeanBytes": 2151.6,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 7.821924,
+          "p95": 11.042870099999998,
+          "mean": 8.241312298611113,
+          "min": 7.017136,
+          "max": 18.496074
+        },
+        "note": "VP8 stream (keyframe + P-frames) @6000kbps/15fps via internal/vp8; CPU includes the RGBA-\u003eI420 per-pixel conversion (near-lossless source is RGBA) — the production JPEG-\u003eI420 fast path is cheaper, see perf/vp8-transcode-gate.json"
+      }
+    },
+    {
+      "regime": "scroll",
+      "frames": 16,
+      "tile": {
+        "transport": "tile",
+        "available": true,
+        "bytesPerFrameMean": 110154.5,
+        "bytesPerFrameP50": 96547,
+        "keyframeBytes": 85762,
+        "deltaMeanBytes": 111780.66666666667,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 10.399314,
+          "p95": 14.864273500000001,
+          "mean": 10.565618604166671,
+          "min": 7.125177,
+          "max": 21.04652
+        },
+        "note": "changed-tile envelope (meta manifest + concatenated tile blobs) via the real internal/tile.Sink; CPU = full SendFrame pipeline (decode+FNV hash+classify+per-tile encode+marshal)"
+      },
+      "wsBinary": {
+        "transport": "ws-binary",
+        "available": true,
+        "bytesPerFrameMean": 93003.75,
+        "bytesPerFrameP50": 85414.5,
+        "keyframeBytes": 78561,
+        "deltaMeanBytes": 93966.6,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 11.3709515,
+          "p95": 13.391241999999998,
+          "mean": 11.524662638888872,
+          "min": 9.602627,
+          "max": 21.095812
+        },
+        "note": "full-frame JPEG-q70 every frame via the real WSBinarySink (frame_meta+payload); CPU = full-frame q70 encode only (production ws-binary passes through the CDP-encoded JPEG)"
+      },
+      "webrtcVp8": {
+        "transport": "webrtc-vp8",
+        "available": true,
+        "bytesPerFrameMean": 44560,
+        "bytesPerFrameP50": 0,
+        "keyframeBytes": 92180,
+        "deltaMeanBytes": 41385.333333333336,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 18.038593,
+          "p95": 22.15591525,
+          "mean": 17.886485555555563,
+          "min": 9.396694,
+          "max": 40.242285
+        },
+        "note": "VP8 stream (keyframe + P-frames) @6000kbps/15fps via internal/vp8; CPU includes the RGBA-\u003eI420 per-pixel conversion (near-lossless source is RGBA) — the production JPEG-\u003eI420 fast path is cheaper, see perf/vp8-transcode-gate.json"
+      }
+    },
+    {
+      "regime": "navigate",
+      "frames": 16,
+      "tile": {
+        "transport": "tile",
+        "available": true,
+        "bytesPerFrameMean": 119357.125,
+        "bytesPerFrameP50": 124312,
+        "keyframeBytes": 99840,
+        "deltaMeanBytes": 120658.26666666666,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 10.649575500000001,
+          "p95": 14.555578399999998,
+          "mean": 10.841954092592589,
+          "min": 6.737757,
+          "max": 21.710916
+        },
+        "note": "changed-tile envelope (meta manifest + concatenated tile blobs) via the real internal/tile.Sink; CPU = full SendFrame pipeline (decode+FNV hash+classify+per-tile encode+marshal)"
+      },
+      "wsBinary": {
+        "transport": "ws-binary",
+        "available": true,
+        "bytesPerFrameMean": 94002.75,
+        "bytesPerFrameP50": 90922.5,
+        "keyframeBytes": 91605,
+        "deltaMeanBytes": 94162.6,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 11.465588499999999,
+          "p95": 15.444765,
+          "mean": 11.768993479166651,
+          "min": 9.411081,
+          "max": 23.989546
+        },
+        "note": "full-frame JPEG-q70 every frame via the real WSBinarySink (frame_meta+payload); CPU = full-frame q70 encode only (production ws-binary passes through the CDP-encoded JPEG)"
+      },
+      "webrtcVp8": {
+        "transport": "webrtc-vp8",
+        "available": true,
+        "bytesPerFrameMean": 47154.125,
+        "bytesPerFrameP50": 0,
+        "keyframeBytes": 97643,
+        "deltaMeanBytes": 43788.2,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 17.424034499999998,
+          "p95": 23.79640455,
+          "mean": 17.627957613425924,
+          "min": 9.522959,
+          "max": 36.645394
+        },
+        "note": "VP8 stream (keyframe + P-frames) @6000kbps/15fps via internal/vp8; CPU includes the RGBA-\u003eI420 per-pixel conversion (near-lossless source is RGBA) — the production JPEG-\u003eI420 fast path is cheaper, see perf/vp8-transcode-gate.json"
+      }
+    },
+    {
+      "regime": "partial-repaint",
+      "frames": 16,
+      "tile": {
+        "transport": "tile",
+        "available": true,
+        "bytesPerFrameMean": 9233.6875,
+        "bytesPerFrameP50": 2962.5,
+        "keyframeBytes": 103669,
+        "deltaMeanBytes": 2938,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 7.365344,
+          "p95": 10.204311149999999,
+          "mean": 7.765098986111114,
+          "min": 6.901923,
+          "max": 15.191176
+        },
+        "note": "changed-tile envelope (meta manifest + concatenated tile blobs) via the real internal/tile.Sink; CPU = full SendFrame pipeline (decode+FNV hash+classify+per-tile encode+marshal)"
+      },
+      "wsBinary": {
+        "transport": "ws-binary",
+        "available": true,
+        "bytesPerFrameMean": 120189.9375,
+        "bytesPerFrameP50": 120161.5,
+        "keyframeBytes": 120427,
+        "deltaMeanBytes": 120174.13333333333,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 11.7510205,
+          "p95": 18.486965049999995,
+          "mean": 13.18182193287037,
+          "min": 10.441208,
+          "max": 28.795358
+        },
+        "note": "full-frame JPEG-q70 every frame via the real WSBinarySink (frame_meta+payload); CPU = full-frame q70 encode only (production ws-binary passes through the CDP-encoded JPEG)"
+      },
+      "webrtcVp8": {
+        "transport": "webrtc-vp8",
+        "available": true,
+        "bytesPerFrameMean": 8427.125,
+        "bytesPerFrameP50": 0,
+        "keyframeBytes": 115879,
+        "deltaMeanBytes": 1263.6666666666667,
+        "serverEncodeCpuMsPerFrame": {
+          "p50": 8.997115,
+          "p95": 11.574518999999999,
+          "mean": 9.223392888888888,
+          "min": 7.353552,
+          "max": 19.311912
+        },
+        "note": "VP8 stream (keyframe + P-frames) @6000kbps/15fps via internal/vp8; CPU includes the RGBA-\u003eI420 per-pixel conversion (near-lossless source is RGBA) — the production JPEG-\u003eI420 fast path is cheaper, see perf/vp8-transcode-gate.json"
+      }
+    }
+  ],
+  "worstCaseClientDecode": {
+    "regime": "navigate",
+    "tileDecodeCompositeCpuMsPerFrame": {
+      "p50": 7.6226485,
+      "p95": 10.9355938,
+      "mean": 7.683108208333333,
+      "min": 4.386171,
+      "max": 15.194211
+    },
+    "wsBinaryDecodeCpuMsPerFrame": {
+      "p50": 5.9040505,
+      "p95": 9.014328099999997,
+      "mean": 6.194672365740742,
+      "min": 4.971921,
+      "max": 11.058526
+    },
+    "webrtcVp8Available": true,
+    "webrtcVp8DecodeCpuMsPerFrame": {
+      "p50": 3.583132,
+      "p95": 6.21904425,
+      "mean": 3.8564699513888887,
+      "min": 1.362505,
+      "max": 11.713043
+    },
+    "note": "server-side proxy of the client cost on the navigate (≈100% tiles change) worst case: tile decodes every changed tile + composites onto a full-viewport canvas; ws-binary decodes one full-frame JPEG; WebRTC decodes one VP8 keyframe. The real browser decode is the Phase-23 E2E (internal/server/tile_integration_test.go)."
+  },
+  "textSsim": {
+    "regime": "partial-repaint",
+    "frame": "frame-000",
+    "le256TileFraction": 0.9444444444444444,
+    "reference": "the near-lossless PNG corpus source frame itself (NOT a re-encoded intermediate): each transport encodes these exact source pixels and is scored against them",
+    "method": "8x8-window luma SSIM (perf/imgquality.SSIM, documented approximation)",
+    "tileSsim": 0.9997327284215634,
+    "wsBinarySsim": 0.99788476326761,
+    "webrtcVp8Ssim": 0.9999590782952245,
+    "webrtcVp8Available": true,
+    "note": "text-dominant frame auto-selected by measured \u003c=256-colour tile fraction (94.4% of tiles here). tile PNG-encodes \u003c=256-colour text tiles losslessly -\u003e byte-identical to source (SSIM 1.0 on those tiles); \u003e256-colour tiles route to JPEG-q70. ws-binary re-encodes the whole frame at q70. Higher = crisper. On the photo-heavy article regimes (idle ~28%, navigate ~50% \u003c=256) whole-frame SSIM is near parity because most tiles are photos both paths encode lossily — tile's win is concentrated on the \u003c=256-colour text tiles, which dominate here."
+  },
+  "navigationLatency": {
+    "methodology": "glass-to-glass = wall(render) - wall(frame build), via the WS PERF-04 latency hook (rendered - (serverTS + clock-offset)); the offset aligns the server Unix-milli clock with the browser performance.timeOrigin clock (perf/runner.go). Localhost-scoped (network transit ≈ 0).",
+    "wsGlassToGlassMsP50": 1.3,
+    "wsGlassToGlassMsP95": 1.833,
+    "webrtcJitterBufferMsPerFrame": "~7.65–9.17 ms/frame (2 live Phase-13 captures)",
+    "webrtcComposedLocalhostE2eMs": "≈30–40 ms composed localhost end-to-end (Phase-13, RTC-05)",
+    "tileNote": "tile rides the SAME single-writer WS envelope pump as ws-binary and forces a full-tile keyframe on navigation (Session.ForceKeyframe -\u003e next frame is a full-tile refresh), so its navigation settle ≈ ws-binary glass-to-glass (one full-tile refresh delivered over the same PERF-04-instrumented path). Not re-measured here — referenced.",
+    "refs": [
+      "docs/benches.md",
+      "perf/BASELINE.md (glass-to-glass 1.300/1.833 ms)",
+      "perf/BENCHMARKS.md Phase 13 (WebRTC receive-path latency)"
+    ],
+    "caveat": "tc/netem is unavailable on this host, so these are localhost (unshaped-loopback) latencies, not link-shaped glass-to-glass. A rigorous cross-transport shared-clock netem run is the remaining manual rigour (docs/benches.md GAP #2)."
+  },
+  "noFreezeConvergence": {
+    "result": "PASS — after forced mid-session mailbox drops the client canvas reconciles to pixel-correct once the periodic full-tile refresh fires (the falsifiable no-freeze gate), proven end-to-end in a real browser.",
+    "forcedLossLevelW": "W = a burst of 300 valid full-frame envelopes flooding the capacity-1 latest-wins mailbox far faster than the single-writer pump can drain, forcing it to drop undelivered envelopes (Metrics FramesDropped \u003e 0 asserted).",
+    "refreshBound": "the periodic full-tile refresh interval (RefreshFrames = 6 in the test); the canvas is polled until pixel-correct within that window.",
+    "test": "internal/server/tile_integration_test.go:TestTileBrowserDropConvergence (Phase 23, D-08b/D-07).",
+    "caveat": "tc/netem is unavailable, so convergence-under-loss is proven with PROGRAMMATIC drops (the latest-wins mailbox draining under a burst), exactly as perf/BASELINE.md documents; a real netem ≥W run is an optional manual confirmation (D-03/D-07)."
+  },
+  "methodology": [
+    "Hermetic: reads only the committed perf/corpus-tiles/ PNG frames; binds no port, opens no browser, touches no network (like perf/cmd/vp8bench / tilebench).",
+    "Source of truth = the near-lossless PNG corpus (16 frames/regime). All three transports encode the IDENTICAL decoded pixels, so the byte + CPU + SSIM comparison is apples-to-apples and shares one SSIM reference.",
+    "bytes/frame: tile = the REAL internal/tile.Sink changed-tile envelope wire size (meta manifest + concatenated tile blobs), read by draining the Sink's capacity-1 latest-wins mailbox per frame (tile.Options{} — no periodic refresh, so bytes are pure change-driven delta traffic; the RefreshFrames/RefreshInterval reliability refresh is excluded for apples-to-apples delta accounting). ws-binary = the REAL WSBinarySink envelope (frame_meta + full-frame JPEG-q70). WebRTC = the VP8 stream size (keyframe + P-frames).",
+    "server encode+hash CPU: p50/p95 CPU-ms/frame via perf/cpumsframe (numpy R-7 percentiles, warm-up-trimmed). tile = full Sink.SendFrame pipeline; ws-binary = full-frame q70 encode only; WebRTC = JPEG/RGBA-\u003eI420-\u003eVP8 transcode.",
+    "worst-case client decode+composite CPU: measured on the navigate regime (≈100% tiles change) — tile decodes every tile + composites; ws-binary/WebRTC decode one full frame. A documented server-side proxy of the client cost.",
+    "text SSIM: perf/imgquality.SSIM of each transport's decoded output vs the near-lossless source, on the text-dominant frame auto-selected by measured \u003c=256-colour tile fraction (partial-repaint on this corpus).",
+    "navigation latency + no-freeze convergence: re-reported (not re-measured) from docs/benches.md + the Phase-13/Phase-23 results."
+  ],
+  "caveats": [
+    "tc/netem is UNAVAILABLE on this host (the documented perf-harness condition, perf/BASELINE.md / D-03). Bytes are measured from the committed corpus frames (loopback captures); loss-dependent numbers use programmatic drops, not shaped links. The tile-vs-WebRTC byte comparison is reported honestly: tile can LOSE bytes to VP8 on high-motion regimes (navigate/scroll) while WINNING pixel clarity on text (lossless PNG tiles).",
+    "perf/imgquality.SSIM is a non-overlapping 8x8-window luma SSIM (standard C1/C2), a compact deterministic approximation of Wang et al. MS-SSIM — NOT a full 11x11 Gaussian-windowed implementation. Read the SSIM numbers as that approximation.",
+    "ws-binary server CPU is the modeled full-frame q70 encode; production ws-binary passes through the CDP-encoded JPEG (the encode happens in Chromium's capture), so its real Go-side encode CPU is ~0 — the q70-encode figure is the apples-to-apples full-frame-encode cost vs tile's in-Go per-tile encode.",
+    "WebRTC/VP8 CPU includes the RGBA-\u003eI420 per-pixel conversion because the near-lossless source is RGBA; the production JPEG-\u003eI420 fast path is cheaper (see perf/vp8-transcode-gate.json). VP8 BYTES are unaffected by the I420 fill path (same pixels -\u003e same VP8 output).",
+    "VP8 client-decode + SSIM use forced keyframes so each frame is self-contained (internal/vp8.Decode is stateless)."
+  ]
+}

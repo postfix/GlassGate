@@ -136,3 +136,5 @@ flips. The measurement (25-01) is objective; the default flip is the ratified de
 - The O24-1 client video_mode reaction test + the 1 MB envelope large-viewport bound — milestone-close.
 - Dynamic per-region quality — v4.1.
 </deferred>
+
+*Phase: 25-measured-comparison-default-decision*

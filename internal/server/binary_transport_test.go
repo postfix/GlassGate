@@ -45,6 +45,10 @@ func newBinaryTransportServer(t *testing.T) (*httptest.Server, *session.Manager)
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	cfg := config.Defaults()
+	// Explicit ws-binary: this suite drives the WSBinarySink directly, so pin the
+	// transport rather than riding the tile default (v4.0/PERF-07) that connect
+	// would otherwise force.
+	cfg.Streaming.Transport = "ws-binary"
 	cfg.Sessions.RootDir = t.TempDir()
 	cfg.Metrics.Enabled = true
 	mgr := session.New(cfg, logger)

@@ -16,9 +16,9 @@ import (
 
 	"github.com/postfix/GlassGate/internal/config"
 	applog "github.com/postfix/GlassGate/internal/log"
+	"github.com/postfix/GlassGate/internal/persistence"
 	"github.com/postfix/GlassGate/internal/server"
 	"github.com/postfix/GlassGate/internal/session"
-	"github.com/postfix/GlassGate/internal/persistence"
 )
 
 const shutdownTimeout = 5 * time.Second

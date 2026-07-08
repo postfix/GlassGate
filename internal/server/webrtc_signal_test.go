@@ -16,7 +16,7 @@ import (
 )
 
 // newWebRTCServer builds a fake-launcher (no Chromium) httptest server with
-// cfg.WebRTC.Enabled set to enabled and the transport left on "auto" — so the
+// cfg.WebRTC.Enabled set to enabled and the transport pinned to "auto" — so the
 // Phase-13 signaling tests can drive the select_transport{mode:"webrtc"}
 // handshake over a real WS. sess.Page is nil (fakeLaunch) so no screencast
 // starts and the test owns the frame source, while handleWS still advertises
@@ -25,6 +25,10 @@ func newWebRTCServer(t *testing.T, enabled bool) (*httptest.Server, *session.Man
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	cfg := config.Defaults()
+	// Explicit auto: caps advertises WebRTC only when transport != "tile", and
+	// these signaling tests exercise the WS/auto path — pin it rather than ride
+	// the tile default (v4.0/PERF-07), which would suppress the WebRTC caps bit.
+	cfg.Streaming.Transport = "auto"
 	cfg.Sessions.RootDir = t.TempDir()
 	cfg.WebRTC.Enabled = enabled
 	mgr := session.New(cfg, logger)
