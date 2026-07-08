@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/08-performance-instrumentation-baseline/08-03-PLAN.md
+subsystem: streaming/metrics
+tags: [PERF-01, PERF-02, PERF-03, PERF-04, PERF-05, metrics, baseline]
+completed: 2026-07-05
 ---
 
 # Phase 8 Plan 03 — SUMMARY (workload, baseline, corpus, CPU-ms helper, budget)
@@ -63,3 +66,5 @@ on `perf/corpus`), else ADJUST N/F (never cancel WebRTC).
 3 runs (not 2, stronger); sequential probes on separate sessions (isolates server CPU);
 `Base64EncodeMeasure` re-declares the Option-A envelope (encode cost = the Data bytes,
 zero drift; honors decoupled-gate-artifacts); netem UNSHAPED (honestly recorded).
+
+*Phase: 08-performance-instrumentation-baseline*

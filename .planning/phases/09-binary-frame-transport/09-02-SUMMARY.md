@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/09-binary-frame-transport/09-02-PLAN.md
+subsystem: streaming/transport
+tags: [XPORT-01, XPORT-02, XPORT-03, XPORT-04, XPORT-05, binary-frame, ws-binary]
+completed: 2026-07-05
 ---
 
 # Phase 9 Plan 02 — SUMMARY (caps handshake + transport mode)
@@ -37,3 +40,5 @@ parent_artifacts:
 Invalid `--transport`/YAML → **load error** (fail-loud) rather than silent
 clamp-to-auto: operator config is not the wire handshake (the discipline's liberal
 tolerance is scoped to the caps/select wire path). Documented in code.
+
+*Phase: 09-binary-frame-transport*

@@ -71,4 +71,4 @@ func Reload(page *rod.Page) error  { return reloadWithin(page, NavTimeout) }
 // reloadWithin is Reload bounded by an explicit timeout (capture/restore use a
 // shorter bound than the interactive navTimeout).
 func reloadWithin(page *rod.Page, timeout time.Duration) error { return page.Timeout(timeout).Reload() }
-func Stop(page *rod.Page) error    { return page.StopLoading() }
+func Stop(page *rod.Page) error                                { return page.StopLoading() }

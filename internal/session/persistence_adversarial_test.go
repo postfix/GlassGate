@@ -61,7 +61,7 @@ func (h *recordingHandler) Handle(ctx context.Context, r slog.Record) error {
 }
 func (h *recordingHandler) Enabled(_ context.Context, lvl slog.Level) bool { return true }
 func (h *recordingHandler) WithAttrs(attrs []slog.Attr) slog.Handler       { return h.jh.WithAttrs(attrs) }
-func (h *recordingHandler) WithGroup(name string) slog.Handler              { return h.jh.WithGroup(name) }
+func (h *recordingHandler) WithGroup(name string) slog.Handler             { return h.jh.WithGroup(name) }
 
 func (h *recordingHandler) Bytes() []byte {
 	h.mu.Lock()
@@ -175,14 +175,14 @@ func TestAdversarialForgedTokenFreshMint(t *testing.T) {
 // value via a loopback fixture, then goes through the full create -> navigate
 // -> (state captured on close) lifecycle. Over that lifecycle:
 //
-//   (a) EVERY outbound WS message (drained from sess.Outbound()) is scanned for
-//       the canary values — they must NEVER appear. Cookies + localStorage
-//       travel server-side only (into the store via capture, out via restore);
-//       they are never echoed to the client over the WS control channel.
-//   (b) EVERY log line (captured by a recording slog.Handler at debug level, so
-//       Warn/Info/Debug are all caught) is scanned for the canary values — they
-//       must NEVER appear. The restore token is credential-adjacent and is
-//       never logged; captured credentials are never logged.
+//	(a) EVERY outbound WS message (drained from sess.Outbound()) is scanned for
+//	    the canary values — they must NEVER appear. Cookies + localStorage
+//	    travel server-side only (into the store via capture, out via restore);
+//	    they are never echoed to the client over the WS control channel.
+//	(b) EVERY log line (captured by a recording slog.Handler at debug level, so
+//	    Warn/Info/Debug are all caught) is scanned for the canary values — they
+//	    must NEVER appear. The restore token is credential-adjacent and is
+//	    never logged; captured credentials are never logged.
 //
 // A canary appearing in either stream is a real PSEC-04 leak and fails the
 // gate. The store (MemStore here; the store-level suite covers SQLite at rest)

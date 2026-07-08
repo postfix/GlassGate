@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/14-invariant-reverification-leak-audit/14-01-PLAN.md
+subsystem: invariants/leak-audit
+tags: [INV-01, INV-02, leak-matrix, reverify]
+completed: 2026-07-06
 ---
 
 # Summary 14-01: invariant re-verification + leak matrix + §20 regression
@@ -67,3 +70,5 @@ green `-race` suite.
 - `CGO_ENABLED=0 go build ./... && CGO_ENABLED=0 go test -p 1 ./internal/...` → PASS.
 - Real-browser smoke: WS canvas render + click round-trip; WebRTC `<video>` render
   + fallback (Phase 13).
+
+*Phase: 14-invariant-reverification-leak-audit*

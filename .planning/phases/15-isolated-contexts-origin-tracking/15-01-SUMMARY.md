@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/15-isolated-contexts-origin-tracking/15-01-PLAN.md
+subsystem: browser/isolation
+tags: [ISO-01, ISO-02, ISO-03, ISO-04, shared-context, origin-tracking]
+completed: 2026-07-06
 ---
 
 # Summary 15-01: Dual-mode isolation mechanism
@@ -52,3 +55,5 @@ parent_artifacts:
   is in-memory, disposed with the context. The shared `--user-data-dir` holds only non-session disk
   artifacts (GPU/shader cache); this + crash blast radius (one process crash = all sessions) are
   residual risks routed to the Phase-19 threat model (PSEC-03), per the co-driver-accepted fork.
+
+*Phase: 15-isolated-contexts-origin-tracking*

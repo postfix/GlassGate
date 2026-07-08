@@ -22,6 +22,18 @@ token, so a returning client's session is restored. **Persistence is OFF by
 default** — no encryption key configured means no store, and the server
 behaves exactly as the v1/v2 ephemeral POC (SPEC §4/§8) unchanged.
 
+As of **v4.0** the default document-content transport is a coexisting
+**dirty-tile** family (KasmVNC-inspired): the screencast is captured
+near-lossless, split into fixed 256×256 tiles, each tile FNV-1a hashed and
+diffed against the previous frame, and only the *changed* tiles are (re)encoded
+— lossless PNG for ≤256-colour text/UI, lossy JPEG (or optional WebP) for photos
+— then packed into one wire envelope the client composites onto a canvas. `tile`
+is the shipped default (`streaming.transport`); the WebSocket family
+(`auto`/`ws-binary`/`ws-base64`) stays available as the operator escape hatch,
+and on **detected sustained video** a per-session adaptive detector hands the
+tile session off to WebRTC/VP8 and reverts on settle. All four transports share
+the one FrameSink seam — switching is a sink swap, never a protocol change.
+
 > **POC, not a production security boundary** (SPEC §7). One server, localhost/trusted
 > network, anonymous ephemeral sessions.
 
@@ -32,12 +44,13 @@ cmd/ssbp/         composition root: config → logger → manager → persistenc
 internal/
   config/         YAML + CLI flag config (SPEC §17); precedence: defaults → YAML → flags (incl. streaming, codec, transport, webrtc, ui, metrics, isolation, persistence)
   log/            slog JSON structured logging (SPEC §16)
-  server/         HTTP routes (stdlib ServeMux 1.22) + WebSocket (coder/websocket, single-writer pump); WebRTC signaling (webrtc_signal.go); restore-token cookie transport (routes.go)
+  server/         HTTP routes (stdlib ServeMux 1.22) + WebSocket (coder/websocket, single-writer pump); transport selection (websocket.go: caps handshake, forced/auto sink install, select_transport); v4.0 adaptive video-mode detector + tile→WebRTC hand-off/revert (video_mode.go); WebRTC signaling (webrtc_signal.go); restore-token cookie transport (routes.go)
   session/        session registry + lifecycle: Create/CreateWithToken (launch + optional restore-on-create), Close (captureOnClose + kill/dispose + delete), sweeper (idle/absolute/grace), orphan sweep; snapshotLoop (periodic persistence snapshot, s.ctx-bound); the FrameSink seam + last-frame cache + stopStream/stopWebRTC/stopDownloads teardown hooks
   browser/        Rod/CDP: launcher.go (process-mode isolated Chromium) + shared.go (shared-mode: one process, per-session incognito BrowserContext, per-context download quarantine), navigation, SSRF guard (HijackRequests + origin-tracking hook), download wiring, state.go (Capture/SnapshotLive/Restore — cookies + per-origin localStorage)
   browserstate/   the serializable BrowserState type (cookies + per-origin localStorage) — rod-free, so the persistence store doesn't depend on the browser/Chromium surface
   persistence/    the durable Store seam: MemStore (tests) + SQLiteStore (pure-Go modernc.org/sqlite, AES-256-GCM at rest, hash(token) PK, fail-closed key handling, bounded retention)
-  stream/         CDP screencast pipeline: frame-ack, FPS cap, latest-wins backpressure; WS sinks (WSBase64Sink, WSBinarySink)
+  stream/         CDP screencast pipeline: frame-ack, FPS cap, latest-wins backpressure; WS sinks (WSBase64Sink, WSBinarySink); v4.0 CAP-01 capture coupling — near-lossless PNG/~q95 JPEG handed to the tile Sink verbatim (whole-frame codec bypassed), q70 JPEG for WS/WebRTC
+  tile/           v4.0 dirty-tile FrameSink: decode near-lossless frame → 256×256 tiles → FNV-1a-64 hash → per-attach diff → ≤256-colour classify (PNG lossless / JPEG-q70 lossy, opt WebP) → bounded content-addressed dedup cache → one FrameEnvelope per frame; periodic full-tile refresh + changed-area signal for the adaptive detector; pure-Go (both build legs)
   codec/          frame codec abstraction: jpeg passthrough + webp transcode (cgo libwebp, build-tag isolated)
   vp8/            cgo libvpx VP8 encoder (JPEG→I420→VP8) + decoder (perf/tests); //go:build cgo with a !cgo stub (ErrNoCGO)
   webrtc/         per-session pion PeerConnection + VP8 track + transcode/keepalive/RTCP goroutines; WebRTCSink; concurrent-session Gate/Manager
@@ -55,9 +68,12 @@ docs/             ARCHITECTURE.md (this file), persistence-threat-model.md (v3.0
 
 ```
 Client → WebSocket → server read-loop → session.Input/Navigate → internal/browser → CDP → Chromium
-Chromium → CDP screencast (JPEG) → stream.Start → session.Sink().SendFrame → { WS sink → write pump → WebSocket → canvas }
-                                                                            \→ { WebRTC sink → webrtc.Conn transcode (JPEG→VP8) → pion track → RTP → client <video> }
+Chromium → CDP screencast → stream.Start → session.Sink().SendFrame → one of:
+  { tile sink → dirty-tile pipeline → FrameEnvelope{meta manifest, tile blobs} → write pump → WebSocket → client canvas compositor }   (default)
+  { WS sink → write pump → WebSocket → canvas }   (ws-binary / ws-base64 escape hatch)
+  { WebRTC sink → webrtc.Conn transcode (JPEG→VP8) → pion track → RTP → client <video> }   (adaptive video / client-selected)
 WebRTC negotiation: client select_transport{webrtc} → server webrtc_offer (SDP) → client webrtc_answer → trickle ICE (both via the WS control channel)
+Adaptive hand-off (v4.0, forced-tile + webrtc on): server video-mode detector (recent produced-FPS + changed-tile area, hysteresis) → sig.start() + video_mode{active:true} → tile→WebRTC; on settle → StopWebRTC → revert to tile sink + ForceKeyframe + video_mode{active:false}
 Chromium download → Browser-domain event → download.Manager → session.Send → WebSocket → #downloads panel
 Restore (persistence ON): client presents `ggrt` cookie → server.handleSessionNew →
 session.Manager.CreateWithToken → persistence.Store.Load (decrypt) → browser.Restore
@@ -71,11 +87,17 @@ A live session also periodically snapshots (session.snapshotLoop → browser.Sna
 
 The **FrameSink seam** (`session.FrameSink`) decouples the wire format from the
 transport family: the screencast source drives whichever `Sink` is active
-(`WSBase64Sink` / `WSBinarySink` / `webrtc.Sink`). The active sink is swapped
-atomically — at connect (per configured/negotiated WS mode) and again to the
-WebRTC sink once the PeerConnection reaches `Connected` (reverting to the WS sink
-on WebRTC close). WebRTC = **server-side JPEG→VP8 transcode** because CDP emits
-JPEG/PNG and pion is transport-only.
+(`tile.Sink` / `WSBase64Sink` / `WSBinarySink` / `webrtc.Sink`), swapped
+atomically behind an `atomic.Pointer` so the swap never races the per-frame
+producer. The sink is installed at connect (per configured/negotiated mode —
+`tile` and `ws-binary` forced from connect, `auto`/`ws-base64` start on base64)
+and re-swapped for the WebRTC sink once the PeerConnection reaches `Connected`
+(reverting to the prior sink on WebRTC close). On a **forced-tile** session the
+tile↔WebRTC swap is driven by the server-side adaptive video-mode detector, not
+a client select (which is rejected for forced-tile). A `keyframeForcer` hint
+(`ForceKeyframe`) resets the tile diff baseline on navigation and on revert so
+the surface repaints cleanly. WebRTC = **server-side JPEG→VP8 transcode** because
+CDP emits JPEG/PNG and pion is transport-only.
 
 ## Key invariants
 
@@ -97,10 +119,13 @@ JPEG/PNG and pion is transport-only.
    (`captureOnClose`, liveness-probe-gated), and dirs/context.
 7. **UI-01 — no target HTML in the client DOM**: the client renders decoded images
    (canvas) or a decoded media track (`<video>`); target HTML/JS never reaches it.
-8. **Transport coexistence + Connected-gate**: WebRTC is primary when negotiated,
-   WS binary the always-available fallback; the WebRTC sink is installed only after
-   `PeerConnectionStateConnected` (pion `WriteSample` no-ops before negotiation), and
-   a WebRTC failure reverts to the WS sink with no gap.
+8. **Transport coexistence + Connected-gate**: the four transports share the
+   FrameSink seam and switch by sink swap (no protocol change). The v4.0 default
+   is the **tile** transport for document content; WS binary/base64 are the
+   escape hatch; WebRTC is the adaptive video target. The WebRTC sink is
+   installed only after `PeerConnectionStateConnected` (pion `WriteSample`
+   no-ops before negotiation), and a WebRTC failure/exit reverts to the prior
+   (tile/WS) sink with no gap (plus a forced keyframe on the tile revert).
 9. **Enforced concurrent-WebRTC cap**: an atomic admission `Gate` (default 4, the
    Phase-11 measured budget) — over-cap sessions shed to WS-binary.
 10. **cgo isolation / two build legs**: all cgo (libvpx, libwebp) lives behind
@@ -116,8 +141,17 @@ JPEG/PNG and pion is transport-only.
     encrypted (fresh nonce per record, the restore token as AAD, `hash(token)` as
     the DB primary key — never the raw token); a missing/invalid key disables
     persistence (never a plaintext write, never a crash).
+13. **Tile transport self-heals + stays bounded** (v4.0): an empty per-attach
+    baseline forces a full-tile frame (fresh/reconnect/post-keyframe/resize); a
+    whole frame's tiles pack into ONE latest-wins `FrameEnvelope` (dropped
+    atomically, never mid-frame); a periodic full-tile refresh
+    (`tile_refresh_frames`/`tile_refresh_interval`) reconciles any invisible
+    mailbox drop; the content-addressed dedup cache is LRU-bounded (cap 512); and
+    the untrusted frame decode is dimension-capped (`maxFrameDim` 16384) before
+    any pixel alloc. The client bounds-checks the whole tile manifest and rejects
+    an out-of-bounds frame wholesale (UI-01: images only).
 
-## Performance posture (v2.0, measure-first)
+## Performance posture (measure-first)
 
 Every perf change ships with a baseline→after comparison (`perf/BENCHMARKS.md`).
 Highlights: binary WS ≈ 33% fewer wire bytes than base64; JPEG→VP8 transcode p95
@@ -125,12 +159,24 @@ Highlights: binary WS ≈ 33% fewer wire bytes than base64; JPEG→VP8 transcode
 jitter-buffer latency ≈ 9 ms/frame at ~13 fps (localhost). Default frame codec is
 `jpeg` (0-cost passthrough + cgo-free safety); `webp` is an opt-in.
 
+**v4.0 (tile default):** `tile` was ratified as the shipped default against the
+WS/WebRTC paths on a committed baseline (`perf/tile-comparison.{json,md}`); on
+detected sustained video the adaptive detector hands off to WebRTC/VP8 (best
+quality-at-matched-bytes, PSNR 56.75 dB, ~8 ms/frame jitter — `docs/benches.md`).
+Tile capture is near-lossless (PNG / ~q95 JPEG) so the ≤256-colour lossless-PNG
+path keeps text crisp. See also `docs/best-practices.md`.
+
 ## Stack
 
 Go 1.26 · `go-rod/rod v0.116.2` · `coder/websocket v1.8.15` · `pion/webrtc/v4 v4.2.16`
 · `modernc.org/sqlite v1.53.0` (pure-Go, cgo-free) · cgo `libvpx` (VP8) + `libwebp`
 (WebP) · `golang.org/x/image` · `yaml.v3` · `oklog/ulid/v2` · stdlib
 `flag`+`slog`+`net/http`+`crypto/{aes,cipher,rand,sha256}`. See `.planning/research/STACK.md`.
+
+The v4.0 tile transport adds **no new dependency**: it is pure-Go stdlib
+(`image/png`, `image/jpeg`, `hash/fnv`, `container/list`), carried by both build
+legs (the optional per-tile WebP lossy branch reuses the existing cgo `libwebp`,
+falling back to JPEG cgo-free).
 
 ## Accepted POC limitations
 
@@ -146,3 +192,10 @@ config-gated, default off (the http-localhost POC) — production behind TLS MUS
 enable it. See SPEC §21/§22, `.planning/MILESTONE-AUDIT.md`,
 `.planning/MILESTONE-SECURITY-REVIEW.md`, and `docs/persistence-threat-model.md`
 (v3.0 credential-store threat model).
+
+**v4.0 tile transport (tracked debt):** a full-frame tile envelope Payload can
+exceed the 1 MiB `SetReadLimit(1<<20)` accept-path/measurement-client contract at
+very large viewports (≥2560×1440) — finding **O26-B**, accepted as v4.1 tracked
+debt. The shipping browser client (`web/client.js`) sets **no** WS read limit
+(`ws.binaryType = "arraybuffer"`, uncapped) and does not desync; the cap affects
+only a Go measurement client. See `.planning/ROADMAP.md` (Phase 26 records).

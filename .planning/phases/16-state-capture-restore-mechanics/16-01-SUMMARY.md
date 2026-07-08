@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/16-state-capture-restore-mechanics/16-01-PLAN.md
+subsystem: persistence/capture-restore
+tags: [STATE-01, STATE-02, STATE-03, STATE-04, cookies, localStorage]
+completed: 2026-07-06
 ---
 
 # Summary 16-01: BrowserState capture
@@ -28,3 +31,5 @@ parent_artifacts:
   HTTPOnly copied; SourcePort -1→nil / valid→*ptr; nil entries skipped. PASS.
 - Reviewer: cookie fidelity CORRECT, no field omission breaks the round-trip, SourcePort/PartitionKey safe.
 - `go build ./... && CGO_ENABLED=0 go build ./...` green.
+
+*Phase: 16-state-capture-restore-mechanics*

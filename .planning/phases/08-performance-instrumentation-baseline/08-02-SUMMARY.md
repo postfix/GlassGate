@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/08-performance-instrumentation-baseline/08-02-PLAN.md
+subsystem: streaming/metrics
+tags: [PERF-01, PERF-02, PERF-03, PERF-04, PERF-05, metrics, baseline]
+completed: 2026-07-05
 ---
 
 # Phase 8 Plan 02 — SUMMARY (latency hook + frame ts + netem + labeling)
@@ -41,3 +44,5 @@ parent_artifacts:
 ## Deviations
 - Added `Profile.UnmarshalJSON` to fix a real ms/ns round-trip bug (in-scope).
 - Added `internal/stream/frame_ts_test.go` (browser-free deterministic seq+ts evidence).
+
+*Phase: 08-performance-instrumentation-baseline*

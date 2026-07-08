@@ -14,7 +14,7 @@ import (
 // default (shared) isolation mode; the guard is page-scoped, so the behavior is
 // identical in process mode.
 func TestVisitedOriginsRecordedAcrossNavigations(t *testing.T) {
-	cfg := integrationConfig(t)          // default: shared isolation
+	cfg := integrationConfig(t)             // default: shared isolation
 	cfg.Security.AllowPrivateTargets = true // permit loopback fixtures
 	_, s := newSessionForNav(t, cfg)
 

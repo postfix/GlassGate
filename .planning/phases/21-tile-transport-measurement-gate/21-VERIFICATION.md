@@ -12,6 +12,7 @@ parent_artifacts:
   - perf/tile-measurement-gate.json
   - perf/tile-measurement-gate.md
   - perf/corpus-tiles/README.md
+verdict: pass_with_debt
 ---
 
 # Phase 21 Verification: Tile-Transport Measurement Gate

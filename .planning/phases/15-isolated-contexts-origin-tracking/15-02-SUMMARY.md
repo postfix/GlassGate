@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/15-isolated-contexts-origin-tracking/15-02-PLAN.md
+subsystem: browser/isolation
+tags: [ISO-01, ISO-02, ISO-03, ISO-04, shared-context, origin-tracking]
+completed: 2026-07-06
 ---
 
 # Summary 15-02: Origin-tracking + capture/restore hook seam
@@ -34,3 +37,5 @@ parent_artifacts:
   real Chromium, shared mode): PASS — navigating A, A(again), B, C records `[A, B, C]` (deduped, ordered).
 - The updated hijack test caller (`installGuard(page, check, onBlock, nil)`) + full browser/session
   suites remain green.
+
+*Phase: 15-isolated-contexts-origin-tracking*

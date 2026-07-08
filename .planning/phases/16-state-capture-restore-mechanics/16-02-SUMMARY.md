@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/16-state-capture-restore-mechanics/16-02-PLAN.md
+subsystem: persistence/capture-restore
+tags: [STATE-01, STATE-02, STATE-03, STATE-04, cookies, localStorage]
+completed: 2026-07-06
 ---
 
 # Summary 16-02: Restore ordering + fixture round-trip gate
@@ -29,3 +32,5 @@ parent_artifacts:
   robustness with no nil-deref; credential discipline holds (no cookie/localStorage VALUES logged). LOW-4
   (nil-page capture silently skips localStorage) benign — Phase 17 always passes a live page.
 - `go test -race -p 1 -run 'RoundTrip|CookieParam' ./internal/session/ ./internal/browser/` PASS; both build legs green.
+
+*Phase: 16-state-capture-restore-mechanics*

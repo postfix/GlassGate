@@ -8,6 +8,7 @@ status: passed
 parent_artifacts:
   - .planning/phases/14-invariant-reverification-leak-audit/14-CONTEXT.md
   - .planning/phases/14-invariant-reverification-leak-audit/14-01-SUMMARY.md
+verdict: pass
 ---
 
 # Phase 14 Verification — Invariant Re-verification & Leak Audit

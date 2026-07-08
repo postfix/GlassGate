@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/18-encrypted-persistent-store/18-03-PLAN.md
+subsystem: persistence/store
+tags: [STORE-01, STORE-02, STORE-03, PSEC-01, PSEC-02, sqlite, aes-gcm]
+completed: 2026-07-06
 ---
 
 # Summary 18-03: Restore-token issue/present flow + retention
@@ -27,3 +30,5 @@ parent_artifacts:
 - `TestSQLiteStoreRetentionTTL` + `TestSQLiteStoreRetentionCap` (newest maxStates survive, oldest evicted). PASS.
 - The P17 E2E (`TestPersistenceCreateCloseRestoreEquivalence`) reworked to mint A's token + present it to B —
   proves the full issue→present→restore round-trip through the cookie-issued token. PASS.
+
+*Phase: 18-encrypted-persistent-store*

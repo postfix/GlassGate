@@ -186,3 +186,5 @@ resolved to periodic refresh (D-06), per the roadmap red-team B3. Recorded, not 
 - Measured tile-vs-ws-binary default-transport decision (PERF-07) — Phase 25.
 - Delivery-aware diff baseline (WIRE-05 refinement) — future work.
 </deferred>
+
+*Phase: 23-wire-format-client-compositor-negotiation*

@@ -11,6 +11,9 @@ parent_artifacts:
   - perf/tile-measurement-gate.md
   - perf/tile-measurement-gate.json
   - perf/corpus-tiles/README.md
+subsystem: tile/measurement
+tags: [MEAS-01, MEAS-02, measurement-gate, corpus]
+completed: 2026-07-08
 ---
 
 # Phase 21 Plan 01 — SUMMARY (Tile-Transport Measurement Gate)
@@ -124,3 +127,5 @@ plan amendment, not a refusal.
   and **clarity** (text lossless-eligible at 256 once photo density is accounted for). **CPU** is at
   parity with the existing VP8 transcode. The ADJUST is a knob-tuning outcome (capture format,
   concurrency cap, tile-size stance), not a stop.
+
+*Phase: 21-tile-transport-measurement-gate*

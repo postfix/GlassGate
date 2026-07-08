@@ -8,6 +8,9 @@ status: complete
 parent_artifacts:
   - .planning/phases/23-wire-format-client-compositor-negotiation/23-01-PLAN.md
   - .planning/phases/23-wire-format-client-compositor-negotiation/23-CONTEXT.md
+subsystem: tile/wire-format
+tags: [WIRE-01, WIRE-02, WIRE-03, WIRE-04, WIRE-05, compositor, negotiation]
+completed: 2026-07-08
 ---
 
 # Phase 23 Plan 01 — SUMMARY (Wire Format, Client Compositor & Negotiation)
@@ -85,3 +88,5 @@ The assertion was NOT relaxed.
   This is toolchain-version drift, NOT phase-23 — flagged as a candidate milestone-close
   hygiene sweep, deliberately not swept into this phase's commit.
 - Whether tile REPLACES ws-binary as the DEFAULT transport remains DEFERRED to Phase 25 (PERF-07).
+
+*Phase: 23-wire-format-client-compositor-negotiation*

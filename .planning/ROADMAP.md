@@ -463,6 +463,48 @@ gate_result:
 ```
 
 ```yaml
+decision:
+  record_author: architect
+  accountable_owner: architect
+  author: architect
+  id: D-v4.0-transport-default
+  subject_ref: config.Streaming.Transport (shipped default)
+  statement: >
+    tile becomes the shipped DEFAULT transport for document content (config.Defaults +
+    configs/ssbp.yaml transport=tile); the Phase-24 adaptive detector hands sustained video
+    off to WebRTC/VP8; ws-binary/auto remain available via explicit config (operator escape hatch).
+  chosen: >
+    tile-as-default for document content (config.Defaults + configs/ssbp.yaml transport=tile),
+    with the Phase-24 adaptive WebRTC/VP8 hand-off for detected video and ws-binary/auto retained
+    as the explicit escape hatch.
+  why: >
+    All four PINNED D-05 criteria (fixed in 25-CONTEXT before the numbers were read) passed on the
+    25-01 committed + QA-verified baseline (perf/tile-comparison.{json,md}, deterministic, bit-identically
+    reproduced): (1) text SSIM tile 0.9997 >= ws-binary 0.9979 (epsilon=0, text-dominant partial-repaint
+    frame, 94.4% <=256-colour); (2) partial-repaint bytes tile 9.2 KB vs ws-binary 120 KB = ~92% win
+    (>=Z=50%); (3) no-freeze convergence PASS (canvas reconciles within the refresh bound under forced
+    drops, TestTileBrowserDropConvergence); (4) server encode+hash CPU tile p95 max 17.8 ms <= the 33.333
+    ms/frame Phase-11 ceiling at the recommended concurrency cap 3. Honest residuals weighed by the co-driver:
+    tile LOSES bytes on high-motion (scroll +18%, navigate +27% vs ws-binary; ~2.5x vs VP8) — mitigated by
+    the Phase-24 hand-off but transient scroll may not trip video-mode; server CPU is under-ceiling but not
+    cheaper than ws-binary. Ratified by the co-driver (2026-07-08) as a product posture change. Evidence:
+    perf/tile-comparison.{json,md}, 25-01-SUMMARY.md, 25-VERIFICATION.md.
+  status: locked
+  dependency_scope: cross_role
+  rejected_alternatives:
+    - alternative: tile ships selectable non-default coexisting tier (D-07); ws-binary/auto stays default
+      reason: >
+        the conservative fallback was offered but NOT chosen — all four pinned criteria passed, so the
+        measure-first rule earns tile-as-default; the co-driver accepted the high-motion byte residual as
+        mitigated by the adaptive WebRTC hand-off.
+  required_postcondition:
+    - "config.Defaults().Streaming.Transport == tile AND configs/ssbp.yaml transport is tile"
+    - "explicit --transport auto|ws-binary|ws-base64 + YAML overrides still work (escape hatch)"
+    - "operator/config docs state tile-as-default; perf/tile-comparison.{json,md} is the committed tile-default measure-first baseline anchor"
+    - "both build legs + both test legs green after the flip"
+```
+
+```yaml
 gate_result:
   record_author: architect
   accountable_owner: architect

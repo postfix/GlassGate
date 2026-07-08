@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/17-persistence-integration-lifecycle/17-01-PLAN.md
+subsystem: persistence/lifecycle
+tags: [STATE-02, STATE-04, snapshot-loop, capture-on-close]
+completed: 2026-07-06
 ---
 
 # Summary 17-01: Store seam + lifecycle capture
@@ -35,3 +38,5 @@ parent_artifacts:
 
 ## Verification
 - `go build ./... && CGO_ENABLED=0 go build ./...` green; `-race` clean on browser/session/persistence/config/server.
+
+*Phase: 17-persistence-integration-lifecycle*

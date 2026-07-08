@@ -8,6 +8,9 @@ status: complete
 parent_artifacts:
   - .planning/phases/11-webrtc-feasibility-gate/11-01-PLAN.md
   - perf/webrtc-budget.md
+subsystem: webrtc/feasibility
+tags: [RTC-gate, vp8-transcode, cpu-budget]
+completed: 2026-07-06
 ---
 
 # Phase 11 Plan 01 — SUMMARY (WebRTC feasibility gate)
@@ -61,3 +64,5 @@ ceiling/cap; it never cancels WebRTC — not needed here, the gate is GO.)
   passes with headroom, so quality could be raised (lower cpu-used) within budget.
 - Second cgo dep: libvpx (`pkg-config vpx`, 1.15.0). `CGO_ENABLED=0` build stays
   green via the stub (VP8 simply unavailable there — consistent with CODEC-03).
+
+*Phase: 11-webrtc-feasibility-gate*

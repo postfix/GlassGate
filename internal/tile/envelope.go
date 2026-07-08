@@ -50,8 +50,12 @@ type tileEntry struct {
 // No pump change is needed: the existing single-writer pump writes Meta as
 // MessageText then Payload as MessageBinary back-to-back, exactly as it already
 // does for the ws-binary frame_meta+payload pair. The Payload is raw binary (no
-// base64 inflation); a full 1366x768 near-lossless frame stays well under the
-// client's SetReadLimit(1<<20) cap (proven by TestFullFrameEnvelopeWithinReadLimit).
+// base64 inflation); a full 1366x768 near-lossless frame's Payload stays under the
+// 1 MiB wire budget (TestFullFrameEnvelopeWithinReadLimit), but a full frame's size
+// scales with the viewport — at >=2560x1440 the worst-case Payload exceeds 1 MiB
+// (finding O26-B, TestFullFrameEnvelopeWithinReadLimitLargeViewports). The shipping
+// browser enforces no read limit, so this is a wire-budget/contract bound (the Go
+// measurement clients + spec), not a hard client cap.
 func packEnvelope(seq uint64, ts int64, w, h int, full bool, updates []tileUpdate) (session.FrameEnvelope, error) {
 	meta := tileFrameMeta{
 		Type:   "tile_frame",

@@ -75,3 +75,5 @@ gate before close, mirroring the v2.0 Phase-14 pattern — extended for the pers
   and DB handles, under both modes; the arch-conditional browser-context metric holds.
 - No SPEC §20 regression under any transport × persistence (off/on).
 - A typed `gate_result` (pass) recorded in 20-VERIFICATION; a typed `finding` for any residual that surfaces.
+
+*Phase: 20-invariant-reverification-leak-audit*

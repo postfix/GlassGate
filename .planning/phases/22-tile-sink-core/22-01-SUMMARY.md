@@ -12,6 +12,9 @@ parent_artifacts:
   - .planning/REQUIREMENTS.md
   - perf/tile-measurement-gate.md
   - perf/corpus-tiles/README.md
+subsystem: tile/sink-core
+tags: [CAP-01, TILE-01, TILE-02, TILE-03, TILE-04, dedup-cache, classifier]
+completed: 2026-07-08
 ---
 
 # Phase 22 Plan 01 — SUMMARY (Tile Sink Core)
@@ -152,3 +155,5 @@ approved by the lead and attributed separately. The optional cgo-WebP tile path 
 implemented (not required to pass) and wired via `TileLossyFormat`/`Options.LossyWebP`;
 the classify default stays stdlib PNG/JPEG so both legs are behaviourally identical and
 the corpus/round-trip tests are leg-independent.
+
+*Phase: 22-tile-sink-core*

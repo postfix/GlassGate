@@ -68,10 +68,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = c.CloseNow() }()
-	// Allow large messages: a 1366×768 JPEG frame (base64-encoded as JSON) can
-	// be 100-300 KB, well above coder/websocket's 32 KB default read limit.
-	// Without this, the client's Read fails on the first frame and the
-	// connection desyncs. 1 MB is ample for POC frames + control messages.
+	// Bound the messages the SERVER reads FROM the client (uplink: input, control,
+	// frame acks); coder/websocket's default read limit is 32 KB. This does NOT
+	// bound the frames the server WRITES to the client (downlink) — a browser
+	// WebSocket enforces no application read limit. The downlink per-frame wire
+	// budget is a separate contract (the tile full-frame size — see finding O26-B;
+	// the Go measurement clients mirror this 1 MB cap to model a well-behaved
+	// client). 1 MB is ample for POC uplink messages.
 	c.SetReadLimit(1 << 20) // 1 MB
 
 	// Reconnect handling (Phase 7): a client connecting within the disconnect-

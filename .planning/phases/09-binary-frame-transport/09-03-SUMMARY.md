@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/09-binary-frame-transport/09-03-PLAN.md
+subsystem: streaming/transport
+tags: [XPORT-01, XPORT-02, XPORT-03, XPORT-04, XPORT-05, binary-frame, ws-binary]
+completed: 2026-07-05
 ---
 
 # Phase 9 Plan 03 — SUMMARY (client binary decode + measured win)
@@ -45,3 +48,5 @@ XPORT-03's "~33% base64 overhead" = base64's 4:3 inflation, which is 33.7% of th
 base64 wire and is fully removed; expressed as a reduction that is 25.2% fewer wire
 bytes. Both framings are in the artifact; the gate checks base64-overhead 28-40% AND
 wire-reduction ≥20%.
+
+*Phase: 09-binary-frame-transport*

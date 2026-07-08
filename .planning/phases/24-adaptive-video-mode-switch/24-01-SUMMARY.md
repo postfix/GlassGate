@@ -8,6 +8,9 @@ status: complete_with_followup
 parent_artifacts:
   - .planning/phases/24-adaptive-video-mode-switch/24-01-PLAN.md
   - .planning/phases/24-adaptive-video-mode-switch/24-CONTEXT.md
+subsystem: tile/adaptive
+tags: [ADAPT-01, video-mode, hand-off, hysteresis]
+completed: 2026-07-08
 ---
 
 # Phase 24 Plan 01 — SUMMARY (Adaptive Video-Mode Switch)
@@ -88,3 +91,5 @@ needed) required? If required, this is a small focused follow-up.
 ## Files touched
 - new: `internal/server/video_mode.go` (controller + driver + wiring), `internal/server/video_mode_test.go` (hysteresis unit), `internal/server/video_mode_integration_test.go`, `internal/server/video_mode_handoff_test.go`, `internal/metrics/window_test.go`, `internal/tile/sink_area_test.go`, `internal/config/config_video_mode_test.go`.
 - edited: `internal/metrics/metrics.go` (recent-window FPS), `internal/tile/sink.go` + `internal/tile/tile.go` (changed-area signal), `internal/server/webrtc_signal.go` (server-triggerable start + onClosed hook), `internal/server/websocket.go` (detector start + reject client webrtc-steal on tile), `internal/session/manager.go` (live recorder for tile+webrtc), `web/client.js` (handleVideoMode + preVideoTransport), `internal/config/config.go` + `configs/ssbp.yaml` (threshold knobs+flags).
+
+*Phase: 24-adaptive-video-mode-switch*

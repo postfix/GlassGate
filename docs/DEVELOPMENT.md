@@ -13,7 +13,7 @@ CGO_ENABLED=0 go build ./cmd/ssbp
 ./ssbp --listen 127.0.0.1:8080
 ./ssbp --headless                    # headless Chromium (servers without a display)
 ./ssbp --webrtc                      # enable the negotiated WebRTC VP8 path (coexists with WS)
-./ssbp --transport ws-binary         # force a WS wire format: auto | ws-binary | ws-base64
+./ssbp --transport ws-binary         # tile is the default (v4.0); override to a WS mode: auto | ws-binary | ws-base64
 ./ssbp --codec webp                  # frame codec: jpeg (default) | webp (cgo)
 ./ssbp --metrics                     # per-session perf metrics (/debug/metrics + session-end log)
 ./ssbp --allow-private-targets       # dev: allow navigation to private IPs (SSRF off)
@@ -57,7 +57,7 @@ CGO_ENABLED=0 go test -p 1 ./internal/...        # fallback leg (cgo tests exclu
 server:    { listen_addr: "127.0.0.1:8080", start_url: "https://www.bbc.com" }
 browser:   { chromium_path: "/usr/bin/chromium", default_width: 1366, default_height: 768, headless: false }
 sessions:  { root_dir: "/tmp/ssbp/sessions", idle_timeout: "10m", absolute_timeout: "60m", disconnect_grace: "30s" }
-streaming: { format: "jpeg", quality: 70, max_fps: 15, drop_frames_when_slow: true, transport: "auto" }
+streaming: { format: "jpeg", quality: 70, max_fps: 15, drop_frames_when_slow: true, transport: "tile" }
 webrtc:    { enabled: true, bitrate_kbps: 6000, keyframe_interval_sec: 2, max_sessions: 4, keepalive_interval: "1s" }
 ui:        { show_connection_indicator: true }
 downloads: { mode: "quarantine", max_file_size_mb: 100 }

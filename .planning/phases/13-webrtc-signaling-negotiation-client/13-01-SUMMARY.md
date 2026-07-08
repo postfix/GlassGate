@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/13-webrtc-signaling-negotiation-client/13-01-PLAN.md
+subsystem: webrtc/client
+tags: [RTC-04, RTC-05, signaling, negotiation]
+completed: 2026-07-06
 ---
 
 # Summary 13-01: WS signaling + caps + Connected-gated sink swap + CLI
@@ -41,3 +44,5 @@ build). The client keeps its WS-binary sink until (and unless) WebRTC connects.
 Real-browser smoke: `caps.webrtc:true`; on opt-in a valid `webrtc_offer` (m=video
 VP8) is produced; the sink swaps to WebRTC on connect. `--webrtc=false` → the
 client stays on WS-binary (canvas renders). Both build legs green; `go vet` clean.
+
+*Phase: 13-webrtc-signaling-negotiation-client*

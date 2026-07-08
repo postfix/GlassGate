@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/12-webrtc-server-transcode-lifecycle/12-02-PLAN.md
+subsystem: webrtc/server
+tags: [RTC-01, RTC-02, RTC-03, transcode, lifecycle]
+completed: 2026-07-06
 ---
 
 # Summary 12-02: session lifecycle + concurrent cap + config
@@ -48,3 +51,5 @@ parent_artifacts:
 
 `go test -p 1 -race ./internal/webrtc/... ./internal/session/... ./internal/config/...`
 PASS. Both build legs (cgo + `CGO_ENABLED=0`) green; `go vet` clean.
+
+*Phase: 12-webrtc-server-transcode-lifecycle*

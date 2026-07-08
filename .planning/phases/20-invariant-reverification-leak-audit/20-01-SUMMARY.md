@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/20-invariant-reverification-leak-audit/20-01-PLAN.md
+subsystem: invariants/leak-audit
+tags: [INV-03, INV-04, leak-matrix, reverify]
+completed: 2026-07-07
 ---
 
 # Summary 20-01: Invariant re-verification + six-trigger leak matrix + §20 regression
@@ -65,3 +68,5 @@ FIXED (config comment + threat-model line).
   `spec20_regression_test.go` (session), `db_handle_test.go` (persistence) before its run was interrupted;
   the architect verified each file compiles, passes, and asserts non-vacuously before accepting it as this
   plan's deliverable — no test was rubber-stamped.
+
+*Phase: 20-invariant-reverification-leak-audit*

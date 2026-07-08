@@ -14,9 +14,9 @@ Explicitly, that's:
 
 | Setting | Value | Why |
 |---|---|---|
-| `webrtc.enabled` | `true` (default) | Primary transport. Best quality-at-matched-bytes of any codec measured (PSNR 56.75dB vs JPEG 46.4 / WebP 35.3 at ~16.5KB/frame) and lowest jitter (~8ms/frame). |
+| `webrtc.enabled` | `true` (default) | The adaptive video-mode target (v4.0): the `tile` default hands sustained video off to WebRTC/VP8 (Phase 24), so keep it enabled. Best quality-at-matched-bytes of any codec measured (PSNR 56.75dB vs JPEG 46.4 / WebP 35.3 at ~16.5KB/frame) and lowest jitter (~8ms/frame). |
 | `webrtc.bitrate_kbps` | `6000` (default, raised 2026-07-07) | The original 2000kbps (Phase-11 keyframe-only sweep) plateaus for STATIC quality, but under sustained scroll motion it quantizes ~39% harder than idle (QP ~70→~98, measured via `qpSum`/`framesDecoded`) — real, visible blockiness. 6000kbps keeps scroll-period QP (~21) below the old idle QP (~70), at ~3× bandwidth cost during motion only (idle bandwidth is nearly unaffected — the rate controller doesn't spend it when content isn't changing). |
-| `streaming.transport` | `auto` (default) | Negotiates ws-binary automatically for the WS fallback (proven below — don't hard-force `ws-binary`, `auto` gets there anyway AND preserves the base64 tier for anything that can't negotiate). |
+| `streaming.transport` | `tile` (default, v4.0) | The dirty-tile transport is the shipped default (ratified against the WS/WebRTC paths — see the committed baseline `perf/tile-comparison.{json,md}`). On detected sustained video the Phase-24 adaptive detector hands the session off to WebRTC/VP8, reverting on settle. `auto`/`ws-binary`/`ws-base64` remain available via config as the operator escape hatch (see the fallback notes below — within the WS family, prefer `auto` over hard-forcing `ws-binary`). |
 | `streaming.format` | `jpeg` (default) | Zero-cost passthrough (CDP already emits JPEG); keeps the `CGO_ENABLED=0` build shippable. `webp` costs ~2.7× more encode CPU (41.5ms vs 16ms transcode) for 30-55% smaller frames — only worth it if you are bandwidth-constrained, not CPU-constrained. |
 | `streaming.quality` | `70` (default) | SSIM 1.0000 at this quality (effectively lossless vs the CDP source); higher quality buys negligible fidelity for real bytes. |
 | `browser.isolation` | `shared` (default) | Resource-efficient (one Chromium process, N incognito contexts); accepted crash-blast-radius trade documented in `docs/persistence-threat-model.md`, mitigated by session persistence if enabled. |
@@ -98,10 +98,11 @@ go run ./perf/cmd/compare -out /tmp/perf-live -runs 3 -duration 6s
 
 ## What NOT to do
 
-- **Don't hard-force `--transport ws-binary`.** `auto` reaches the same
-  outcome in practice (every modern browser negotiates up) while keeping the
-  base64 escape hatch alive for anything that can't. Forcing binary removes
-  tier 3 entirely.
+- **Don't hard-force `--transport ws-binary`.** `tile` is the shipped default
+  (v4.0); if you drop to the WebSocket escape hatch, prefer `auto` over forcing
+  `ws-binary` — `auto` reaches the same outcome in practice (every modern
+  browser negotiates up) while keeping the base64 escape hatch alive for
+  anything that can't. Forcing binary removes tier 3 entirely.
 - **Don't switch to `--codec webp` by default.** It only wins on bytes, not
   CPU — only reach for it under a genuine bandwidth constraint, and re-measure
   with `perf/cmd/codec` on your own corpus first.

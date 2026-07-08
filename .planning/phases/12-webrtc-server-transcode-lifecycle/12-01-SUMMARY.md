@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/12-webrtc-server-transcode-lifecycle/12-01-PLAN.md
+subsystem: webrtc/server
+tags: [RTC-01, RTC-02, RTC-03, transcode, lifecycle]
+completed: 2026-07-06
 ---
 
 # Summary 12-01: internal/webrtc engine + WebRTCSink + loopback verify
@@ -53,3 +56,5 @@ and decodes with `internal/vp8.Decode`:
 - `TestNewClosesOnEncoderErr` — 0×0 dims → error, no PeerConnection/goroutine leak.
 
 `go test -count=1 -race ./internal/webrtc/...` PASS (6.4s); `-count=3` stable.
+
+*Phase: 12-webrtc-server-transcode-lifecycle*

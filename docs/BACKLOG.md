@@ -206,3 +206,41 @@ port would reuse:
 Net: the port is smaller than it looks. The clarity fix is one colour-count
 threshold; the bandwidth fix is per-tile hash-diff (which also serves as the
 dedup key); the quality knob is a 10-row table we mostly already have.
+
+## Per-session isolated process + temporary profile (revisit shared-incognito isolation) — for per-user resolution, security, and a container path
+
+**Motivation (co-driver, 2026-07-08):** the current default isolation model is
+`shared` — one Chromium process with a per-session **incognito `BrowserContext`**
+(chosen in discuss-phase-15 for resource efficiency; see PROJECT.md "Key
+Decisions" v3.0 dual-mode isolation). Proposal: switch the default to spinning up
+a **completely isolated Chromium process per session, each with its own separate,
+temporary profile** (the v1/v2 `process` model, i.e. the earlier "forking"
+approach), and make it the primary path.
+
+**Why it matters — three wins:**
+1. **Per-session resolution matching the user's own desktop (the killer UX gap).**
+   Serving each user the SAME resolution they have on their own desktop is a
+   headline experience feature that is MISSING now and that the earlier
+   fork/process model provided. Incognito `BrowserContext`s share one Chromium
+   process and its window/screen metrics, so per-session custom resolution is not
+   cleanly achievable in the shared model; a dedicated process per session can be
+   launched with the client's reported resolution (window size + device-scale)
+   from the start.
+2. **Stronger security.** A separate OS process + separate temporary profile per
+   session is a harder isolation boundary than N incognito contexts sharing one
+   process (the crash-blast-radius + shared-process risk documented under the v3.0
+   `shared` decision is also mitigated).
+3. **A path to container isolation.** Per-session process-with-profile is the
+   natural stepping stone to per-session **containers / microVMs** later
+   (currently an explicit out-of-scope item, PROJECT.md / SPEC §3, §22).
+
+**What this revisits (be honest):** this reopens the **locked v3.0 dual-mode
+isolation decision** (default `shared` incognito contexts, chosen for resource
+efficiency over the `process` model). `process` isolation already exists in the
+config (`browser.isolation: process`) — the ask is to make it the default/primary
+and wire per-session resolution through it. The tradeoff that originally drove
+`shared` — **server resource cost** (one full Chromium process per session vs. N
+cheap contexts in one process) — is the real cost to weigh; per-session resolution
+plumbing (client reports its desktop resolution → launch/size the session's
+process accordingly, resize → viewport/tile refresh) is the new build surface.
+Not scoped or measured yet — a design revisit for a future milestone, parked here.

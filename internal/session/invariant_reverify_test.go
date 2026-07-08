@@ -38,7 +38,6 @@ import (
 	"testing"
 	"time"
 
-
 	"github.com/postfix/GlassGate/internal/persistence"
 )
 

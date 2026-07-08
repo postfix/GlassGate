@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/15-isolated-contexts-origin-tracking/15-03-PLAN.md
+subsystem: browser/isolation
+tags: [ISO-01, ISO-02, ISO-03, ISO-04, shared-context, origin-tracking]
+completed: 2026-07-06
 ---
 
 # Summary 15-03: Isolation & lifecycle regression (both modes)
@@ -46,3 +49,5 @@ parent_artifacts:
 ## Verification (evidence)
 - `go build ./... && CGO_ENABLED=0 go build ./...` green.
 - `go test -race -p 1 ./internal/browser/... ./internal/session/... ./internal/config/... ./internal/server/...` all PASS.
+
+*Phase: 15-isolated-contexts-origin-tracking*

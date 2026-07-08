@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/17-persistence-integration-lifecycle/17-02-PLAN.md
+subsystem: persistence/lifecycle
+tags: [STATE-02, STATE-04, snapshot-loop, capture-on-close]
+completed: 2026-07-06
 ---
 
 # Summary 17-02: Restore-on-create + functional-equivalence E2E
@@ -26,3 +29,5 @@ parent_artifacts:
 - `TestSnapshotGoroutineReaped`: s.ctx-bound snapshotLoop reaped on Close (0 loops survive, deterministic) — no leak. PASS.
 - `TestPersistenceLogoutClearsStore` (F2 regression): logout+close persists the cleared state; no resurrection. PASS.
 - `go test -race -p 1 ./internal/{browser,session,persistence,config,server}/...` all PASS; both build legs green.
+
+*Phase: 17-persistence-integration-lifecycle*

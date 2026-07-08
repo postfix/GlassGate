@@ -57,7 +57,7 @@ CPU (~2.5–6× lower marshal cost across runs) for the fallback path, **and**
 (after the fix) client decode is now comparable to or better than base64's.
 VP8/WebRTC beats both JPEG and WebP on quality-at-matched-bytes (PSNR 56.75dB
 vs 46.4/35.3) with ~8ms/frame jitter and ~75ms display cadence. This is why
-the shipped defaults are WebRTC-on (primary) + ws-binary (fallback).
+the WS/WebRTC escape-hatch family ships WebRTC-on (primary) + ws-binary (fallback); as of **v4.0** the shipped top-level default is `tile` (see the v4.0 note under "Fix implemented" below and the committed baseline `perf/tile-comparison.{json,md}`).
 
 ### Raw artifacts
 
@@ -179,6 +179,9 @@ the framing is still the right way to reason about transport trade-offs):
 it's a different bottleneck being optimized. Server marshal CPU and wire
 bytes matter for scaling *N concurrent sessions* (the actual constraint — one
 server, many clients); client decode cost is paid *per client*. This is also
-honest grounds for why `--transport` defaults to `auto` rather than
-hard-forcing binary: on a client where decode latency (not server CPU) is the
-actual bottleneck, base64 would still be worth re-measuring.
+honest grounds for why, *within the WS escape-hatch family*, `--transport` uses
+`auto` rather than hard-forcing binary: on a client where decode latency (not
+server CPU) is the actual bottleneck, base64 would still be worth re-measuring.
+(As of **v4.0** the shipped top-level default is `tile` — see the committed
+baseline `perf/tile-comparison.{json,md}`; this base64-vs-binary reasoning
+governs the WS fallback family, not the default path.)

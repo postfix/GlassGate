@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/08-performance-instrumentation-baseline/08-01-PLAN.md
+subsystem: streaming/metrics
+tags: [PERF-01, PERF-02, PERF-03, PERF-04, PERF-05, metrics, baseline]
+completed: 2026-07-05
 ---
 
 # Phase 8 Plan 01 — SUMMARY (per-stage metrics instrumentation)
@@ -43,3 +46,5 @@ None material. Every named symbol matched real code (no PLAN refusal).
 
 ## Invariants preserved
 Single-writer WS; latest-wins mailbox; low-perturbation (nop OFF path, no per-frame alloc).
+
+*Phase: 08-performance-instrumentation-baseline*

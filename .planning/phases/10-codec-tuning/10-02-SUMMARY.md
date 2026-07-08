@@ -8,6 +8,9 @@ status: complete
 parent_artifacts:
   - .planning/phases/10-codec-tuning/10-02-PLAN.md
   - .planning/phases/10-codec-tuning/10-01-SUMMARY.md
+subsystem: streaming/codec
+tags: [CODEC-01, CODEC-02, CODEC-03, jpeg, webp]
+completed: 2026-07-06
 ---
 
 # Phase 10 Plan 02 — SUMMARY (measured JPEG-vs-WebP comparison + default)
@@ -54,3 +57,5 @@ frozen `perf/baseline-08-base64.json` stands for Phases 11–14. Stated explicit
   `perf/imgquality`.
 - `perf/codec-comparison.json` regenerable via
   `go run ./perf/cmd/codec -corpus perf/corpus -out perf -iters 20`.
+
+*Phase: 10-codec-tuning*

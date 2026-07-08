@@ -1,7 +1,7 @@
 ---
 author: architect
 responsible: architect
-emitted_at: 2026-07-05T20:00:00.000Z
+emitted_at: 2026-07-08T16:40:00.000Z
 phase: null
 artifact_kind: milestones
 parent_artifacts:
@@ -164,3 +164,57 @@ real authentication/accounts (replacing the opaque restore token) · token bindi
 (client IP/UA/device) · restore-token/persisted-state management UI · sessionStorage
 /IndexedDB persistence · shared-mode crash blast radius (mitigated by persistence,
 not eliminated) · cross-Chromium-major-version state portability.
+
+## v4.0 Adaptive Tile Streaming (KasmVNC-inspired) — SHIPPED 2026-07-08
+
+**Goal:** Add a coexisting KasmVNC-inspired adaptive **dirty-tile** transport on the
+`session.FrameSink` seam — measured head-to-head against the existing transports and, on the
+pinned criteria, made the **default for document content** (clarity + no-freeze the durable win;
+bandwidth conditional) — with WebRTC/VP8 reserved for detected video and the WS transports retained
+as the escape hatch, every v1/v2/v3 safety invariant preserved.
+
+**Phases (6, all verified — 21–26):**
+
+21. Tile-Transport Measurement Gate — hermetic pure-Go corpus replay measured change-rate + colour-split + encode/decode/hash CPU vs the Phase-11 ceiling; gate ADJUST → build (validated params: 256×256 tiles, threshold 256, mixed PNG/JPEG classifier, near-lossless PNG capture, concurrency cap ~3).
+22. Tile Sink Core — `internal/tile.Sink` (decode → 256-tile → FNV-1a-64 diff → ≤256-colour classify → encode changed tiles → bounded LRU dedup cache `dedupCap=512`); decoded-image PNG/JPEG encode (both legs) + optional cgo webp.
+23. Wire Format, Client Compositor & Negotiation — one `FrameEnvelope{Meta,Payload}` per frame; `caps.Tile` negotiation + fallback; bounds-checked client compositor; canvas pinned to server dims; WIRE-05 periodic full-tile refresh (drop self-heal). 4 requireChromium E2E.
+24. Adaptive Video-Mode Switch — server-driven hysteresis tile↔WebRTC hand-off (real pion `-race`); stays-on-tile on `ErrAtCapacity` (respects the concurrent cap); revert-to-tile with `ForceKeyframe`.
+25. Measured Comparison & Default-Transport Decision — `perf/cmd/tilecompare` + committed `perf/tile-comparison.{json,md}`; ratified decision `D-v4.0-transport-default` = tile-as-default (4 pinned criteria met); `config.Defaults` + `configs/ssbp.yaml` flipped auto→tile, escape hatch intact.
+26. Invariant Re-verification & Leak Audit — v1/v2/v3 invariants re-verified under the tile default (both legs, `-race`); six-trigger tile leak matrix (video-mode detector reap + dedup-bounded + baseline-cleared + Chromium/DB reclamation); SPEC §20 no regression; O24-1 closed.
+
+**Requirements:** 17 v4.0 requirements (MEAS-01..02, CAP-01, TILE-01..04, WIRE-01..05, ADAPT-01, PERF-06..07, INV-05..06), 100% mapped + verified.
+
+**Verdict:** COMPLETE (`MILESTONE-AUDIT.md`) — tile ships as the shipped default for document
+content, measured-and-ratified, with the adaptive WebRTC-on-video hand-off and the WS escape hatch;
+all v1/v2/v3 invariants preserved and re-verified. Both build legs green; `-race` clean; the cgo-free
+leg streams the tile transport. Phase 26 independent QA `pass_with_debt`.
+
+**Performance / decision (measured, `perf/tile-comparison.{json,md}`):** text SSIM tile 0.9997 ≥
+ws-binary 0.9979; partial-repaint changed-tile bytes 92.3% win; no-freeze drop-convergence PASS;
+server CPU p95 17.8 ≤ 33.333 ms/frame at cap 3. Honest residual: tile loses bytes on high-motion
+(scroll/navigate) — mitigated by the WebRTC hand-off.
+
+**Security:** `tech_debt` (`.planning/phases/26-invariant-reverification-leak-audit/26-SECURITY-REVIEW.md`)
+— independent review of the full v4.0 tile diff (phases 21–26); no HIGH/CRITICAL; core isolation
+invariant + UI-01 HOLD under the tile default; WIRE-04 manifest bounds-check sanitized, tile decode DoS
+bounded (`maxFrameDim=16384` + pinned-dims), dedup cache bounded, transport-selection D-02 enforced,
+single-writer intact, SSRF unreachable from the tile path. One new low (S-1, resize/decode memory
+amplification) + O26-B (low, DoS-benign) + four info; all accepted/tracked.
+
+**Stack added:** none — the tile transport is pure-Go stdlib (`image/png`, `image/jpeg`, `hash/fnv`,
+`container/list`); optional cgo `libwebp` reuses the v2.0 build-tag isolation. The `CGO_ENABLED=0`
+leg streams tile unchanged.
+
+**Accepted debt carried forward:**
+1. **O26-B (v4.1)** — worst-case full-frame tile envelope Payload > 1 MiB `SetReadLimit` wire budget at
+   ≥2560×1440; the shipping browser (no read limit) does not desync — a wire-budget/INV-05-contract gap +
+   memory cost, not a functional break. Fix in v4.1: chunked multi-envelope manifest (preferred) / raise
+   the tile read limit / cap-downscale the tile-mode viewport (S-1 shares this cap).
+2. **Dynamic per-region quality + downscale lever (v4.1)** — deferred per red-team M3 (Out of Scope).
+3. v1.0 + v2.0 + v3.0 SPEC §22 debt unchanged — carried forward, no new regression.
+
+**Process hygiene (harness, not product — milestone-close cleanup, does not affect the verdict):**
+anvil-cc schema + witness drift (committed 08–25 envelopes predate the current terminal schema;
+`ledger witnesses` MISSING/UNWITNESSED per-phase worker gates across 21–26) — migrate faithfully OR fix
+validator grandfathering; do NOT run `state reconcile`. Phase-26 artifacts already conform. Plus the
+gofmt-version sweep (Go 1.26 re-aligns untouched files) and correcting O26-B's overstated impact wording.

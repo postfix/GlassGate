@@ -62,7 +62,7 @@ the server-side Chromium.
 | `--chromium <path>` | `/usr/bin/chromium` | Path to the Chromium binary |
 | `--config <path>` | `configs/ssbp.yaml` | YAML config file (optional — absent = built-in defaults) |
 | `--isolation <mode>` | `shared` | Per-session browser isolation: `shared` (one process, N incognito contexts — resource-efficient) or `process` (one process per session — stronger crash isolation) |
-| `--transport <mode>` | `auto` | Screencast wire format: `auto`, `ws-binary`, or `ws-base64` |
+| `--transport <mode>` | `tile` | Screencast wire format: `tile` (default, v4.0 — dirty-tile transport; the Phase-24 adaptive detector hands sustained video off to WebRTC/VP8, reverting on settle; baseline `perf/tile-comparison.{json,md}`). The WebSocket family stays available as the operator escape hatch: `auto`, `ws-binary`, `ws-base64` |
 | `--codec <fmt>` | `jpeg` | Frame codec: `jpeg` or `webp` (webp requires a cgo build) |
 | `--quality <1-100>` | `70` | Encoder quality (JPEG + WebP) |
 | `--max-fps <n>` | `15` | Max delivered frames per second (0 = uncapped) |

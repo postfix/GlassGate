@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/10-codec-tuning/10-01-PLAN.md
+subsystem: streaming/codec
+tags: [CODEC-01, CODEC-02, CODEC-03, jpeg, webp]
+completed: 2026-07-06
 ---
 
 # Phase 10 Plan 01 — SUMMARY (codec abstraction + build-tag isolation)
@@ -60,3 +63,5 @@ parent_artifacts:
 - Added `encodeNS` to the `FrameSink.SendFrame` signature (6 test callsites updated
   to pass `0`) to fold transform CPU into the encode metric per D-01. Added
   `golang.org/x/image` (webp decode) for test verification only.
+
+*Phase: 10-codec-tuning*

@@ -193,3 +193,5 @@ per-session concurrency cap **~3** (CPU at parity with the VP8 transcode).
 - Periodic full-tile refresh / bounded-staleness convergence (WIRE-05) — Phase 23.
 - Adaptive video-mode switch (ADAPT-01) — Phase 24. Dynamic per-region quality — v4.1.
 </deferred>
+
+*Phase: 22-tile-sink-core*

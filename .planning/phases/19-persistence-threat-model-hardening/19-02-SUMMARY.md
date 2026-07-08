@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/19-persistence-threat-model-hardening/19-02-PLAN.md
+subsystem: persistence/threat-model
+tags: [PSEC-03, PSEC-04, threat-model, hash-pk, adversarial]
+completed: 2026-07-06
 ---
 
 # Summary 19-02: Adversarial verification + M1-hash-PK hardening (PSEC-04)
@@ -44,3 +47,5 @@ parent_artifacts:
 
 ## Verification
 - `go test -race -p 1 ./internal/{browser,session,persistence,config,server}/...` — PASS; both build legs green.
+
+*Phase: 19-persistence-threat-model-hardening*

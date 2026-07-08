@@ -153,3 +153,5 @@ the client display switch (canvas ↔ video), config-tunable thresholds.
 - Invariant re-verification + leak audit incl. no-WebRTC-Conn-leak-on-revert — Phase 26.
 - Dynamic per-region quality — v4.1.
 </deferred>
+
+*Phase: 24-adaptive-video-mode-switch*

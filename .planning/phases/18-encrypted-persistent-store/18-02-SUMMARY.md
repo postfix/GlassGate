@@ -8,6 +8,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/18-encrypted-persistent-store/18-02-PLAN.md
+subsystem: persistence/store
+tags: [STORE-01, STORE-02, STORE-03, PSEC-01, PSEC-02, sqlite, aes-gcm]
+completed: 2026-07-06
 ---
 
 # Summary 18-02: Encrypted pure-Go SQLite store + key handling + fail-closed
@@ -42,3 +45,5 @@ parent_artifacts:
   tamper, AAD-binding, fresh-nonce, no-plaintext-in-DB, non-32B-key, TTL, cap, all key-resolution modes, token
   format + uniqueness. + `TestRestoreTokenNotAdoptedOnUnknown` (H1) + the P17 E2E reworked.
 - `go test -race -p 1 ./internal/{browser,session,persistence,config,server}/...` PASS; both build legs green.
+
+*Phase: 18-encrypted-persistent-store*

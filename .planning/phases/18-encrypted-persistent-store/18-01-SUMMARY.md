@@ -8,6 +8,9 @@ artifact_kind: crypto_design_note
 status: complete
 parent_artifacts:
   - .planning/phases/18-encrypted-persistent-store/18-CONTEXT.md
+subsystem: persistence/store
+tags: [STORE-01, STORE-02, STORE-03, PSEC-01, PSEC-02, sqlite, aes-gcm]
+completed: 2026-07-06
 ---
 
 # Summary 18-01: Crypto/security-design note
@@ -24,3 +27,5 @@ key file) + fail-closed (missing→off, invalid→disabled, never plaintext), 25
   AEAD + key fail-closed handling is correct, and the Tester suite (agent://P18StoreTests) verified every
   crypto property (round-trip, AAD-binding, fresh-nonce, tamper-detection, no-plaintext-at-rest, wrong-key
   fail-closed, key-length rejection).
+
+*Phase: 18-encrypted-persistent-store*

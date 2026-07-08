@@ -7,6 +7,9 @@ artifact_kind: summary
 status: complete
 parent_artifacts:
   - .planning/phases/09-binary-frame-transport/09-01-PLAN.md
+subsystem: streaming/transport
+tags: [XPORT-01, XPORT-02, XPORT-03, XPORT-04, XPORT-05, binary-frame, ws-binary]
+completed: 2026-07-05
 ---
 
 # Phase 9 Plan 01 — SUMMARY (Sink seam + binary wire)
@@ -42,3 +45,5 @@ parent_artifacts:
 `stream.Sink` is `type Sink = session.FrameSink` (alias) since the plan's literal
 `atomic.Pointer[stream.Sink]` on the session would create the forbidden cycle;
 session owns the storage, stream owns the public seam name. Within granted discretion.
+
+*Phase: 09-binary-frame-transport*

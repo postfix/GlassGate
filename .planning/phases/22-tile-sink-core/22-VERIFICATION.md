@@ -13,6 +13,7 @@ parent_artifacts:
   - .planning/REQUIREMENTS.md
   - perf/tile-measurement-gate.md
   - perf/corpus-tiles/README.md
+verdict: pass
 ---
 
 # Phase 22 Verification: Tile Sink Core
