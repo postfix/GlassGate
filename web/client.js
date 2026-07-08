@@ -521,6 +521,15 @@
   const ggRTC = { frames: [], stats: null };
   window.__ggRTCStats = ggRTC;
 
+  // __ggVideoMode is the Phase-24 server-initiated display-switch telemetry (O24-1),
+  // read OUT-OF-BAND like __ggMetrics — the smallest observable of the client's
+  // reaction to a video_mode control message. Bounded scalars, no DOM injection
+  // (UI-01): `active` mirrors the last handled msg.active; `pcReady` is whether a
+  // PeerConnection is prepared (true after an accepted enter, torn down on revert);
+  // `calls` counts handled messages.
+  const ggVideoMode = { active: false, pcReady: false, calls: 0 };
+  window.__ggVideoMode = ggVideoMode;
+
   // ensureWebRTC creates and wires the RTCPeerConnection if one does not already
   // exist, returning true when a PC is ready (created or pre-existing) and false
   // when this browser lacks WebRTC. It does NOT signal the server — both the
@@ -589,11 +598,17 @@
   // server offer is accepted (the display flips to <video> on connect via
   // showVideo); active:false reverts to the tile canvas. UI-01 preserved.
   function handleVideoMode(msg) {
-    if (msg && msg.active === true) {
+    const active = !!(msg && msg.active === true);
+    if (active) {
       ensureWebRTC(); // no-op if unsupported; the offer follows over the WS
     } else {
       fallbackToWS(); // revert <video> -> canvas and tear the PC down
     }
+    // O24-1 telemetry: expose the reaction (PC-prep on enter, tile-restore on
+    // revert) so the regression test can assert it. Out-of-band read, no DOM (UI-01).
+    ggVideoMode.active = active;
+    ggVideoMode.pcReady = rtcPC !== null;
+    ggVideoMode.calls += 1;
   }
 
   async function handleWebRTCOffer(msg) {

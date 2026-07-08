@@ -228,6 +228,109 @@ func TestFullFrameEnvelopeWithinReadLimit(t *testing.T) {
 		w, h, len(meta.Tiles), len(env.Payload)/1024, len(env.Meta), limit/1024)
 }
 
+// highEntropyFrame paints a w x h frame with the same deterministic per-pixel
+// pattern TestFullFrameEnvelopeWithinReadLimit uses: high-frequency, high-entropy
+// content that pushes every 256x256 tile past the 256-colour classifier boundary
+// into the lossy JPEG-q70 branch — the largest realistic per-tile wire bytes (a
+// >256-colour tile is never PNG-encoded, so this is the worst case the wire ever
+// carries for a full frame at this size).
+func highEntropyFrame(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8(x*7 + y*13),
+				G: uint8(x*3 + y*5),
+				B: uint8(x ^ (y * 3)),
+				A: 255,
+			})
+		}
+	}
+	return img
+}
+
+// safeTileViewportHeight is the documented worst-case-full-frame ceiling MEASURED
+// by TestFullFrameEnvelopeWithinReadLimitLargeViewports (INV-05 finding O26-B): a
+// high-entropy full frame keeps its FrameEnvelope Payload under SetReadLimit(1<<20)
+// through 1920x1080 (632 KiB measured) but BREACHES at 2560x1440 (1114 KiB) and
+// 3840x2160 (2506 KiB). Viewports at or below this height are hard-asserted safe
+// (a regression that pushed 1080p over 1 MiB fails); taller viewports are a tracked
+// INV-05 gap routed UP to the architect (remediation — raise the tile read limit /
+// split a full frame across envelopes / cap the tile-mode viewport — is an architect
+// decision, see 26-01-SUMMARY finding O26-B), so the test RECORDS their measured
+// overage as a finding rather than force-capping it or faking a pass.
+const safeTileViewportHeight = 1080
+
+// TestFullFrameEnvelopeWithinReadLimitLargeViewports (INV-05 / SetReadLimit,
+// tracked obs #2) extends the 1366x768 worst-case bound across the resized-
+// viewport range the client pins its canvas to (the client pins its canvas to the
+// SERVER device dims, so a large monitor produces a large full frame). packEnvelope
+// puts a full frame's every tile in ONE FrameEnvelope, and the client reads Meta
+// and Payload each under SetReadLimit(1<<20) — so a worst-case high-entropy full
+// frame must keep BOTH under 1 MiB at whatever dimensions the server reports.
+//
+// The table MEASURES the ceiling: it t.Logf's the measured Payload/Meta for EVERY
+// viewport (the architect reads these to set the tile-mode viewport policy). It
+// hard-asserts the bound where it holds (viewports <= safeTileViewportHeight) so a
+// regression there fails; for taller viewports it does NOT force the test green by
+// capping and does NOT silently hide the overage — it records the breach loudly as
+// INV-05 finding O26-B, routed to the architect (gate_result: pass_with_debt). See
+// safeTileViewportHeight.
+func TestFullFrameEnvelopeWithinReadLimitLargeViewports(t *testing.T) {
+	const limit = 1 << 20
+	viewports := []struct {
+		name string
+		w, h int
+	}{
+		{"1366x768", 1366, 768},
+		{"1920x1080", 1920, 1080},
+		{"2560x1440", 2560, 1440},
+		{"3840x2160", 3840, 2160},
+	}
+	for _, vp := range viewports {
+		t.Run(vp.name, func(t *testing.T) {
+			img := highEntropyFrame(vp.w, vp.h)
+			s, sess := newMetricsSink(t, Options{})
+			s.SendFrame(1, 0, "png", vp.w, vp.h, pngBytes(t, img), 0)
+			env, ok := drainOne(t, sess)
+			if !ok {
+				t.Fatal("full frame produced no envelope")
+			}
+			meta := parseMeta(t, env)
+			payloadKiB := float64(len(env.Payload)) / 1024
+			metaKiB := float64(len(env.Meta)) / 1024
+			t.Logf("worst-case %s full frame: %d tiles, payload=%.1f KiB, meta=%.1f KiB (SetReadLimit=%d KiB)",
+				vp.name, len(meta.Tiles), payloadKiB, metaKiB, limit/1024)
+			// The Meta manifest is small at every viewport (10 KiB at 4K) — it must
+			// always fit, regardless of viewport, so assert it unconditionally.
+			if len(env.Meta) >= limit {
+				t.Errorf("worst-case %s full-frame meta = %d bytes (%.1f KiB), exceeds SetReadLimit %d",
+					vp.name, len(env.Meta), metaKiB, limit)
+			}
+			payloadOver := len(env.Payload) >= limit
+			if vp.h <= safeTileViewportHeight {
+				// Bound holds here: hard-assert it (a regression pushing this range
+				// over 1 MiB is a real failure, not a tracked finding).
+				if payloadOver {
+					t.Errorf("worst-case %s full-frame payload = %d bytes (%.1f KiB), exceeds SetReadLimit %d within the safe viewport range (<=%dp) — this is a REGRESSION, not the tracked O26-B finding",
+						vp.name, len(env.Payload), payloadKiB, limit, safeTileViewportHeight)
+				}
+				return
+			}
+			// Above the safe ceiling: this is INV-05 finding O26-B. Record the
+			// measured overage explicitly (routed to the architect) — do NOT fail
+			// (the gap's remediation is an architect decision) and do NOT cap.
+			if payloadOver {
+				t.Logf("FINDING O26-B (INV-05): worst-case %s full-frame payload = %d bytes (%.1f KiB) BREACHES SetReadLimit %d by %.1f KiB — tracked, routed to architect (raise read limit / split full frame across envelopes / cap tile-mode viewport)",
+					vp.name, len(env.Payload), payloadKiB, limit, payloadKiB-float64(limit)/1024)
+			} else {
+				t.Logf("worst-case %s full-frame payload now fits SetReadLimit (%.1f KiB) — finding O26-B may be resolved upstream; revisit safeTileViewportHeight",
+					vp.name, payloadKiB)
+			}
+		})
+	}
+}
+
 // reconstruct is a minimal client-equivalent compositor for the drop-convergence
 // test: it applies tile_frame envelopes to an RGBA canvas exactly as the browser
 // compositor does (pin canvas to server dims, decode each tile blob, draw it at

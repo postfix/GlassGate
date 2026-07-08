@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/postfix/GlassGate/internal/config"
 	"github.com/postfix/GlassGate/internal/input"
 	"github.com/postfix/GlassGate/internal/persistence"
 )
@@ -41,11 +42,16 @@ import (
 // spec20Manager builds a real-Chromium Manager. If persist is true, a MemStore is
 // set + a short snapshot cadence so the save/restore cycle is exercised; if false,
 // persistence is OFF (the v1/v2 ephemeral posture).
-func spec20Manager(t *testing.T, mode string, persist bool) *Manager {
+func spec20Manager(t *testing.T, mode string, persist bool, transport string) *Manager {
 	t.Helper()
 	cfg := integrationConfig(t)
 	cfg.Browser.Isolation = mode
 	cfg.Security.AllowPrivateTargets = true
+	// transport=="" keeps the config default (tile, v4.0); a non-empty value forces
+	// the transport explicitly (the Phase-26 tile-default regression pins "tile").
+	if transport != "" {
+		cfg.Streaming.Transport = transport
+	}
 	requireChromium(t, cfg)
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -105,17 +111,51 @@ func TestSpec20RegressionMVP(t *testing.T) {
 			label = "persistence-on"
 		}
 		t.Run(label, func(t *testing.T) {
-			spec20AssertCriteria(t, persist)
+			spec20AssertCriteria(t, persist, "")
+		})
+	}
+}
+
+// TestSpec20RegressionTileDefault (SPEC §20, Phase 26 / INV-05) is the tile-default
+// regression gate: all 11 v1.0 MVP acceptance criteria still hold with the tile
+// transport in force (Streaming.Transport="tile"), persistence OFF (default) AND ON
+// (a save/restore cycle) — proving the Phase-25 default flip did not regress the MVP
+// contract. It first anchors that the SHIPPED default IS tile (so the sibling
+// TestSpec20RegressionMVP, which uses transport="" = the config default, already
+// exercises the 11 criteria under tile) and then re-runs the full gate with tile
+// pinned EXPLICITLY (resilient to any future default change).
+//
+// The escape-hatch transports (auto / ws-binary / ws-base64, and webrtc when enabled)
+// are the operator opt-out and are proven independently — they are not re-run here:
+//   - transport negotiation + selection: internal/server transport_negotiation_test.go;
+//   - the ws-binary Option-B path end-to-end: internal/server binary_transport_test.go;
+//   - the tile transport end-to-end in a real browser: internal/server
+//     tile_integration_test.go (pixel-correct render, drop convergence, manifest
+//     rejection, fallback-streams).
+//
+// config-load acceptance of every transport value is proven by internal/config
+// TestValidTransportModesAccepted / TestInvalidTransportIsError.
+func TestSpec20RegressionTileDefault(t *testing.T) {
+	if got := config.Defaults().Streaming.Transport; got != "tile" {
+		t.Fatalf("v4.0 default transport = %q, want tile (D-v4.0-transport-default) — the MVP suite's default-resolved runs would no longer exercise tile", got)
+	}
+	for _, persist := range []bool{false, true} {
+		label := "persistence-off"
+		if persist {
+			label = "persistence-on"
+		}
+		t.Run(label, func(t *testing.T) {
+			spec20AssertCriteria(t, persist, "tile")
 		})
 	}
 }
 
 // spec20AssertCriteria runs the 11-criterion gate under shared isolation with the
 // given persistence posture.
-func spec20AssertCriteria(t *testing.T, persist bool) {
+func spec20AssertCriteria(t *testing.T, persist bool, transport string) {
 	t.Helper()
 	mode := "shared"
-	m := spec20Manager(t, mode, persist)
+	m := spec20Manager(t, mode, persist, transport)
 
 	// --- Criteria 1+2+3: client opens, new session, fresh profile/context. ---
 	s, err := m.CreateWithToken("")
@@ -328,7 +368,7 @@ func TestSpec20RegressionProcessMode(t *testing.T) {
 			label = "persistence-on"
 		}
 		t.Run(label, func(t *testing.T) {
-			m := spec20Manager(t, "process", persist)
+			m := spec20Manager(t, "process", persist, "")
 
 			s, err := m.CreateWithToken("")
 			if err != nil {
