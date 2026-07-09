@@ -1,0 +1,42 @@
+GlassGate Phase-31 DOM-transport gate measurements
+started=2026-07-09T22:47:37Z finished=2026-07-09T22:54:17Z
+config=map[chromium:/usr/bin/chromium isolation:shared maxSessions:3 stormSec:60 warmupSec:2 windowSec:6]
+
+== STEADY-STATE (per class × transport) ==
+class            xport  initSnapB  paintMs   recs/s   wireB/s   longtsk   srvCPU    rssKB  drift
+static-doc       dom       79706      432        0         0         0        0   800112      0
+static-doc       tile          0      352        0         0         0       10   753708      0
+dashboard        dom       21805      355        1      1065         0       50   792928      0
+dashboard        tile          0      349        0     18297         0       90   757576      0
+infinite-scroll  dom       27281      350        3     43623         0      140   813612      0
+infinite-scroll  tile          0      353        0     23483         0      280   771176      0
+heavy-app        dom      325659      364        2     76124         0      250   832068      0
+heavy-app        tile          0      352        0     13930         0      110   776952      0
+storm            dom         872      211       61   1353803         0     3790   882724      0
+storm            tile          0      352        0    879917         0     6680   804820      0
+canvas           dom       20089      370        0         0         0      660   805768      0
+canvas           tile          0      366        0    316148         0     4730   773956      0
+video            dom         872      348        0         0         0      460   800616      0
+video            tile          0      354        0     20695         0     2350   763088      0
+anti-instrument  dom         872      200        4      2287         0      170   838556      0
+anti-instrument  tile          0      362        0     38658         0      450   766416      0
+wikipedia-live   dom     3613395     1262        0         0         0       10   975436      0
+
+== INTERACTION ==
+dom  click rt=102ms echo=true | type rt=207ms typed="echo: hello" mirrored="echo: hello" correct=true []
+tile click rt=103ms echo=true | type rt=208ms typed="echo: hello" mirrored="echo: hello" correct=true [pixel: click verified via SERVER DOM (no client mirror to inspect) pixel: echo verified via SERVER DOM]
+
+== IME (CJK return-path, dom) ==
+sent="你好世界" mirrored="echo: 你好世界" correct=true rt=115ms [client-side IME composition forwarding NOT implemented in the POC client; insert_text drives the return-path probe (Phase-32 client work)]
+
+== STORM (P2 ordered-delivery) ==
+dom  verdict=steady producedRate=60/s deliveredRate=60/s backlogSlope=-0.00/s finalBacklog=0 longtask=0ms
+tile verdict=n/a (pixel: latest-wins frames are self-correcting; no ordered mutation log) producedRate=0/s deliveredRate=0/s backlogSlope=0.00/s finalBacklog=0 longtask=0ms
+
+== MEMORY ×N (shared isolation) ==
+dom  rss@1=823908kB rss@2=1051324kB rss@3=1276516kB perSession=226304kB
+tile rss@1=780380kB rss@2=958268kB rss@3=1135412kB perSession=177516kB
+
+== ROBUSTNESS (adversarial/heavy, dom) ==
+anti-instrument.html   verdict=captured applied=203 serverMut=29 snapshots=88 errors=0 [REL-01 periodic re-snapshot fired (self-heal available)]
+heavy-app.html         verdict=captured applied=102 serverMut=3240 snapshots=45 errors=0 [REL-01 periodic re-snapshot fired (self-heal available)]

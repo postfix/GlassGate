@@ -1,0 +1,1640 @@
+{
+  "startedAt": "2026-07-09T22:47:37Z",
+  "finishedAt": "2026-07-09T22:54:17Z",
+  "config": {
+    "chromium": "/usr/bin/chromium",
+    "isolation": "shared",
+    "maxSessions": 3,
+    "stormSec": 60,
+    "warmupSec": 2,
+    "windowSec": 6
+  },
+  "classes": [
+    {
+      "class": "static-doc",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/static-doc.html",
+      "initialSnapshotBytes": 79706,
+      "firstPaintMs": 432,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 0,
+      "goProcCpuMs": 70,
+      "serverBrowserRssKb": 800112,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 44,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0
+    },
+    {
+      "class": "static-doc",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/static-doc.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 352,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 10,
+      "goProcCpuMs": 60,
+      "serverBrowserRssKb": 753708,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "dashboard",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/dashboard.html",
+      "initialSnapshotBytes": 21805,
+      "firstPaintMs": 355,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4,
+      "recordsPerSec": 1,
+      "appliedPerSec": 1,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 50,
+      "goProcCpuMs": 80,
+      "serverBrowserRssKb": 792928,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 45,
+      "wireBytesProduced": 6392,
+      "wireBytesDelivered": 6340,
+      "wireBytesPerSec": 1065.3333333333333
+    },
+    {
+      "class": "dashboard",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/dashboard.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 349,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 90,
+      "goProcCpuMs": 190,
+      "serverBrowserRssKb": 757576,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 109784,
+      "wireBytesDelivered": 109784,
+      "wireBytesPerSec": 18297.333333333332,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "infinite-scroll",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/infinite-scroll.html",
+      "initialSnapshotBytes": 27281,
+      "firstPaintMs": 350,
+      "windowSec": 6,
+      "pageMutationsPerSec": 50,
+      "recordsPerSec": 2.6666666666666665,
+      "appliedPerSec": 2.6666666666666665,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 140,
+      "goProcCpuMs": 90,
+      "serverBrowserRssKb": 813612,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 45,
+      "wireBytesProduced": 261738,
+      "wireBytesDelivered": 260406,
+      "wireBytesPerSec": 43623
+    },
+    {
+      "class": "infinite-scroll",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/infinite-scroll.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 353,
+      "windowSec": 6,
+      "pageMutationsPerSec": 50,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 280,
+      "goProcCpuMs": 350,
+      "serverBrowserRssKb": 771176,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 140900,
+      "wireBytesDelivered": 140900,
+      "wireBytesPerSec": 23483.333333333332,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "heavy-app",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/heavy-app.html",
+      "initialSnapshotBytes": 325659,
+      "firstPaintMs": 364,
+      "windowSec": 6,
+      "pageMutationsPerSec": 120,
+      "recordsPerSec": 2,
+      "appliedPerSec": 2,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 250,
+      "goProcCpuMs": 100,
+      "serverBrowserRssKb": 832068,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 45,
+      "wireBytesProduced": 456745,
+      "wireBytesDelivered": 456693,
+      "wireBytesPerSec": 76124.16666666667
+    },
+    {
+      "class": "heavy-app",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/heavy-app.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 352,
+      "windowSec": 6,
+      "pageMutationsPerSec": 130,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 110,
+      "goProcCpuMs": 80,
+      "serverBrowserRssKb": 776952,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 83580,
+      "wireBytesDelivered": 83580,
+      "wireBytesPerSec": 13930,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "storm",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/storm.html",
+      "initialSnapshotBytes": 872,
+      "firstPaintMs": 211,
+      "windowSec": 6,
+      "pageMutationsPerSec": 12133.333333333334,
+      "recordsPerSec": 60.666666666666664,
+      "appliedPerSec": 60.666666666666664,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 3790,
+      "goProcCpuMs": 900,
+      "serverBrowserRssKb": 882724,
+      "clientHeapBytes": 17100000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 45,
+      "wireBytesProduced": 8122817,
+      "wireBytesDelivered": 8122765,
+      "wireBytesPerSec": 1353802.8333333333
+    },
+    {
+      "class": "storm",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/storm.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 352,
+      "windowSec": 6,
+      "pageMutationsPerSec": 12133.333333333334,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 6680,
+      "goProcCpuMs": 3090,
+      "serverBrowserRssKb": 804820,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 5279504,
+      "wireBytesDelivered": 5279504,
+      "wireBytesPerSec": 879917.3333333334,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "canvas",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/canvas.html",
+      "initialSnapshotBytes": 20089,
+      "firstPaintMs": 370,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 660,
+      "goProcCpuMs": 60,
+      "serverBrowserRssKb": 805768,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 44,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0
+    },
+    {
+      "class": "canvas",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/canvas.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 366,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 4730,
+      "goProcCpuMs": 2620,
+      "serverBrowserRssKb": 773956,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 1896888,
+      "wireBytesDelivered": 1896888,
+      "wireBytesPerSec": 316148,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "video",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/video.html",
+      "initialSnapshotBytes": 872,
+      "firstPaintMs": 348,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 460,
+      "goProcCpuMs": 60,
+      "serverBrowserRssKb": 800616,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 44,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0
+    },
+    {
+      "class": "video",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/video.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 354,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 2350,
+      "goProcCpuMs": 1380,
+      "serverBrowserRssKb": 763088,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 124172,
+      "wireBytesDelivered": 124172,
+      "wireBytesPerSec": 20695.333333333332,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "anti-instrument",
+      "transport": "dom",
+      "url": "http://127.0.0.1:39243/anti-instrument.html",
+      "initialSnapshotBytes": 872,
+      "firstPaintMs": 200,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4.166666666666667,
+      "recordsPerSec": 4,
+      "appliedPerSec": 4,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 170,
+      "goProcCpuMs": 80,
+      "serverBrowserRssKb": 838556,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 88,
+      "wireBytesProduced": 13723,
+      "wireBytesDelivered": 13671,
+      "wireBytesPerSec": 2287.1666666666665
+    },
+    {
+      "class": "anti-instrument",
+      "transport": "tile",
+      "url": "http://127.0.0.1:39243/anti-instrument.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 362,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4.166666666666667,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 450,
+      "goProcCpuMs": 630,
+      "serverBrowserRssKb": 766416,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "wireBytesProduced": 231948,
+      "wireBytesDelivered": 231948,
+      "wireBytesPerSec": 38658,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "wikipedia-live",
+      "transport": "dom",
+      "url": "https://en.wikipedia.org/wiki/Cat",
+      "initialSnapshotBytes": 3613395,
+      "firstPaintMs": 1262,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 3,
+      "serverBrowserCpuMs": 10,
+      "goProcCpuMs": 60,
+      "serverBrowserRssKb": 975436,
+      "clientHeapBytes": 16100000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 44,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0
+    }
+  ],
+  "interactions": [
+    {
+      "transport": "dom",
+      "clickRoundTripMs": 102,
+      "clickEchoCorrect": true,
+      "typeReturnMs": 207,
+      "typeEchoCorrect": true,
+      "typedText": "echo: hello",
+      "mirroredText": "echo: hello"
+    },
+    {
+      "transport": "tile",
+      "clickRoundTripMs": 103,
+      "clickEchoCorrect": true,
+      "typeReturnMs": 208,
+      "typeEchoCorrect": true,
+      "typedText": "echo: hello",
+      "mirroredText": "echo: hello",
+      "notes": [
+        "pixel: click verified via SERVER DOM (no client mirror to inspect)",
+        "pixel: echo verified via SERVER DOM"
+      ]
+    }
+  ],
+  "ime": {
+    "sent": "你好世界",
+    "mirrored": "echo: 你好世界",
+    "correct": true,
+    "commitReturnMs": 115,
+    "notes": [
+      "client-side IME composition forwarding NOT implemented in the POC client; insert_text drives the return-path probe (Phase-32 client work)"
+    ]
+  },
+  "storms": [
+    {
+      "transport": "dom",
+      "durationSec": 60,
+      "samples": [
+        {
+          "tSec": 0.003070481,
+          "produced": 208,
+          "applied": 207,
+          "backlog": 1,
+          "longTaskMs": 170,
+          "rssKb": 866412,
+          "snapshots": 44
+        },
+        {
+          "tSec": 1.003945892,
+          "produced": 268,
+          "applied": 268,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 871096,
+          "snapshots": 44
+        },
+        {
+          "tSec": 2.003049409,
+          "produced": 328,
+          "applied": 328,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 877392,
+          "snapshots": 44
+        },
+        {
+          "tSec": 3.008391135,
+          "produced": 388,
+          "applied": 387,
+          "backlog": 1,
+          "longTaskMs": 170,
+          "rssKb": 877644,
+          "snapshots": 44
+        },
+        {
+          "tSec": 4.002078163,
+          "produced": 446,
+          "applied": 446,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 878388,
+          "snapshots": 45
+        },
+        {
+          "tSec": 5.002497432,
+          "produced": 506,
+          "applied": 506,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 878596,
+          "snapshots": 45
+        },
+        {
+          "tSec": 6.002726462,
+          "produced": 566,
+          "applied": 566,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 878828,
+          "snapshots": 45
+        },
+        {
+          "tSec": 7.002299396,
+          "produced": 626,
+          "applied": 626,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 878792,
+          "snapshots": 45
+        },
+        {
+          "tSec": 8.002610734,
+          "produced": 686,
+          "applied": 686,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 879268,
+          "snapshots": 45
+        },
+        {
+          "tSec": 9.001859769,
+          "produced": 747,
+          "applied": 747,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 879368,
+          "snapshots": 46
+        },
+        {
+          "tSec": 10.001792094,
+          "produced": 807,
+          "applied": 807,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 879300,
+          "snapshots": 46
+        },
+        {
+          "tSec": 11.001880986,
+          "produced": 867,
+          "applied": 867,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 877596,
+          "snapshots": 46
+        },
+        {
+          "tSec": 12.003061129,
+          "produced": 927,
+          "applied": 927,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 877812,
+          "snapshots": 46
+        },
+        {
+          "tSec": 13.001986659,
+          "produced": 987,
+          "applied": 987,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 886772,
+          "snapshots": 46
+        },
+        {
+          "tSec": 14.00228943,
+          "produced": 1048,
+          "applied": 1048,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 896548,
+          "snapshots": 47
+        },
+        {
+          "tSec": 15.003571353,
+          "produced": 1106,
+          "applied": 1106,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897656,
+          "snapshots": 47
+        },
+        {
+          "tSec": 16.003186678,
+          "produced": 1166,
+          "applied": 1166,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897756,
+          "snapshots": 47
+        },
+        {
+          "tSec": 17.002500768,
+          "produced": 1226,
+          "applied": 1226,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897864,
+          "snapshots": 47
+        },
+        {
+          "tSec": 18.001713115,
+          "produced": 1286,
+          "applied": 1286,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897768,
+          "snapshots": 47
+        },
+        {
+          "tSec": 19.001888944,
+          "produced": 1346,
+          "applied": 1346,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897724,
+          "snapshots": 48
+        },
+        {
+          "tSec": 20.001568386,
+          "produced": 1406,
+          "applied": 1406,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897756,
+          "snapshots": 48
+        },
+        {
+          "tSec": 21.001395008,
+          "produced": 1466,
+          "applied": 1466,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898084,
+          "snapshots": 48
+        },
+        {
+          "tSec": 22.002259421,
+          "produced": 1526,
+          "applied": 1526,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 897916,
+          "snapshots": 48
+        },
+        {
+          "tSec": 23.002222,
+          "produced": 1586,
+          "applied": 1586,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898092,
+          "snapshots": 48
+        },
+        {
+          "tSec": 24.002265848,
+          "produced": 1647,
+          "applied": 1647,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898688,
+          "snapshots": 49
+        },
+        {
+          "tSec": 25.001583409,
+          "produced": 1707,
+          "applied": 1707,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899132,
+          "snapshots": 49
+        },
+        {
+          "tSec": 26.001845767,
+          "produced": 1767,
+          "applied": 1767,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898608,
+          "snapshots": 49
+        },
+        {
+          "tSec": 27.002060894,
+          "produced": 1827,
+          "applied": 1827,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898972,
+          "snapshots": 49
+        },
+        {
+          "tSec": 28.001501355,
+          "produced": 1887,
+          "applied": 1887,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898620,
+          "snapshots": 49
+        },
+        {
+          "tSec": 29.004041858,
+          "produced": 1948,
+          "applied": 1948,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898872,
+          "snapshots": 50
+        },
+        {
+          "tSec": 30.001673132,
+          "produced": 2008,
+          "applied": 2008,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 898824,
+          "snapshots": 50
+        },
+        {
+          "tSec": 31.001344213,
+          "produced": 2066,
+          "applied": 2066,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899672,
+          "snapshots": 50
+        },
+        {
+          "tSec": 32.001814581,
+          "produced": 2126,
+          "applied": 2126,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899820,
+          "snapshots": 50
+        },
+        {
+          "tSec": 33.002165903,
+          "produced": 2186,
+          "applied": 2186,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899900,
+          "snapshots": 50
+        },
+        {
+          "tSec": 34.002549421,
+          "produced": 2246,
+          "applied": 2246,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 900052,
+          "snapshots": 51
+        },
+        {
+          "tSec": 35.001352202,
+          "produced": 2306,
+          "applied": 2306,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899920,
+          "snapshots": 51
+        },
+        {
+          "tSec": 36.002424138,
+          "produced": 2366,
+          "applied": 2366,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899668,
+          "snapshots": 51
+        },
+        {
+          "tSec": 37.001526531,
+          "produced": 2426,
+          "applied": 2426,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899896,
+          "snapshots": 51
+        },
+        {
+          "tSec": 38.00170745,
+          "produced": 2486,
+          "applied": 2486,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899784,
+          "snapshots": 51
+        },
+        {
+          "tSec": 39.001841148,
+          "produced": 2547,
+          "applied": 2547,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899456,
+          "snapshots": 52
+        },
+        {
+          "tSec": 40.002470928,
+          "produced": 2607,
+          "applied": 2607,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899628,
+          "snapshots": 52
+        },
+        {
+          "tSec": 41.001754256,
+          "produced": 2667,
+          "applied": 2667,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899584,
+          "snapshots": 52
+        },
+        {
+          "tSec": 42.002359603,
+          "produced": 2727,
+          "applied": 2727,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899344,
+          "snapshots": 52
+        },
+        {
+          "tSec": 43.001521409,
+          "produced": 2787,
+          "applied": 2787,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899468,
+          "snapshots": 52
+        },
+        {
+          "tSec": 44.00192288,
+          "produced": 2846,
+          "applied": 2846,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899696,
+          "snapshots": 53
+        },
+        {
+          "tSec": 45.00201903,
+          "produced": 2906,
+          "applied": 2906,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899884,
+          "snapshots": 53
+        },
+        {
+          "tSec": 46.001653988,
+          "produced": 2966,
+          "applied": 2966,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899824,
+          "snapshots": 53
+        },
+        {
+          "tSec": 47.002462579,
+          "produced": 3026,
+          "applied": 3026,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899828,
+          "snapshots": 53
+        },
+        {
+          "tSec": 48.001955506,
+          "produced": 3086,
+          "applied": 3086,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899876,
+          "snapshots": 53
+        },
+        {
+          "tSec": 49.001872391,
+          "produced": 3146,
+          "applied": 3146,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 900172,
+          "snapshots": 54
+        },
+        {
+          "tSec": 50.001743125,
+          "produced": 3206,
+          "applied": 3206,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 900164,
+          "snapshots": 54
+        },
+        {
+          "tSec": 51.002020354,
+          "produced": 3266,
+          "applied": 3266,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899944,
+          "snapshots": 54
+        },
+        {
+          "tSec": 52.001822084,
+          "produced": 3326,
+          "applied": 3326,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899768,
+          "snapshots": 54
+        },
+        {
+          "tSec": 53.002042822,
+          "produced": 3386,
+          "applied": 3386,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899776,
+          "snapshots": 54
+        },
+        {
+          "tSec": 54.002215669,
+          "produced": 3447,
+          "applied": 3447,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899884,
+          "snapshots": 55
+        },
+        {
+          "tSec": 55.002345401,
+          "produced": 3507,
+          "applied": 3507,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899920,
+          "snapshots": 55
+        },
+        {
+          "tSec": 56.00236263,
+          "produced": 3567,
+          "applied": 3567,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899840,
+          "snapshots": 55
+        },
+        {
+          "tSec": 57.00236506,
+          "produced": 3627,
+          "applied": 3627,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899772,
+          "snapshots": 55
+        },
+        {
+          "tSec": 58.002377915,
+          "produced": 3687,
+          "applied": 3687,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 899140,
+          "snapshots": 55
+        },
+        {
+          "tSec": 59.001807631,
+          "produced": 3746,
+          "applied": 3746,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 896108,
+          "snapshots": 56
+        },
+        {
+          "tSec": 60.001435384,
+          "produced": 3806,
+          "applied": 3806,
+          "backlog": 0,
+          "longTaskMs": 170,
+          "rssKb": 896160,
+          "snapshots": 56
+        }
+      ],
+      "producedRatePerSec": 59.96830089981494,
+      "deliveredRatePerSec": 59.9849680206876,
+      "backlogSlopePerSec": -0.0030140348177434876,
+      "finalBacklog": 0,
+      "serverLongTaskMs": 0,
+      "verdict": "steady"
+    },
+    {
+      "transport": "tile",
+      "durationSec": 60,
+      "samples": [
+        {
+          "tSec": 0.001217028,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798180,
+          "snapshots": 0
+        },
+        {
+          "tSec": 1.0016515,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798668,
+          "snapshots": 0
+        },
+        {
+          "tSec": 2.00601567,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798820,
+          "snapshots": 0
+        },
+        {
+          "tSec": 3.001800864,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802156,
+          "snapshots": 0
+        },
+        {
+          "tSec": 4.001974902,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799304,
+          "snapshots": 0
+        },
+        {
+          "tSec": 5.002560894,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802240,
+          "snapshots": 0
+        },
+        {
+          "tSec": 6.001837023,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 805640,
+          "snapshots": 0
+        },
+        {
+          "tSec": 7.001799749,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 795184,
+          "snapshots": 0
+        },
+        {
+          "tSec": 8.001456011,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799248,
+          "snapshots": 0
+        },
+        {
+          "tSec": 9.001786176,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799424,
+          "snapshots": 0
+        },
+        {
+          "tSec": 10.005567436,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800028,
+          "snapshots": 0
+        },
+        {
+          "tSec": 11.001090699,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798928,
+          "snapshots": 0
+        },
+        {
+          "tSec": 12.005051459,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799012,
+          "snapshots": 0
+        },
+        {
+          "tSec": 13.001314826,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802600,
+          "snapshots": 0
+        },
+        {
+          "tSec": 14.001076507,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799156,
+          "snapshots": 0
+        },
+        {
+          "tSec": 15.00152844,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799184,
+          "snapshots": 0
+        },
+        {
+          "tSec": 16.005206863,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799380,
+          "snapshots": 0
+        },
+        {
+          "tSec": 17.001492259,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 805888,
+          "snapshots": 0
+        },
+        {
+          "tSec": 18.003986689,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798828,
+          "snapshots": 0
+        },
+        {
+          "tSec": 19.005565792,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 795724,
+          "snapshots": 0
+        },
+        {
+          "tSec": 20.005053045,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 796476,
+          "snapshots": 0
+        },
+        {
+          "tSec": 21.00543437,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799356,
+          "snapshots": 0
+        },
+        {
+          "tSec": 22.001258524,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799380,
+          "snapshots": 0
+        },
+        {
+          "tSec": 23.006579546,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799288,
+          "snapshots": 0
+        },
+        {
+          "tSec": 24.001588294,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799560,
+          "snapshots": 0
+        },
+        {
+          "tSec": 25.004991759,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798180,
+          "snapshots": 0
+        },
+        {
+          "tSec": 26.00767578,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799404,
+          "snapshots": 0
+        },
+        {
+          "tSec": 27.005634416,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799584,
+          "snapshots": 0
+        },
+        {
+          "tSec": 28.009448356,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803860,
+          "snapshots": 0
+        },
+        {
+          "tSec": 29.00407576,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800360,
+          "snapshots": 0
+        },
+        {
+          "tSec": 30.001309808,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803876,
+          "snapshots": 0
+        },
+        {
+          "tSec": 31.004499728,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802756,
+          "snapshots": 0
+        },
+        {
+          "tSec": 32.005269897,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803836,
+          "snapshots": 0
+        },
+        {
+          "tSec": 33.004921841,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799588,
+          "snapshots": 0
+        },
+        {
+          "tSec": 34.004412371,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800352,
+          "snapshots": 0
+        },
+        {
+          "tSec": 35.004957232,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803780,
+          "snapshots": 0
+        },
+        {
+          "tSec": 36.005320543,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801820,
+          "snapshots": 0
+        },
+        {
+          "tSec": 37.004751944,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801820,
+          "snapshots": 0
+        },
+        {
+          "tSec": 38.005320121,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803764,
+          "snapshots": 0
+        },
+        {
+          "tSec": 39.003653131,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800584,
+          "snapshots": 0
+        },
+        {
+          "tSec": 40.007879438,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803852,
+          "snapshots": 0
+        },
+        {
+          "tSec": 41.005382095,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800500,
+          "snapshots": 0
+        },
+        {
+          "tSec": 42.004973441,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800824,
+          "snapshots": 0
+        },
+        {
+          "tSec": 43.005478547,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800588,
+          "snapshots": 0
+        },
+        {
+          "tSec": 44.00463112,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803980,
+          "snapshots": 0
+        },
+        {
+          "tSec": 45.00345587,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800676,
+          "snapshots": 0
+        },
+        {
+          "tSec": 46.004186217,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803972,
+          "snapshots": 0
+        },
+        {
+          "tSec": 47.004506919,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800564,
+          "snapshots": 0
+        },
+        {
+          "tSec": 48.007921761,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 796912,
+          "snapshots": 0
+        },
+        {
+          "tSec": 49.004292831,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800112,
+          "snapshots": 0
+        },
+        {
+          "tSec": 50.00306021,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798828,
+          "snapshots": 0
+        },
+        {
+          "tSec": 51.005218895,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800172,
+          "snapshots": 0
+        },
+        {
+          "tSec": 52.004080315,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 804528,
+          "snapshots": 0
+        },
+        {
+          "tSec": 53.003907,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803972,
+          "snapshots": 0
+        },
+        {
+          "tSec": 54.003335271,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800672,
+          "snapshots": 0
+        },
+        {
+          "tSec": 55.006663062,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800188,
+          "snapshots": 0
+        },
+        {
+          "tSec": 56.003212715,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800552,
+          "snapshots": 0
+        },
+        {
+          "tSec": 57.006155956,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803940,
+          "snapshots": 0
+        },
+        {
+          "tSec": 58.003402822,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800248,
+          "snapshots": 0
+        },
+        {
+          "tSec": 59.005216212,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 795188,
+          "snapshots": 0
+        },
+        {
+          "tSec": 60.004761996,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798360,
+          "snapshots": 0
+        }
+      ],
+      "producedRatePerSec": 0,
+      "deliveredRatePerSec": 0,
+      "backlogSlopePerSec": 0,
+      "finalBacklog": 0,
+      "serverLongTaskMs": 0,
+      "verdict": "n/a (pixel: latest-wins frames are self-correcting; no ordered mutation log)"
+    }
+  ],
+  "memory": [
+    {
+      "transport": "dom",
+      "rssByN": {
+        "1": 823908,
+        "2": 1051324,
+        "3": 1276516
+      },
+      "clientHeapByN": {
+        "1": 10000000,
+        "2": 20000000,
+        "3": 30000000
+      },
+      "perSessionKb": 226304
+    },
+    {
+      "transport": "tile",
+      "rssByN": {
+        "1": 780380,
+        "2": 958268,
+        "3": 1135412
+      },
+      "clientHeapByN": {
+        "1": 10000000,
+        "2": 20000000,
+        "3": 30000000
+      },
+      "perSessionKb": 177516
+    }
+  ],
+  "robustness": [
+    {
+      "page": "anti-instrument.html",
+      "appliedMutations": 203,
+      "serverMutations": 29,
+      "snapshots": 88,
+      "addEventErrors": 0,
+      "verdict": "captured",
+      "notes": [
+        "REL-01 periodic re-snapshot fired (self-heal available)"
+      ]
+    },
+    {
+      "page": "heavy-app.html",
+      "appliedMutations": 102,
+      "serverMutations": 3240,
+      "snapshots": 45,
+      "addEventErrors": 0,
+      "verdict": "captured",
+      "notes": [
+        "REL-01 periodic re-snapshot fired (self-heal available)"
+      ]
+    }
+  ]
+}
