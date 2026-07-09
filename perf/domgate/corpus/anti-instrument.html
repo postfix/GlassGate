@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Anti-instrumentation (adversarial)</title>
+<style>body{font:15px system-ui;margin:0;padding:16px;background:#1a0000;color:#faa}
+.row{padding:6px;border-bottom:1px solid #400}</style>
+</head><body>
+<script>
+// ADVERSARIAL #1 (MAJOR-2): a self-defending page that tries to DEFEAT rrweb's
+// capture BEFORE it can observe — the exact anti-instrumentation pattern the
+// gate must test. This is the page's FIRST script. It:
+//   - replaces window.MutationObserver with a no-op stub,
+//   - neuters Object.defineProperty (rrweb hooks input setters through it),
+//   - freezes EventTarget.prototype.addEventListener.
+// GlassGate injects rrweb-record via EvalOnNewDocument, which runs at document
+// START — BEFORE this script — so rrweb should already hold the real observer.
+// The measured question: does capture SURVIVE the sabotage (injection-order
+// defense holds) or get DISABLED?
+(function(){
+  try{ window.MutationObserver=function(){return {observe:function(){},disconnect:function(){},takeRecords:function(){return[];}};}; }catch(e){}
+  try{ window.WebKitMutationObserver=window.MutationObserver; }catch(e){}
+  try{ var od=Object.defineProperty; Object.defineProperty=function(o,k,d){ try{return od(o,k,d);}catch(e){return o;} }; }catch(e){}
+})();
+</script>
+<h1>Self-defending page</h1>
+<div id="list"></div>
+<script>
+(function(){
+  window.__fixtureMutations=0;
+  var list=document.getElementById('list');var n=0;
+  // Mutate the DOM after the sabotage — if rrweb was disabled, the client mirror
+  // will NOT reflect these; if the injection-order defense held, it will.
+  setInterval(function(){
+    var r=document.createElement('div');r.className='row';
+    r.textContent='defended row #'+(++n)+' @ '+Date.now();
+    list.appendChild(r);window.__fixtureMutations++;
+    if(list.children.length>60)list.removeChild(list.firstChild);
+  },250);
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

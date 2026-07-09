@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Video (structural wall)</title>
+<style>body{margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh}
+video{width:640px;height:480px;background:#222}</style>
+</head><body>
+<video id="v" autoplay muted playsinline></video>
+<script>
+(function(){
+  // Structural wall: a <video> playing a MediaStream. rrweb serializes the
+  // <video> element + its MediaInteraction events but CANNOT carry decoded video
+  // frames over the DOM stream — the mirror shows a static/blank video box. The
+  // stream is generated from a canvas.captureStream so no network is needed.
+  var cv=document.createElement('canvas');cv.width=640;cv.height=480;var cx=cv.getContext('2d');var t=0;
+  function draw(){t+=0.05;cx.fillStyle='#004';cx.fillRect(0,0,640,480);
+    cx.fillStyle='hsl('+((t*60)%360)+',70%,60%)';cx.fillRect(50+80*Math.sin(t)+240,180,120,120);
+    requestAnimationFrame(draw);}
+  requestAnimationFrame(draw);
+  try{
+    var stream=cv.captureStream(30);
+    var v=document.getElementById('v');v.srcObject=stream;
+  }catch(e){/* captureStream unavailable */}
+  window.__fixtureMutations=0;
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

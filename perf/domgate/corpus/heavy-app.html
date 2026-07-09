@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Very-heavy framework app (adversarial)</title>
+<style>body{font:13px system-ui;margin:0;padding:8px;background:#f6f7f9;color:#111}
+.panel{border:1px solid #d0d7de;border-radius:6px;padding:8px;margin:6px 0;background:#fff}
+.cell{display:inline-block;width:70px;padding:3px;margin:1px;background:#eef;border-radius:3px;text-align:center}
+.title{font-weight:700;margin-bottom:4px}</style>
+</head><body>
+<h1>Heavy App</h1>
+<div id="root"></div>
+<script>
+(function(){
+  // ADVERSARIAL #2 (MAJOR-2): a very-heavy real-framework-CLASS app — a large
+  // initial DOM (~5000 nodes → heavy initial snapshot) plus periodic large
+  // subtree re-renders (a React-style reconcile churning hundreds of nodes),
+  // stressing snapshot weight (P5a) AND the mutation-storm/ordered-delivery path
+  // (P1/P2) at once.
+  var root=document.getElementById('root');window.__fixtureMutations=0;
+  var PANELS=40, CELLS=60; var panels=[];
+  function build(){
+    for(var p=0;p<PANELS;p++){
+      var panel=document.createElement('div');panel.className='panel';
+      var t=document.createElement('div');t.className='title';t.textContent='Panel '+p;panel.appendChild(t);
+      var grid=document.createElement('div');
+      for(var c=0;c<CELLS;c++){var cell=document.createElement('span');cell.className='cell';cell.textContent=(Math.random()*100|0);grid.appendChild(cell);window.__fixtureMutations++;}
+      panel.appendChild(grid);root.appendChild(panel);panels.push(grid);
+    }
+  }
+  build(); // ~40*(1+60)=~2440 elements + text ≈ 5k nodes
+  // Periodic heavy re-render: replace one panel's entire 60-cell grid every 500ms.
+  var k=0;
+  setInterval(function(){
+    var grid=panels[k%PANELS];k++;var nw=grid.cloneNode(false);
+    for(var c=0;c<CELLS;c++){var cell=document.createElement('span');cell.className='cell';cell.textContent=(Math.random()*100|0);nw.appendChild(cell);window.__fixtureMutations++;}
+    grid.parentNode.replaceChild(nw,grid);panels[(k-1)%PANELS]=nw;
+  },500);
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

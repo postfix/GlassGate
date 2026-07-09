@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Dashboard (low-motion)</title>
+<style>body{font:16px system-ui;margin:0;padding:24px;background:#0b1020;color:#e6edf3}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:24px}
+.card{background:#161b2e;border-radius:8px;padding:20px}.v{font-size:40px;font-weight:700}
+.k{color:#8b96b3;font-size:13px;text-transform:uppercase}</style>
+</head><body>
+<h1>Status Dashboard</h1>
+<div class="grid" id="grid"></div>
+<script>
+(function(){
+  var g=document.getElementById('grid');var cells=[];
+  var keys=['Requests/s','Latency ms','Errors','CPU %'];
+  for(var i=0;i<4;i++){
+    var c=document.createElement('div');c.className='card';
+    var k=document.createElement('div');k.className='k';k.textContent=keys[i];
+    var v=document.createElement('div');v.className='v';v.textContent='0';
+    c.appendChild(k);c.appendChild(v);g.appendChild(c);cells.push(v);
+  }
+  window.__fixtureMutations=0;
+  // Low-motion: update 4 numeric cells once per second (small diffs).
+  setInterval(function(){
+    for(var i=0;i<cells.length;i++){cells[i].textContent=String(Math.floor(Math.random()*1000));window.__fixtureMutations++;}
+  },1000);
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

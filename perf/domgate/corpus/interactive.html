@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Interactive (INPUT + latency)</title>
+<style>body{font:16px system-ui;margin:0;background:#fff;color:#111}
+#gg-btn{position:fixed;left:40px;top:40px;width:240px;height:60px;font-size:18px;background:#2563eb;color:#fff;border:0;border-radius:8px}
+#gg-count{position:fixed;left:300px;top:52px;font-size:24px;font-weight:700}
+#gg-input{position:fixed;left:40px;top:140px;width:400px;height:40px;font-size:18px;padding:0 8px;box-sizing:border-box}
+#gg-echo{position:fixed;left:40px;top:200px;font-size:20px;color:#059669;min-height:24px}</style>
+</head><body>
+<button id="gg-btn">Click me</button>
+<div id="gg-count">clicks: 0</div>
+<input id="gg-input" type="text" placeholder="type here">
+<div id="gg-echo"></div>
+<script>
+(function(){
+  window.__fixtureMutations=0;
+  var n=0;var btn=document.getElementById('gg-btn');var cnt=document.getElementById('gg-count');
+  btn.addEventListener('click',function(){n++;cnt.textContent='clicks: '+n;window.__fixtureMutations++;});
+  var inp=document.getElementById('gg-input');var echo=document.getElementById('gg-echo');
+  // JS-coupled echo (PITFALLS P4 split-brain probe): the visible echo is produced
+  // by the page's oninput handler running SERVER-SIDE, so it round-trips.
+  inp.addEventListener('input',function(){echo.textContent='echo: '+inp.value;window.__fixtureMutations++;});
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>
