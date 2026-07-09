@@ -1,267 +1,220 @@
 ---
 author: architect
 responsible: architect
-emitted_at: 2026-07-07T18:30:00.000Z
+emitted_at: 2026-07-09T14:00:00.000Z
 phase: null
 artifact_kind: requirements
 parent_artifacts:
   - .planning/PROJECT.md
-  - .planning/research/v4.0-adaptive-tile-transport-seed.md
-  - docs/BACKLOG.md
+  - .planning/research/SUMMARY.md
+  - .planning/research/STACK.md
+  - .planning/research/FEATURES.md
+  - .planning/research/ARCHITECTURE.md
+  - .planning/research/PITFALLS.md
+  - .planning/codebase/MAP.md
   - SPEC.md
 status: active
 ---
 
-# Requirements: GlassGate v4.0 (Adaptive Tile Streaming — KasmVNC-inspired)
+# Requirements: GlassGate v5.0 (Transparent Clipboard Sync)
 
-Derived from the v4.0 milestone seed (`.planning/research/v4.0-adaptive-tile-transport-seed.md`),
-the source-verified KasmVNC research (`docs/BACKLOG.md`), the three UAT sessions
-(`docs/UAT-SESSION-2026-07-07.md`), and an **independent roadmap red-team pre-mortem folded
-2026-07-07** (verdict: **sound-with-folds**; 3 BLOCKER + 6 MAJOR + 4 MINOR, all grounded in the
-real transport code — every one folded below). v1.0 (POC), v2.0 (Streaming Perf & WebRTC), and
-v3.0 (Session Persistence) are validated and archived in git history; see `MILESTONES.md`.
-REQ-IDs use fresh categories (MEAS / CAP / TILE / WIRE / ADAPT) and continue the `PERF` (→06/07)
-and `INV` (→05/06) series from v2.0/v3.0.
+Derived from the co-driver intake (2026-07-09) and the source-verified, **empirically-validated**
+clipboard research (`.planning/research/` — STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMARY). v1.0
+(POC), v2.0 (Streaming Perf & WebRTC), v3.0 (Session Persistence), and v4.0 (Adaptive Tile
+Streaming) are validated and archived in git history; see `MILESTONES.md`. REQ-IDs use fresh
+categories (CLIP / PASTE / COPY / NORM) and continue the `INV` series from v4.0 (→ 07/08).
 
-## Why this milestone exists (UAT-confirmed root cause)
+## Why this milestone exists
 
-Three UAT sessions found WS-binary/JPEG consistently beats WebRTC/VP8 for text-heavy document
-browsing: crisper text, faster navigation, and WebRTC intermittently freezing on navigation.
-Root cause: GlassGate streams a **single full-frame video codec (VP8) always-on** as the primary
-path — the wrong tool for document content. VP8's lossy DCT + chroma subsampling smears sharp text
-edges; its inter-frame prediction means a lost/stalled keyframe holds the last good frame until PLI
-recovery (the freeze). KasmVNC (mature RBI) does the inverse: content-classified **dirty-rectangle
-tile** encoding for desktop/document content, reserving a video codec ONLY for detected sustained
-large-area motion. v4.0 adopts that model, adapted to GlassGate's CDP-constrained capture, as a new
-**coexisting** transport tier.
+GlassGate is positioned as an **access gateway**, not merely an isolation demo. Today a user can
+browse an isolated site but cannot move text across the boundary: pressing Ctrl+V forwards only the
+*keystroke* — the isolated page's clipboard is empty, so the site's paste gets nothing; and text
+copied inside the isolated page never reaches the user's local clipboard. That is the one glaring
+gap between "browsing through GlassGate" and "browsing natively." v5.0 closes it with a
+**transparent, bidirectional, plain-text clipboard bridge**: copy/paste through the gateway must be
+indistinguishable from a native web page.
 
-## The value proposition — reframed per red-team M2 (read this before scoping)
+## The value proposition (read this before scoping)
 
-**The durable wins are CLARITY and NO-FREEZE; the bandwidth win is CONDITIONAL, not headline.**
-CDP `Page.startScreencast` emits frames only on compositor repaint, so a static page already ≈ 1
-frame (source-level change-gating already exists — see `ROADMAP.md` "Future Optimizations"), a
-navigation changes ~100% of tiles, and the VP8 path *already* region-diffs for free via inter-frame
-P-frames. So per-tile hash-diffing yields real bandwidth savings **only on partial-repaint frames**
-(a small animated region forcing a full-frame CDP emit of which few tiles changed), measured against
-the WS-binary full-JPEG path. The two wins that hold regardless are (1) **crisp text** — the
-≤256-colour lossless classifier — and (2) **no VP8-style freeze** — independent tile updates with a
-bounded-staleness refresh. v4.0 is scoped and gated around clarity + no-freeze first; bandwidth is
-made explicitly falsifiable (P21, PERF-06), never assumed.
+**Transparent = native parity, gated only by the web platform's own rules.** The co-driver directive
+is explicit: there is **no meaningful difference** between copy/paste to a real web page and to
+GlassGate, so v5.0 adds **no invented friction** — no confirmation dialog, no opt-in-per-paste, no
+manual clipboard widget. The only gating is the browser's own (a user gesture on a secure context),
+because that is exactly what a native page is subject to. Policy/DLP is a **future milestone**; v5.0
+delivers the transparent bridge and a clean seam for that future policy layer, nothing more.
 
 ## Locked decisions (apply to the whole milestone)
 
-- **Coexisting transport, not a replace.** The tile transport is a new negotiated tier alongside
-  ws-base64 / ws-binary / WebRTC; the existing paths stay as fallbacks. Whether tile becomes the
-  **default** for document content is a **measured decision** (PERF-07), not assumed.
-- **Measure-first (locked v2.0 discipline).** The clarity/bandwidth/CPU wins are asserted from
-  KasmVNC's design, not yet measured on GlassGate content. The FIRST phase is a **throwaway
-  measurement PoC** with a numeric GO/NO-GO gate (Phase-11 precedent) that also measures **encode
-  CPU** (folded B2). No build past the gate without GO.
-- **Pure-Go, ships in BOTH build legs.** The tile Sink (decode + hash + PNG/JPEG encode) is pure-Go
-  and compiles + streams under both `cgo` and `CGO_ENABLED=0` — a real advantage over VP8/WebP (cgo).
-  Optional lossy WebP for tiles is cgo-only, behind a build tag, with a pure-Go JPEG fallback.
-- **Near-lossless capture for the tile path (folded B1).** The tile transport captures at
-  near-lossless quality (CDP `png` or JPEG q≈95–100) so the classifier and the lossless path see
-  crisp pixels — the current q70 JPEG capture is itself lossy and would defeat the clarity thesis.
+- **Bidirectional, plain text.** Both client→server (paste) and server→client (copy); `text/plain`
+  only. Rich-HTML clipboard, image clipboard, and DLP/content policy are **out of scope (future)**.
+- **Transparent, on by default.** Clipboard sync is enabled by default and gesture-driven; an
+  operator config toggle exists (default on) for parity with GlassGate's config-selectable posture
+  (transport/isolation/persistence), but there is **no per-transfer UI friction**.
+- **Pure-CDP / pure-Go mechanism — ships in BOTH build legs.** The bridge uses `Browser.setPermission`
+  + `Runtime.evaluate`(`navigator.clipboard.writeText`) + a **real Ctrl+V** (`Input.dispatchKeyEvent`)
+  for paste, and an injected in-page `copy`/`cut` hook (`Page.addScriptToEvaluateOnNewDocument` +
+  go-rod `page.Expose`) for copy. **No OS clipboard binary** (xclip/xsel/wl-copy — `wl-copy` is absent
+  on host anyway; they need a display, break headless + build-leg parity). Both `go build` and
+  `CGO_ENABLED=0 go build` compile and run it. (STACK.md, HIGH — empirically proven against headless
+  Chromium 149.0.7827.196.)
+- **Real paste, not `Input.insertText`.** `Input.insertText` fires an `input` event, NOT a `paste`
+  ClipboardEvent, so sites with paste handlers / rich editors / sanitizers break. The seed-clipboard +
+  real-Ctrl+V path fires the site's own `paste` handler with `isTrusted:true`. `insertText` is a
+  documented editable-field fallback only.
+- **Mechanism risk already retired ⇒ no measurement-spike phase.** Unlike v4.0 (unproven perf win →
+  measure-gate), the v5.0 mechanism is empirically confirmed; the milestone goes straight to build.
+  The remaining risk is *correctness discipline*, addressed by the phase structure.
 
 ## Milestone invariants (apply to every requirement)
 
-- **Invariant preservation.** The v1.0 + v2.0 + v3.0 safety invariants MUST survive the
-  tile-transport rework — **re-verified, not assumed**: single-writer WS (`-race`), no remote-page
-  HTML in the client DOM (UI-01), download quarantine (DL), SSRF guard (SEC-01),
-  `SetReadLimit(1<<20)`, WebRTC coexistence + WS fallback, session isolation + encrypted persistence.
-- **Bounded-staleness, not permanent-staleness (folded B3).** Because the diff baseline advances on
-  every *produced* frame while the capacity-1 latest-wins mailbox drops undelivered envelopes
-  invisibly, a naive dirty-tile transport leaves permanently-stale tiles after a drop. A **periodic
-  full-tile refresh** + per-attach baseline reset MUST bound staleness so the client canvas provably
-  converges — there is no single keyframe whose loss stalls the stream (no VP8-style PLI dependency).
-- **cgo-free fallback preserved.** Both build legs stay shippable (v2.0 CODEC-03/INV-01 not regressed).
+- **Invariant preservation, re-verified not assumed.** The v1.0–v4.0 safety invariants MUST survive
+  the clipboard channel: **single-writer WS** (`docs/ARCHITECTURE.md` invariant #1, `-race`), **SSRF
+  guard** (clipboard adds no navigation/fetch), **download quarantine** (clipboard is text-only +
+  bounded → not a file-exfil path), **session isolation** (clipboard + the injected hook are
+  per-session / per incognito `BrowserContext`; no cross-session leak, especially shared-mode),
+  **UI-01 no-target-HTML-in-client-DOM** (invariant #7 — the client writes received clipboard via
+  `writeText` only, never `innerHTML`/DOM), and **encrypted persistence** (clipboard text is
+  ephemeral — never captured into the store, never logged).
+- **Single writer.** The server→client copy push goes through `session.Send` (the write pump) — never
+  a second goroutine writing the socket.
+- **Wire budget.** Every clipboard payload obeys a hard size cap within the 1 MiB `SetReadLimit(1<<20)`
+  contract, in BOTH directions (the browser client sets no read limit — MAP.md finding O26-B — so the
+  server caps its push explicitly).
+- **Both build legs.** The pure-CDP mechanism compiles + runs under `cgo` and `CGO_ENABLED=0`.
+- **No echo.** Once both directions are live, a bidirectional cycle must not storm the WS — a copy
+  produces exactly one round-trip.
 
-## v4.0 Requirements
+## v5.0 Requirements
 
-### Measurement Gate (MEAS) — the throwaway Phase-21 spike
+### Clipboard Channel Foundation (CLIP) — Phase 27
 
-- [ ] **MEAS-01** *(folded M2: partial-repaint regime added)*: A throwaway measurement PoC captures
-  consecutive real CDP frames from a live page (bbc.com) in **four** regimes — **idle / scroll /
-  navigate / partial-repaint** (a small animated region: cursor/spinner/ticker) — under
-  **near-lossless capture** (CAP-01), tiles them (256×256, parameterized), hashes each, and reports
-  per regime **(a) % tiles changed per frame**, **(b) the ≤256-colour (lossless-eligible) vs
-  >256-colour split**, and **(c) changed-tile encoded bytes as a fraction of the full-frame JPEG**.
-  The bandwidth claim is falsifiable *here*: it holds only if partial-repaint changed-tile bytes are
-  materially below the full-frame baseline.
-- [ ] **MEAS-02** *(new, folded B2)*: The same throwaway harness measures, per regime and under
-  near-lossless capture, the genuinely-new **server CPU**: mandatory full-frame `jpeg`/`png` decode +
-  per-tile hash + changed-tile (re)encode CPU-ms/frame (p50/p95), stdlib PNG vs stdlib JPEG, via the
-  Phase-8 `perf/cpumsframe` helper (warm-up trim + percentiles), against the committed Phase-11
-  per-session CPU ceiling. A recorded numeric **GO/NO-GO `gate_result`**: GO requires the colour-split
-  favours lossless text, the partial-repaint bytes win, AND the p95 encode+decode+hash CPU ≤ the
-  Phase-11 ceiling. "Adjust" tunes tile-size/threshold/encoder; "NO-GO" re-scopes or stops the
-  milestone. (Numeric thresholds pinned at plan-time against the committed baseline/ceiling.)
+- [ ] **CLIP-01** *(additive control-message pair)*: A new pair of control messages rides the existing
+  forward-compatible envelope — `clipboard_paste{text}` (client→server) decoded in the
+  `internal/server/websocket.go` `readLoop`, and `clipboard_content{text}` (server→client) pushed via
+  `session.Send` through the single-writer write pump. Unknown-type tolerance is preserved (no protocol
+  version bump; the client `switch` already ignores unknown `type`s). C→S dispatch runs inline in the
+  read loop (never writes the socket); S→C serializes through the one pump goroutine (single-writer
+  invariant #1 preserved).
+- [ ] **CLIP-02** *(payload bound, both directions)*: A hard maximum clipboard payload size (pinned at
+  plan-time, ≤ the 1 MiB `SetReadLimit` budget) is enforced on BOTH directions — the client caps a
+  paste before sending so an oversize paste never trips the uplink read limit and drops the socket; the
+  server caps its `clipboard_content` push explicitly (the browser client has no read limit, O26-B).
+  Over-cap payloads truncate-with-marker or drop-with-log; they NEVER wedge the socket.
+- [ ] **CLIP-03** *(config toggle, default on)*: Clipboard sync is operator-controllable via a single
+  config/CLI knob (e.g. `clipboard.enabled`), **default true**, mirroring GlassGate's config-selectable
+  posture (transport/isolation/persistence). When disabled, no hook is injected, no permission granted,
+  no clipboard control message is honored — the v1–v4 no-clipboard posture is unchanged. There is **no
+  per-transfer UI** either way (the co-driver's transparency directive).
 
-### Near-Lossless Capture (CAP)
+### Local → Remote Paste (PASTE) — Phase 27
 
-- [ ] **CAP-01** *(new, folded B1)*: When the tile transport is active, the CDP screencast captures
-  at **near-lossless** quality (`Page.startScreencast` `format:png` or JPEG q≈95–100) so the tile Sink
-  decodes crisp pixels — the ≤256-colour classifier and the lossless PNG path are meaningless on the
-  current q70-JPEG-precompressed capture (DCT ringing recovers no crispness and inflates the tile
-  colour count, misrouting text to the lossy branch). Capture format is **coupled to the active
-  transport** (WS-binary keeps q70; tile gets near-lossless); the always-capture-near-lossless vs
-  switch-on-transport-swap tradeoff (extra in-process decode cost) is decided in discuss-phase-22.
+- [ ] **PASTE-01** *(client capture, gesture-driven)*: `web/client.js` captures the user's paste
+  gesture (the `paste` event and/or a Ctrl+V keydown), reads the local clipboard text via
+  `navigator.clipboard.readText()` (transient activation present by construction), and sends one
+  `clipboard_paste{text}` control message. It is **event-driven only — never polling**. It asserts
+  `window.isSecureContext` + `navigator.clipboard` presence at bridge init and degrades **loudly** (a
+  logged status), never silently; every clipboard promise rejection is handled.
+- [ ] **PASTE-02** *(server injects a REAL paste)*: On `clipboard_paste`, the server (via a new
+  `Session.ClipboardPaste(text)` mirroring `Session.Input`, nil-/closed-page-safe, never touching the
+  socket) (1) grants the session's browser context `clipboard-read`+`clipboard-write` once via
+  `Browser.setPermission` **scoped to the session's `BrowserContextID`** (mirror
+  `internal/browser/downloads.go` `downloadBehaviorCtx`), (2) seeds the page clipboard via
+  `Runtime.evaluate`→`navigator.clipboard.writeText(text)`, then (3) dispatches a **real Ctrl+V** via
+  `Input.dispatchKeyEvent` so the target site's own `paste` handler fires with `isTrusted:true` and the
+  correct `clipboardData`. `Input.insertText` is the documented fallback (fires `input`, not `paste`).
+  Verified against a paste-intercepting target (contenteditable / SPA), not only a plain `<input>`.
 
-### Tile Transport Core (TILE)
+### Remote → Local Copy (COPY) — Phase 28
 
-- [ ] **TILE-01** *(dirty-tile diff; folded M1 + m1)*: A new `FrameSink` decodes each CDP frame once,
-  splits it into fixed tiles, hashes each tile (**≥64-bit**, e.g. stdlib `hash/fnv` FNV-1a — no new
-  dep; collision = a silently-stale tile, so the hash width is justified against tiles-per-session and
-  covered by an adversarial same-region/different-content test), diffs against the **previous-frame
-  tile-hash baseline**, and (re)encodes + emits ONLY changed tiles. The **diff baseline is
-  per-sink-instance and reset on construction/attach** (NOT per-session) so a freshly-(re)connected
-  client — whose canvas is blank — receives a full-tile frame, never a partial one; an **empty
-  baseline ⇒ all tiles dirty** (natural keyframe-equivalent). The Sink implements the existing
-  `keyframeForcer` seam so connect/reconnect/resize force a full-tile frame.
-- [ ] **TILE-02** *(content classification — the clarity fix)*: Each changed tile is classified by
-  unique-colour count with an early-exit at 256: **≤256 colours → lossless** (stdlib `image/png`,
-  crisp text/UI); **>256 colours → lossy** (JPEG/WebP q~70, photos). Body text (few colours per tile
-  under near-lossless capture) → always lossless. This one threshold is the entire text-clarity
-  mechanism (source-verified from KasmVNC `EncodeManagerBPP.cxx`). Operates on the CAP-01
-  near-lossless pixels.
-- [ ] **TILE-03** *(dedup cache, bounded)*: A **per-session** content-addressed dedup cache
-  (tile-hash → last-encoded bytes) reuses encoded bytes for recurring content (scroll-back, toolbars);
-  the hash does double duty (change-detect + cache key). The cache is **memory-bounded** (documented
-  cap / LRU eviction) so a long session cannot grow it without limit. (Distinct from the per-attach
-  diff baseline of TILE-01 — content-addressed bytes are safe to share across attaches; the baseline
-  is not.)
-- [ ] **TILE-04** *(pure-Go, both legs; folded M6)*: The tile Sink uses a **new decoded-image →
-  bytes** encode path (NOT `codec.Transform`, which is whole-frame-`[]byte`-in and cannot encode a
-  decoded sub-image): lossless via stdlib `image/png`, lossy via stdlib `image/jpeg` — both pure-Go,
-  identical in both legs. Optional lossy WebP for tiles is cgo-only behind a `//go:build cgo` file
-  mirroring the existing `codec_webp.go`/`codec_nowebp.go` split, with the stdlib JPEG path as the
-  cgo-free fallback. Both build legs (default + `CGO_ENABLED=0`) compile and stream the tile transport.
+- [ ] **COPY-01** *(per-session in-page copy/cut hook → push)*: The server injects, **per session /
+  per incognito `BrowserContext`**, a capture-phase `copy`/`cut` listener via
+  `Page.addScriptToEvaluateOnNewDocument` + a go-rod `page.Expose` JS→Go binding. On a user copy it
+  reads the selected text — `getSelection().toString()` for DOM selections, and
+  `activeElement.value[selectionStart..selectionEnd]` for `<input>`/`<textarea>` (per the STACK.md
+  text-field note) — and forwards it to Go, which pushes one `clipboard_content{text}` via
+  `session.Send`. **No `readText` polling.** The binding + injected script are session-scoped so no
+  session can observe another's clipboard (session-isolation invariant).
+- [ ] **COPY-02** *(client writes the local clipboard)*: On `clipboard_content`, `web/client.js` writes
+  the text to the local OS clipboard via `navigator.clipboard.writeText()`. If the write rejects because
+  the document is not focused, it queues the last value and retries on the next `focus`/`visibilitychange`
+  (never drops silently). The received text is treated as an **opaque string written via `writeText`
+  only — never `innerHTML`/DOM insertion** (UI-01). Verified that copied text reaches the real OS
+  clipboard (paste into a native app), not just a client JS variable.
 
-### Wire Format, Client Compositor & Negotiation (WIRE)
+### Bidirectional Hardening: Normalization & Echo Suppression (NORM) — Phase 29
 
-- [ ] **WIRE-01** *(per-frame N-tile envelope)*: The Phase-9 binary envelope carries a per-frame set
-  of tile updates as **ONE** `FrameEnvelope{Meta,Payload}` per produced frame — `Meta` = a JSON
-  manifest of N tile rects (x,y,w,h) + format + per-tile byte offset/length; `Payload` = the
-  length-framed concatenation of the N tile byte blobs. This fits the current `{Meta,Payload}` mailbox
-  shape with **no seam/pump change** and preserves the write pump's back-to-back `MessageText` +
-  `MessageBinary` emission; latest-wins drops a whole frame's tiles **atomically**, never mid-frame.
-  `SetReadLimit(1<<20)` preserved.
-- [ ] **WIRE-02** *(client compositor; folded m2)*: `web/client.js` composites each decoded tile onto
-  the `<canvas>` at its (x,y) offset (partial redraws), leaving unchanged regions intact. The canvas
-  backing store is pinned to the **server frame dimensions 1:1** for the tile path (tile offsets are
-  raw device coordinates); a viewport **resize** invalidates all offsets and forces a full-tile frame
-  (via the WIRE-05 / `keyframeForcer` mechanism). **UI-01 holds — tiles are decoded images only, never
-  remote HTML/DOM.**
-- [ ] **WIRE-03** *(negotiation)*: The tile transport is advertised in the `caps` handshake as a new
-  coexisting tier; the client selects it (like ws-binary today); transport mode is config/CLI-
-  selectable. It sits in the fallback chain (tile → ws-binary → ws-base64; WebRTC reserved for
-  detected video). A forced fallback still streams. Whether tile REPLACES ws-binary as the default is
-  DEFERRED to the PERF-07 measured decision.
-- [ ] **WIRE-04** *(latest-wins whole-frame atomicity)*: Latest-wins ordering guarantees a stale
-  tile-frame never lands after a newer one and corrupts the canvas; a dropped intermediate frame's
-  tiles are reconciled by the next delivered frame **within the WIRE-05 refresh bound** (the server
-  has no per-frame delivery feedback, so convergence is guaranteed by the refresh, not by the drop
-  alone — see WIRE-05).
-- [ ] **WIRE-05** *(bounded staleness / periodic full-tile refresh; new, folded B3)*: Because the
-  diff baseline advances on every produced frame while the mailbox drops undelivered envelopes
-  invisibly, the Sink emits a **full-tile (keyframe-equivalent) refresh every N frames / T seconds**
-  (config-tunable) and resets the diff baseline, so staleness from any drop self-heals within the
-  refresh interval. There is no single keyframe whose loss stalls the stream. Falsifiably verified:
-  under `netem` loss/slowdown that forces mailbox drops, the canvas reconciles to pixel-correct within
-  the refresh interval (PERF-06 drop-convergence test). *(Design alternative for discuss: a
-  delivery-aware baseline that only advances on drained frames — evaluated vs the simpler periodic
-  refresh.)*
+- [ ] **NORM-01** *(text normalization & bounds)*: Clipboard text is normalized on the wire — canonical
+  **LF** line endings (no CRLF doubling across the Windows-client/Linux-Chromium boundary), **UTF-8
+  rune-safe** end-to-end (never byte-slice for truncation; truncate on rune boundaries), an **empty
+  clipboard is a no-op** (never send `""`, never overwrite the other side with empty), and embedded
+  NUL/control characters are handled defensively. The CLIP-02 size cap is enforced here as the
+  truncation point.
+- [ ] **NORM-02** *(echo/loop suppression)*: With both directions live, a per-session **last-synced
+  value** (hashed) per direction + an **origin tag** suppress a sync whose payload equals the value just
+  pushed/received, so a server→client write the client re-observes does not bounce back — a single user
+  copy produces **exactly one round-trip**, no echo storm, no idle-CPU climb. Read-back-your-own-write is
+  never treated as new remote content.
 
-### Adaptive Video-Mode Switch (ADAPT)
+### Invariant Re-verification & Security Gate (INV, continuing the series → 07/08) — Phase 30
 
-- [ ] **ADAPT-01** *(video-mode switch; folded M4)*: On detected sustained near-cap frame production
-  over a large changed-tile area (real video playback), hand off to the existing VP8/WebRTC path;
-  revert to tile mode when motion settles. **Hysteresis** (enter/exit time+area thresholds, KasmVNC
-  `enter/exit_video_encoding_mode`) prevents flapping. Reuses `internal/metrics` produced-FPS + the
-  TILE-01 changed-tile-area signal. **On `webrtc.ErrAtCapacity`** (the concurrent-session cap is full)
-  the session **stays on tile** (degraded video, documented) — no failure, no flap; the state machine
-  treats "WebRTC unavailable" as a stable state.
-
-### Measured Comparison & Default Decision (PERF, continuing v2.0's series)
-
-- [ ] **PERF-06** *(folded M2/m3 + B3)*: On the `docs/benches.md` fixed-workload methodology, the tile
-  transport is measured head-to-head vs ws-binary vs WebRTC across the four regimes: per-frame
-  **bytes** (via `netem`; the tile-vs-WebRTC bytes comparison is reported honestly — tile may lose
-  bytes to VP8 while winning clarity), server **encode+hash CPU**, **worst-case** client
-  decode+composite CPU (navigate / all-tiles fan-out), **text clarity** (SSIM at matched content), the
-  **navigation latency** + the **no-freeze drop-convergence test** (canvas reconciles within the
-  refresh bound under forced loss). Numbers committed as a baseline record.
-- [ ] **PERF-07** *(folded M5: numeric decision)*: A documented, evidence-backed **default-transport
-  decision** (`gate_result`/`decision`) with **explicit numeric criteria**: tile becomes the default
-  for document content iff it matches/beats ws-binary SSIM by ≥ε, wins partial-repaint bytes by ≥Z%,
-  passes the no-freeze convergence test under ≥W% `netem` loss, and stays within the Phase-11 CPU
-  ceiling — else it ships as a selectable non-default coexisting tier. If the default changes, a new
-  committed baseline is captured (v2.0 measure-first discipline). (ε/Z/W pinned at plan-time against
-  the committed baseline.)
-
-### Invariant Re-verification & Leak Audit (INV, continuing the series → 05/06)
-
-- [ ] **INV-05**: All v1.0 + v2.0 + v3.0 safety invariants are **re-verified** to survive the
-  tile-transport rework — single-writer WS (`-race`), no remote HTML in the client DOM (UI-01),
-  download quarantine (DL), SSRF guard (SEC-01), `SetReadLimit(1<<20)`, WebRTC coexistence + WS
-  fallback, session isolation + encrypted persistence — exercised under the tile path; both build legs
-  (default + `CGO_ENABLED=0`) compile and stream.
-- [ ] **INV-06** *(folded M1)*: A **leak audit** (pprof + pgrep) after many sessions on the tile
-  transport confirms goroutine, Chromium-process, DB-handle, and the **per-session dedup cache**
-  (bounded) + **per-attach diff baseline** (cleared on teardown/attach) return to baseline / stay
-  bounded across all **six** teardown triggers (idle/absolute/grace/disconnect/explicit/crash), with
-  **no regression** in the SPEC §20 MVP acceptance criteria.
+- [ ] **INV-07** *(isolation regression under clipboard)*: All v1.0–v4.0 safety invariants are
+  **re-verified** to survive the clipboard channel, exercised with clipboard active: single-writer WS
+  (`-race`), SSRF guard, download quarantine (clipboard proven text-only + size-capped → not a file-exfil
+  path), **session isolation** (a cross-session test proves session A cannot read session B's clipboard,
+  including shared-mode incognito contexts; the hook/permission are per-context), UI-01 (client writes
+  clipboard via `writeText` only), and encrypted persistence unchanged (clipboard text never
+  captured/restored, never logged). **Both build legs** (`go build` + `CGO_ENABLED=0 go build`) compile
+  and run the clipboard path. No regression in the SPEC §20 MVP acceptance criteria.
+- [ ] **INV-08** *(security posture + accepted residual)*: The security review records the **pastejacking
+  residual** as a **conscious accepted risk** in `.planning/MILESTONE-SECURITY-REVIEW.md`: a malicious
+  isolated page can place a payload on the user's local clipboard on copy, but this is **native-equivalent**
+  (any real tab can `writeText` on a copy gesture) and constrained to the minimum blast radius — `text/plain`
+  **only** (never rich formats that hide payloads), size-capped (CLIP-02), and **session-scoped clipboard
+  event logging** (direction + size, **NOT content**) provides the seam the future DLP milestone attaches to.
+  It is a documented decision, not a gap; DLP/content policy is explicitly deferred.
 
 ## Future Requirements (Deferred)
 
-- [ ] **Dynamic per-region quality** (KasmVNC `updateQualities`: score/16 decay, 5s idle drop) —
-  frequently-repainting regions downgraded, static regions full-quality. *(Was ADAPT-01 in the draft;
-  deferred to v4.1 per red-team M3 — a bandwidth optimization on the lossy path, marginal to v4.0's
-  clarity+no-freeze thesis; the TILE-02 classifier is the primary clarity mechanism.)*
-- [ ] **Downscale-then-high-quality** encode lever (KasmVNC `scaledpb`/`scaledrect`) — orthogonal
-  bandwidth/quality knob.
-- [ ] Delivery-aware diff baseline (advance only on drained frames) as a refinement of WIRE-05's
-  periodic refresh.
-- [ ] xxhash (or similar) tile hashing if FNV-1a collision headroom proves insufficient at scale.
-- [ ] Carried v1/v2/v3 debt (SPEC §22): SSRF rebinding TOCTOU · WS Origin check · WebRTC ICE local-IP
-  disclosure + UDP egress · PLI-flood rate limiting · live Chromium-crash watcher · off-host/KMS key
-  mgmt · real auth/accounts · sessionStorage/IndexedDB persistence.
+- [ ] **DLP / clipboard content policy + audit** — inspect/allow/block clipboard payloads by policy; the
+  home for the pastejacking residual (INV-08). Changes the transparent contract → its own milestone.
+- [ ] **Rich-HTML clipboard** (`text/html`) — sanitization/XSS surface + payload size + DLP entanglement.
+- [ ] **Image clipboard** (`ClipboardItem` / `image/png`) — binary payloads, activation quirks.
+- [ ] **Manual clipboard widget fallback** — a degraded path for a real non-Chromium / permission-denied
+  client (Guacamole/Kasm-style), only if such a client appears; conflicts with the transparent bar as the
+  primary path, so fallback-only.
+- [ ] **Idle re-sync on window focus** — only if event-driven sync proves insufficient in practice.
+- [ ] Carried v1–v4 debt (SPEC §22): SSRF rebinding TOCTOU · WS Origin check · WebRTC ICE local-IP
+  disclosure + UDP egress · PLI-flood rate limiting · live Chromium-crash watcher · off-host/KMS key mgmt ·
+  real auth/accounts · sessionStorage/IndexedDB persistence · shared-mode crash blast radius · O26-B
+  chunked-manifest full-frame tile bound.
 
 ## Out of Scope
 
-- **Dynamic per-region quality + downscale lever** — deferred to v4.1 (see Future Requirements).
-- **Replacing WebRTC/VP8** — v4.0 RESERVES VP8/WebRTC for detected video (ADAPT-01); it does not
-  remove the WebRTC path. The keyframe-on-navigation fix (v3.0-era, uncommitted) improves the current
-  WebRTC path independently.
-- **Removing the ws-binary / ws-base64 fallbacks** — coexisting tiers; tile is added, nothing removed.
-- **A raw-framebuffer / dirty-rect capture path** — CDP gives full frames only; "dirty" is
-  reconstructed server-side by design.
-- **Client-side remote HTML/DOM rendering** — UI-01 stands; tiles are images only.
-- All v1.0 + v2.0 + v3.0 out-of-scope items remain out of scope (container/microVM isolation, DLP,
-  audio, upload passthrough, clustering, admin UI, accounts — SPEC §3, §22).
+- **DLP / clipboard content inspection / policy** — v5.0 is intentionally transparent; policy is a future
+  milestone (see Future Requirements). The pastejacking residual is consciously accepted (INV-08).
+- **Rich-HTML and image clipboard** — plain `text/plain` only in v5.0.
+- **Confirmation dialogs / per-paste opt-in / manual clipboard widget as the primary path** — violates the
+  transparency directive; the web platform's own gesture/secure-context gating is the only gate.
+- **Background/polling clipboard sync** — event-driven (real copy/paste gesture) only.
+- **OS-clipboard bridging (xclip/xsel/wl-copy) / headed Chromium for clipboard** — the pure-CDP mechanism
+  makes them unnecessary and they break headless + build-leg parity.
+- All v1.0–v4.0 out-of-scope items remain out of scope (container/microVM isolation, audio, upload
+  passthrough, download release-to-client, multi-tab UI, clustering, admin UI, real accounts — SPEC §3, §22).
 
 ## Traceability
 
-Requirement → phase mapping (from `.planning/ROADMAP.md`). Every v4.0 requirement maps to exactly
-one phase.
+Requirement → phase mapping (from `.planning/ROADMAP.md`). Every v5.0 requirement maps to exactly one phase.
 
 | REQ-ID | Phase |
 | ------ | ----- |
-| MEAS-01 | Phase 21 — Tile-Transport Measurement Gate |
-| MEAS-02 | Phase 21 — Tile-Transport Measurement Gate |
-| CAP-01 | Phase 22 — Tile Sink Core |
-| TILE-01 | Phase 22 — Tile Sink Core |
-| TILE-02 | Phase 22 — Tile Sink Core |
-| TILE-03 | Phase 22 — Tile Sink Core |
-| TILE-04 | Phase 22 — Tile Sink Core |
-| WIRE-01 | Phase 23 — Wire Format, Client Compositor & Negotiation |
-| WIRE-02 | Phase 23 — Wire Format, Client Compositor & Negotiation |
-| WIRE-03 | Phase 23 — Wire Format, Client Compositor & Negotiation |
-| WIRE-04 | Phase 23 — Wire Format, Client Compositor & Negotiation |
-| WIRE-05 | Phase 23 — Wire Format, Client Compositor & Negotiation |
-| ADAPT-01 | Phase 24 — Adaptive Video-Mode Switch |
-| PERF-06 | Phase 25 — Measured Comparison & Default Decision |
-| PERF-07 | Phase 25 — Measured Comparison & Default Decision |
-| INV-05 | Phase 26 — Invariant Re-verification & Leak Audit |
-| INV-06 | Phase 26 — Invariant Re-verification & Leak Audit |
+| CLIP-01 | Phase 27 — Clipboard Channel + Local→Remote Paste |
+| CLIP-02 | Phase 27 — Clipboard Channel + Local→Remote Paste |
+| CLIP-03 | Phase 27 — Clipboard Channel + Local→Remote Paste |
+| PASTE-01 | Phase 27 — Clipboard Channel + Local→Remote Paste |
+| PASTE-02 | Phase 27 — Clipboard Channel + Local→Remote Paste |
+| COPY-01 | Phase 28 — Remote→Local Copy |
+| COPY-02 | Phase 28 — Remote→Local Copy |
+| NORM-01 | Phase 29 — Bidirectional Hardening (Normalization & Echo) |
+| NORM-02 | Phase 29 — Bidirectional Hardening (Normalization & Echo) |
+| INV-07 | Phase 30 — Isolation Regression & Security Gate |
+| INV-08 | Phase 30 — Isolation Regression & Security Gate |
