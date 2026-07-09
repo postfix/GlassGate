@@ -152,6 +152,15 @@ type StreamingConfig struct {
 	// Transport is "tile". Validated at Load (>= 0).
 	TileRefreshInterval Duration `yaml:"tile_refresh_interval"`
 
+	// DomResnapshotInterval forces a periodic full rrweb re-snapshot every T on
+	// the EXPERIMENTAL Phase-31 "dom" transport (REL-01 self-heal): because the
+	// control mailbox is lossy, a silently-dropped mutation permanently desyncs
+	// the reconstructed mirror, so a full re-snapshot re-syncs the client within
+	// one interval (the tile WIRE-05 self-heal discipline applied to DOM). 0 uses
+	// the producer default (5s). Ignored unless Transport is "dom". THROWAWAY
+	// spike knob — the DOM tier is opt-in and branch-isolated for the gate.
+	DomResnapshotInterval Duration `yaml:"dom_resnapshot_interval"`
+
 	// --- Adaptive video-mode switch (ADAPT-01, Phase 24) ------------------------
 	// When Transport is "tile" AND WebRTC is enabled, a per-session detector hands
 	// the session off from the tile transport to WebRTC/VP8 on detected video
@@ -309,7 +318,11 @@ func Defaults() Config {
 			// whichever comes first, so a dropped frame's staleness self-heals
 			// within ~2s at 15fps. 2s mirrors the WebRTC keyframe interval.
 			TileRefreshFrames:   60,
-			TileRefreshInterval: Duration(2 * time.Second),
+			TileRefreshInterval:   Duration(2 * time.Second),
+			// EXPERIMENTAL Phase-31 DOM transport (--transport dom): periodic full
+			// rrweb re-snapshot cadence for REL-01 self-heal. Inert on every pixel
+			// transport.
+			DomResnapshotInterval: Duration(5 * time.Second),
 			// Adaptive video-mode switch (ADAPT-01): hysteresis thresholds + dwell.
 			// Enter on sustained near-cap FPS AND large changed-area; exit once
 			// motion settles. Defaults tuned for the 15fps cap + Phase-21 regimes.
@@ -389,7 +402,7 @@ func Load(args []string) (Config, error) {
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 	metricsEnabled := fs.Bool("metrics", false, "enable per-session performance metrics (/debug/metrics endpoint + session-end summary log)")
-	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", "ws-base64", or "tile"`)
+	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", "ws-base64", "tile", or "dom" (dom = EXPERIMENTAL Phase-31 DOM-transport spike)`)
 	codecFlag := fs.String("codec", "", `frame codec: "jpeg" or "webp" (webp requires a cgo build)`)
 	quality := fs.Int("quality", 0, "encoder quality 1..100 (drives both CDP JPEG and WebP)")
 	maxFPS := fs.Int("max-fps", 0, "max delivered frames per second (0 = no cap)")
@@ -493,9 +506,9 @@ func Load(args []string) (Config, error) {
 	// rather than silently degrading — a mistyped --transport should not
 	// quietly fall back to auto.
 	switch cfg.Streaming.Transport {
-	case "auto", "ws-binary", "ws-base64", "tile":
+	case "auto", "ws-binary", "ws-base64", "tile", "dom":
 	default:
-		return Config{}, fmt.Errorf("invalid streaming.transport %q: want auto, ws-binary, ws-base64, or tile", cfg.Streaming.Transport)
+		return Config{}, fmt.Errorf("invalid streaming.transport %q: want auto, ws-binary, ws-base64, tile, or dom", cfg.Streaming.Transport)
 	}
 
 	// Validate the tile transport knobs after all overlays, same fail-loud

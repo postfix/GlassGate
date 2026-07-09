@@ -5,5 +5,5 @@ package web
 
 import "embed"
 
-//go:embed index.html browser.html client.js style.css debug.html
+//go:embed index.html browser.html client.js dom-client.js style.css debug.html vendor/rrweb/record.min.js vendor/rrweb/replay.min.js vendor/rrweb/replay.min.css
 var FS embed.FS

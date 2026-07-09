@@ -206,6 +206,19 @@
       case "video_mode":
         handleVideoMode(msg);
         break;
+      case "dom_snapshot":
+        // EXPERIMENTAL Phase-31 DOM transport: this text control message is the
+        // meta for the MessageBinary payload (the serialized [Meta,FullSnapshot]
+        // group) the pump sends immediately after. Stash it so handleBinaryFrame
+        // pairs the binary body with it — the same {meta,payload} pattern the
+        // ws-binary/tile sinks use.
+        stashDomSnapshot(msg, arrival);
+        break;
+      case "dom_mutation":
+        // Incremental rrweb event (mutation/input/scroll/…) → feed the live
+        // Replayer. No-op if the dom glue is absent (a non-dom client).
+        if (window.__ggDomClient) window.__ggDomClient.mutation(msg);
+        break;
       case "clipboard_content":
         // Remote->local copy (COPY-02): the isolated page pushed copied text;
         // write it to the LOCAL clipboard. Gated on caps.clipboard inside the
@@ -285,6 +298,17 @@
     // else base64 (the always-working fallback). Forward-compatible — unknown
     // caps keys (future codecs) are ignored, never a hard-fail.
     const pref = (window.__ggConfig && window.__ggConfig.transport) || "auto";
+    // EXPERIMENTAL Phase-31 DOM transport (v6.0): FIRST rung, before the pixel
+    // chain. When the server advertises dom AND the operator configured it AND
+    // the dom glue loaded, hand rendering to the sandboxed-iframe rrweb rebuild
+    // and return — the canvas/webrtc pixel rungs are skipped (dom is a forced,
+    // pixel-exclusive transport). If dom is advertised but the glue is missing,
+    // fall through to the pixel rungs (graceful degrade).
+    if (msg.dom === true && pref === "dom" && window.__ggDomClient) {
+      window.__ggTransport = "dom";
+      window.__ggDomClient.start();
+      return;
+    }
     if (msg.tile === true && pref === "tile") {
       // Dirty-tile transport (WIRE-03): tile_frame messages composite decoded
       // tiles onto the canvas. A forced-tile server already installed the tile
@@ -546,6 +570,18 @@
     };
   }
 
+  // stashDomSnapshot stashes a dom_snapshot meta (EXPERIMENTAL Phase-31). Its
+  // MessageBinary payload — the serialized [Meta,FullSnapshot] event group —
+  // follows and is applied to the live Replayer in handleBinaryFrame.
+  function stashDomSnapshot(msg, arrival) {
+    pendingBinary = {
+      kind: "dom_snapshot",
+      seq: typeof msg.seq === "number" ? msg.seq : -1,
+      ts: typeof msg.ts === "number" ? msg.ts : 0,
+      arrival: arrival,
+    };
+  }
+
   // handleBinaryFrame routes the MessageBinary payload to the compositor for the
   // meta that preceded it: a tile_frame → compositeTileFrame, a frame_meta →
   // drawBinaryFrame. Orphan binary (no pending meta) is dropped defensively.
@@ -557,6 +593,10 @@
     }
     if (p.kind === "tile") {
       compositeTileFrame(p, buf);
+    } else if (p.kind === "dom_snapshot") {
+      // EXPERIMENTAL Phase-31 DOM transport: decode the serialized snapshot and
+      // feed the sandboxed-iframe rrweb rebuild. No-op if the glue is absent.
+      if (window.__ggDomClient) window.__ggDomClient.applySnapshot(buf, p);
     } else {
       drawBinaryFrame(p, buf);
     }

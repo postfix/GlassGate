@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/postfix/GlassGate/internal/browser"
+	"github.com/postfix/GlassGate/internal/dom"
 	"github.com/postfix/GlassGate/internal/input"
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/session"
@@ -48,6 +49,15 @@ type caps struct {
 	// under the default shared isolation. A conformant client gates ALL local-
 	// clipboard access on this flag (folded MINOR-3 / D-27-clip04-fork Option 1).
 	Clipboard bool `json:"clipboard"`
+	// Dom advertises the EXPERIMENTAL Phase-31 (v6.0) DOM-transport tier: the
+	// server serializes the page's DOM via rrweb-record and streams inert
+	// snapshots+mutations for a sandboxed-iframe client rebuild, instead of pixel
+	// frames. Additive/forward-compatible (an older client ignores it). It is a
+	// FORCED transport (no per-frame coexistence with a pixel Sink), advertised
+	// true only when the operator selected --transport dom and the session has a
+	// page. A dom-configured client selects it via select_transport{mode:"dom"};
+	// under any pixel transport this stays false and the client's dom rung no-ops.
+	Dom bool `json:"dom"`
 }
 
 // handleWS upgrades the connection for a known session and runs the two
@@ -113,6 +123,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		Tile:      true,
 		WebRTC:    s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
 		Clipboard: s.cfg.ClipboardEffective(),
+		// EXPERIMENTAL Phase-31 DOM transport (forced only, opt-in): advertised
+		// when the operator selected --transport dom and the session has a page.
+		Dom: s.cfg.Streaming.Transport == "dom" && sess.Page != nil,
 	})
 
 	// Resolve the active screencast Sink from the negotiated transport mode (T3),
@@ -133,6 +146,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	case "tile":
 		tileSink = s.newTileSink(sess)
 		sess.SetSink(tileSink)
+	case "dom":
+		// EXPERIMENTAL Phase-31 DOM transport: NO pixel Sink. The DOM producer
+		// (dom.Start, below) is a distinct producer that enqueues rrweb
+		// snapshots/mutations directly onto the transport-agnostic mailbox; it
+		// does NOT implement FrameSink and does NOT drive the CDP screencast.
 	default:
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 	}
@@ -163,7 +181,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		// navigate to the start URL (kiosk mode, SPEC §2). Starting the cast
 		// before navigation ensures the frame-ack loop is running when the
 		// navigation triggers repaints — frames flow from the first paint.
-		if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+		if s.cfg.Streaming.Transport == "dom" {
+			// EXPERIMENTAL Phase-31 DOM producer: inject rrweb-record and stream
+			// serialized DOM + mutations onto the mailbox INSTEAD of the CDP
+			// screencast. Reuses the SetStreamStop teardown seam (invoked by
+			// Manager.Close before the browser is killed, exactly like the
+			// screencast + copy-hook stops). Register the producer stats under the
+			// session id for the gate harness (throwaway measurement plumbing).
+			if stop, stats, err := dom.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+				s.log.Error("dom producer start failed", slog.String("session_id", id), slog.String("err", err.Error()))
+			} else {
+				dom.RegisterStats(sess.ID, stats)
+				sess.SetStreamStop(stop)
+			}
+		} else if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
 			s.log.Error("screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
 		} else {
 			sess.SetStreamStop(stop)
