@@ -36,26 +36,41 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired)
+## Current Milestone: v5.0 Transparent Clipboard Sync
 
-**Goal:** Add a new coexisting **adaptive tile transport** — content-classified, dirty-rectangle
-tile encoding — as the primary path for document/desktop content, giving crisp text (a per-tile
-≤256-colour lossless/lossy classifier) and no-freeze navigation (independent tile updates, no
-VP8-style keyframe dependency), while reserving VP8/WebRTC for detected video. Pure-Go → ships in
-both build legs. Measure-first: a throwaway gate must GO before build.
+**Goal:** Add **transparent, bidirectional, plain-text clipboard sync** so copy/paste through
+GlassGate is indistinguishable from a native web page. GlassGate is an **access gateway**: clipboard
+is expected user-intent data flow, gated only by the web platform's own rules (user gesture + secure
+context), never invented friction. Pure-CDP / pure-Go → ships in both build legs.
 
 **Target features:**
-- Dirty-tile updates: decode each CDP frame, tile + hash it, send only changed tiles (server-side
-  reconstruction of the "dirty" signal CDP does not provide).
-- Per-tile content classification: ≤256 colours → lossless PNG (crisp text); else → lossy JPEG/WebP.
-- Near-lossless capture for the tile path (the current q70 JPEG capture would defeat the clarity win).
-- Bounded-staleness periodic full-tile refresh (no keyframe stall) + per-attach baseline.
-- Adaptive video-mode switch: hand off to WebRTC/VP8 on detected sustained motion, revert on settle.
-- Measured comparison vs ws-binary/WebRTC → a numeric default-transport decision; invariants + leak audit.
+- Local→remote paste: local clipboard text seeds the isolated page + a **real, dedicated Ctrl+V**
+  fires the site's own `paste` handler (`isTrusted`) — not `Input.insertText`, not the printable-key helper.
+- Remote→local copy: a per-session in-page `copy`/`cut` **+ `writeText`** hook forwards the selection
+  over the single-writer pump; the client writes the local OS clipboard.
+- Transparent UX: on by default, no dialogs; the client is the **sole paste driver** (suppresses the
+  forwarded Ctrl+V, never Ctrl+C).
+- Correctness guardrails: LF / UTF-8-rune-safe / empty-no-op normalization, a one-shot self-echo guard,
+  a bounded wire payload, and re-verification that clipboard preserves every v1–v4 invariant.
+- Shared-mode clipboard-buffer isolation verified (CLIP-04 pre-build gate); DLP / rich / image = future.
 
-**Status:** Decomposed 2026-07-07 (phases 21–26, 17 requirements) — an independent roadmap red-team
-pre-mortem (3 BLOCKER + 6 MAJOR + 4 MINOR) is folded. See `REQUIREMENTS.md` + `ROADMAP.md`. Awaiting
-co-driver approval + discuss-phase-21.
+**Status:** Decomposed 2026-07-09 (phases 27–30, 12 requirements) — an independent roadmap red-team
+pre-mortem (2 BLOCKER + 4 MAJOR + 4 MINOR) is folded (`gate_result G-v5.0-roadmap-redteam`). See
+`REQUIREMENTS.md` + `ROADMAP.md`. **Co-driver approved 2026-07-09; entering autonomous phase execution.**
+
+## Shipped Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) (2026-07-08)
+
+**Goal:** A coexisting **adaptive tile transport** — content-classified dirty-rectangle tile encoding —
+as the primary path for document content (crisp text, no-freeze), reserving VP8/WebRTC for detected
+video; pure-Go, both build legs.
+
+**Delivered:** dirty-tile `FrameSink` (decode→tile→hash→diff→classify→encode changed tiles, bounded
+dedup cache), ≤256-colour lossless/lossy classifier, near-lossless capture, per-frame N-tile envelope
+plus canvas partial-redraw compositor + `caps` negotiation, bounded-staleness periodic refresh,
+adaptive tile↔WebRTC video-mode hand-off (hysteresis, cap-aware), a measured default-transport
+decision, and the v1–v3 invariants re-verified + six-trigger leak audit under the tile path.
+Requirements: MEAS/CAP/TILE/WIRE/ADAPT/PERF/INV, 17 of 17 met. One accepted v4.1 tracked debt (O26-B
+full-frame envelope > 1 MiB at ≥1440p). See `MILESTONES.md`, `MILESTONE-AUDIT.md`.
 
 ## Shipped Milestone: v3.0 Session Persistence via Isolated Contexts (2026-07-07)
 
@@ -98,7 +113,8 @@ Requirements: `REQUIREMENTS.md` (ISO / STATE / STORE / PSEC / INV), 18 of 18 met
 See `MILESTONES.md`, `MILESTONE-AUDIT.md`, `docs/persistence-threat-model.md`.
 
 **Shipped:** v1.0 POC (2026-07-05) · v2.0 Streaming Performance & WebRTC (2026-07-06) ·
-v3.0 Session Persistence via Isolated Contexts (2026-07-07). See `MILESTONES.md`.
+v3.0 Session Persistence via Isolated Contexts (2026-07-07) · v4.0 Adaptive Tile Streaming (2026-07-08).
+See `MILESTONES.md`.
 
 ## Requirements
 
@@ -123,13 +139,19 @@ tracking, cookie + per-origin-localStorage capture/restore, an encrypted (AES-25
 SQLite store keyed by an opaque restore token (persistence off by default), a persistence threat
 model, and the v1.0/v2.0 invariants re-verified across the rework (both build legs, `-race`).
 
+All **17 v4.0 requirements** (MEAS-01..02, CAP-01, TILE-01..04, WIRE-01..05, ADAPT-01, PERF-06..07,
+INV-05..06) shipped + verified in **v4.0** (2026-07-08): the adaptive tile transport (dirty-tile
+classifier + compositor + negotiation + bounded-staleness refresh), adaptive video-mode hand-off, a
+measured default-transport decision, and the v1–v3 invariants re-verified + six-trigger leak audit
+under tile (both build legs, `-race`). One accepted v4.1 tracked debt (O26-B).
+
 ### Active
 
-**v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — requirements grouped as MEAS (measurement
-gate) / CAP (near-lossless capture) / TILE (tile transport core) / WIRE (wire format + client
-compositor + negotiation + bounded-staleness refresh) / ADAPT (video-mode switch) / PERF (measured
-comparison + default decision) / INV (re-verification + leak audit). See `REQUIREMENTS.md`.
-Decomposed 2026-07-07; awaiting discuss-phase-21.
+**v5.0 Transparent Clipboard Sync** — requirements grouped as CLIP (channel foundation + config + caps
+flag + shared-mode buffer-isolation gate) / PASTE (client→server: seed + dedicated Ctrl+V) / COPY
+(server→client: per-session copy/cut + writeText hook) / NORM (normalization + one-shot self-echo guard)
+/ INV (re-verification + accepted pastejacking residual). 12 requirements, phases 27–30. Decomposed
+2026-07-09 (independent red-team folded); co-driver approved. See `REQUIREMENTS.md`.
 
 ### Out of Scope (POC)
 
@@ -170,6 +192,9 @@ Decomposed 2026-07-07; awaiting discuss-phase-21.
 | **v4.0** Near-lossless capture for the tile path (folded from red-team) | The current q70 JPEG capture is itself lossy — PNG re-encode recovers no crispness and JPEG ringing misroutes text to the lossy branch | Planned (v4.0) |
 | **v4.0** Tile transport is pure-Go → ships in BOTH build legs | JPEG/PNG decode+encode+hash are stdlib; unlike VP8/WebP (cgo), tile can be the strong default even in the `CGO_ENABLED=0` binary | Planned (v4.0) |
 | **v4.0** Measure-first gate includes encode/decode/hash CPU (folded from red-team) | The one genuinely-new cost (mandatory full-frame decode + per-tile hash + PNG encode) must be gated before build, Phase-11-style | Planned (v4.0) |
+| **v5.0** Transparent bidirectional plain-text clipboard (access-gateway parity; DLP deferred) | Copy/paste must be indistinguishable from a native page; the platform's own gesture/secure-context is the only gate, no invented friction | Planned (v5.0) |
+| **v5.0** Pure-CDP / pure-Go clipboard mechanism (setPermission + writeText seed + dedicated Ctrl+V; injected copy/writeText hook) | No OS clipboard binary → ships in both build legs; empirically proven vs headless Chromium 149 | Planned (v5.0) |
+| **v5.0** Client is the sole paste driver (suppress forwarded Ctrl+V, never Ctrl+C) | Avoids double-dispatch of the forwarded keydown + the server's seeded Ctrl+V (red-team B1) | Planned (v5.0) |
 
 ## Context
 
@@ -201,4 +226,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-07 — v4.0 Adaptive Tile Streaming (KasmVNC-inspired) DECOMPOSED (phases 21–26, 17 requirements, independent red-team folded; awaiting approval + discuss-phase-21). v1.0 + v2.0 + v3.0 SHIPPED.*
+*Last updated: 2026-07-09 — v5.0 Transparent Clipboard Sync DECOMPOSED + APPROVED (phases 27–30, 12 requirements, independent red-team folded); entering autonomous execution. v1.0 + v2.0 + v3.0 + v4.0 SHIPPED.*

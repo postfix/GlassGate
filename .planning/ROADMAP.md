@@ -18,7 +18,8 @@ status: active
 - ✅ **v1.0 POC** — Phases 1–7 (shipped 2026-07-05)
 - ✅ **v2.0 Streaming Performance & WebRTC** — Phases 8–14 (shipped 2026-07-06)
 - ✅ **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (shipped 2026-07-07)
-- 🚧 **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — Phases 21–26 (planned)
+- ✅ **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — Phases 21–26 (shipped 2026-07-08)
+- 🚧 **v5.0 Transparent Clipboard Sync** — Phases 27–30 (planned)
 
 ## Phases
 
@@ -50,6 +51,10 @@ status: active
 - [ ] **Phase 24: Adaptive Video-Mode Switch** (v4.0) - detect sustained large-area motion → hand off to WebRTC/VP8 (hysteresis, WebRTC-cap-aware stay-on-tile fallback), revert on settle
 - [ ] **Phase 25: Measured Comparison & Default Decision** (v4.0) - tile vs ws-binary vs WebRTC on the benches methodology (bytes, CPU, text SSIM, nav latency, no-freeze drop-convergence); numeric default-transport decision
 - [ ] **Phase 26: Invariant Re-verification & Leak Audit** (v4.0) - v1/v2/v3 invariants re-verified under the tile path (both legs, `-race`); leak audit (per-attach baseline cleared + bounded dedup cache) across six triggers; no SPEC §20 regression
+- [ ] **Phase 27: Clipboard Channel + Local→Remote Paste** (v5.0) - additive `clipboard_paste`/`clipboard_content` pair + payload bound + `clipboard.enabled`/caps flag + shared-mode buffer-isolation gate (CLIP-04); client SOLE-paste-driver (suppress forwarded Ctrl+V, not Ctrl+C); server permission-grant + seed + DEDICATED Ctrl+V so the site's own paste handler fires (`isTrusted`)
+- [ ] **Phase 28: Remote→Local Copy** (v5.0) - per-session in-page copy/cut hook (`addScriptToEvaluateOnNewDocument` + `page.Expose`) reads the selection, pushes via the single-writer pump; client `writeText` to the local OS clipboard (retry-on-focus, UI-01 opaque-string)
+- [ ] **Phase 29: Bidirectional Hardening — Normalization & Echo** (v5.0) - LF / UTF-8-rune-safe / empty-no-op / control-char normalization + size-cap truncation + per-session last-synced-value dedup + origin tag (a copy = exactly one round-trip, no echo storm)
+- [ ] **Phase 30: Isolation Regression & Security Gate** (v5.0) - v1–v4 invariants re-verified under clipboard (single-writer `-race`, SSRF, DL-quarantine, session-isolation + cross-session leak test, UI-01, persistence; both legs); SPEC §20 no-regression; security review records the accepted pastejacking residual (native-equivalent, text/plain, capped, logged = DLP seam)
 
 ## Phase Details
 
@@ -358,9 +363,75 @@ Plans:
 Plans:
 - [ ] 26-01: invariant re-verification (tile path, both legs, `-race`) + six-trigger leak matrix (dedup cache bounded + baseline cleared) + SPEC §20 regression pass
 
+### 🚧 v5.0 Transparent Clipboard Sync (Phases 27–30) — PLANNED
+
+**Milestone goal:** Add **transparent, bidirectional, plain-text clipboard sync** so copy/paste through GlassGate is indistinguishable from a native web page — GlassGate is an **access gateway**, so clipboard is expected user-intent data flow, gated only by the web platform's own rules (user gesture + secure context), never invented friction. The mechanism is **pure-CDP / pure-Go** (grant `Browser.setPermission` once per session context + seed via `Runtime.evaluate`(`navigator.clipboard.writeText`) + a REAL Ctrl+V via `Input.dispatchKeyEvent` for paste; an injected per-session `copy`/`cut` hook via `Page.addScriptToEvaluateOnNewDocument`+`page.Expose` for copy) — no OS clipboard binary, ships in BOTH build legs. It rides the existing seams (`controlMessage` read loop, single-writer `session.Send` pump, `internal/input`) as a purely additive control-message pair (no protocol bump). Rich-HTML/image clipboard and DLP/content policy are explicit future work; the pastejacking residual is a conscious, documented, minimized (text/plain, capped, logged) accepted risk. An independent roadmap red-team pre-mortem is folded into the success criteria below.
+
+**Mechanism largely retired — ONE open verification (folded, red-team B2):** the paste/copy mechanism is **empirically validated** against headless Chromium 149.0.7827.196 (`.planning/research/STACK.md`) — but only for a **single** browser context. The load-bearing assumption the probe never exercised: whether **shared-mode** incognito `BrowserContext`s (the DEFAULT — N contexts in one Chromium process) have **independent clipboard buffers** (headless's async-clipboard store may be a single per-process `ui::Clipboard`, which would let session B `readText()` session A's seeded paste — an INV-07 leak). So there is NO full measurement-spike phase, but **P27 carries a mandatory pre-build buffer-isolation gate (CLIP-04)** before the seed path ships; a process-global result triggers a design fork (confine clipboard to `process` isolation / clear+re-seed per paste / partition) resolved in discuss-phase-27.
+
+**Independent roadmap red-team folded (2026-07-09):** verdict needs-rework → all findings folded below (2 BLOCKER: Ctrl+V double-dispatch B1, shared-mode buffer isolation B2; 4 MAJOR: `writeText` copy-buttons M1, dedicated-Ctrl+V shape M2, one-shot echo guard M3, empty-no-op-at-P28 M4; 4 MINOR). See `gate_result G-v5.0-roadmap-redteam` in `REQUIREMENTS.md`.
+
+#### Phase 27: Clipboard Channel + Local→Remote Paste
+**Goal**: The first vertical slice a user can SEE — pasting local text into the isolated site fires the site's OWN paste handler; the additive control-message pair, payload bound, and config toggle land with it. (Foundation is only meaningful with a consumer, so it ships with paste.)
+**Depends on**: Phase 26 (v4.0 complete); Phase 5 (`internal/input` CDP dispatch); the WS control loop (`controlMessage`/`readLoop`/`writePump`).
+**Requirements**: CLIP-01, CLIP-02, CLIP-03, CLIP-04, PASTE-01, PASTE-02
+**Success Criteria** (what must be TRUE):
+  1. An additive control-message pair rides the forward-compatible envelope — `clipboard_paste{text}` (client→server) decoded in `readLoop`, `clipboard_content{text}` (server→client) pushed via `session.Send`; unknown-type tolerance preserved (no protocol bump); C→S dispatched inline (never writes the socket), S→C serialized through the single write pump — the single-writer invariant (#1) holds under `-race`. The `caps` handshake advertises a `clipboard` capability flag (additive), and the client gates ALL local-clipboard access on it — a clipboard-disabled server ⇒ the client never touches `navigator.clipboard` (folded MINOR-3).
+  2. A `clipboard.enabled` config/CLI knob, **default true**: disabled ⇒ no permission grant, no hook, no clipboard message honored (v1–v4 no-clipboard posture unchanged). No per-transfer UI in either state.
+  3. `web/client.js` captures the paste gesture, reads the local clipboard (`readText()`) on that gesture, sends `clipboard_paste{text}` — event-driven only (no polling); asserts `isSecureContext` + `navigator.clipboard` at init and degrades **loudly** (logged). **`clipboard_paste` is the SOLE paste driver (folded BLOCKER-1):** when clipboard is enabled the keydown handler SUPPRESSES the forwarded `key_down` for the paste combo (Ctrl/Cmd+V) so the only Ctrl+V the page sees is the server's post-seed dispatch — but it MUST NOT suppress Ctrl+**C** (the copy direction relies on the forwarded Ctrl+C firing the server-side `copy` event).
+  4. On `clipboard_paste`, `Session.ClipboardPaste(text)` (mirror of `Session.Input`, nil-/closed-page-safe, never touches the socket) grants clipboard-read+write once via `Browser.setPermission` scoped to the session's `BrowserContextID`, seeds via `Runtime.evaluate`→`writeText`, then dispatches a **dedicated Ctrl+V (folded MAJOR-2)** — `WindowsVirtualKeyCode=0x56`, `Code="KeyV"`, **NO `Text`** on the ctrl-modified keydown, Control-down → V-down (+ keyups) — NOT the printable-key `KeyDown` path (which sets `Text`+VK=0 and inserts a literal 'v', not a paste). The paste relies on the user's prior forwarded focus gesture, so the E2E clicks-to-focus the target editable first (folded MINOR-4). Verified: one client Ctrl+V ⇒ exactly ONE page `paste` event (`isTrusted:true`) with the seeded text, on a paste-intercepting target (contenteditable / SPA), not just a plain `<input>`; `Input.insertText` = documented editable-field fallback.
+  5. A hard payload cap (pinned at plan-time, ≤ `SetReadLimit(1<<20)`) is enforced client-side before send so an oversize paste never trips the uplink read limit / drops the socket; over-cap truncates/drops with a log, never wedges. Both build legs (`go build` + `CGO_ENABLED=0 go build`) compile + run the path (pure-CDP).
+  6. **Shared-mode clipboard-buffer isolation gate (CLIP-04, pre-build, folded BLOCKER-2):** before the seed path ships, empirically confirm two incognito `BrowserContext`s in one shared-mode process have INDEPENDENT clipboard buffers (grant+seed ctxA; ctxB with its own grant cannot `readText` A's value). GO ⇒ proceed; process-global ⇒ the design fork above, resolved in discuss-phase-27.
+**Plans**: 3 plans
+
+Plans:
+- [ ] 27-01: channel foundation — `clipboard_paste`/`clipboard_content` control-message pair + `Session.ClipboardPaste` seam + `clipboard.enabled` config (default on) + `clipboard` caps flag + payload bound; single-writer preserved; both legs; seam verification
+- [ ] 27-02: shared-mode clipboard-buffer isolation verification gate (two-context probe: seed ctxA, assert ctxB with its own grant cannot `readText` it) → GO / design-fork; settles whether the seed path is safe under the DEFAULT isolation before it ships
+- [ ] 27-03: client paste capture + SOLE-paste-driver (suppress forwarded Ctrl/Cmd+V only, NEVER Ctrl+C) + secure-context assert + caps-gated; server per-context permission grant + seed + DEDICATED Ctrl+V (VK 0x56, no Text) + click-to-focus; requireChromium E2E — one Ctrl+V ⇒ exactly one page `paste` with seeded text (contenteditable/SPA)
+
+#### Phase 28: Remote→Local Copy
+**Goal**: The second direction — text copied inside the isolated page reaches the user's LOCAL OS clipboard, via a per-session in-page copy/cut hook; the first phase a user can copy OUT of the gateway.
+**Depends on**: Phase 27 (the clipboard channel + config + bound)
+**Requirements**: COPY-01, COPY-02
+**Success Criteria** (what must be TRUE):
+  1. A per-session / per-`BrowserContext` capture-phase `copy`/`cut` hook (`Page.addScriptToEvaluateOnNewDocument` + a go-rod `page.Expose` binding) reads the selection — `getSelection().toString()` for DOM, `activeElement.value[selectionStart..selectionEnd]` for `<input>`/`<textarea>` — AND ALSO intercepts page-initiated `navigator.clipboard.writeText()`/`ClipboardItem` text (wrap the original, call it, forward the string), since modern "Copy" buttons call `writeText` directly and fire NO copy event (folded MAJOR-1). Each pushes one `clipboard_content{text}` via `session.Send` (single writer). The server-side SEED (PASTE-02) also calls `writeText`, so that self-trigger MUST be tagged for NORM-02 suppression. An empty/whitespace-only selection/writeText is a **no-op — never push `""`** (folded MAJOR-4, pulled forward). No `readText` polling; hook + binding session-scoped.
+  2. On `clipboard_content`, `web/client.js` writes the text to the local OS clipboard via `navigator.clipboard.writeText()`; a not-focused rejection queues the last value and retries on the next `focus`/`visibilitychange` (never a silent drop); the text is treated as an opaque string written via `writeText` **only** — never `innerHTML`/DOM (UI-01 holds).
+  3. Verified end-to-end (requireChromium) in its **automatable** form (folded MINOR-2): the client's own `navigator.clipboard.readText()` returns the byte-exact copied text (the E2E "client" is headless Chromium — an in-process buffer, not a desktop OS clipboard); a separate **manual UAT** step confirms the true desktop-OS-clipboard leg (paste into a native app). Both build legs.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 28-01: per-session copy/cut hook + `writeText`/`ClipboardItem` interception (self-seed tagged for NORM-02) + selection extraction (DOM + text-field) + empty/whitespace no-op + `session.Send` push of `clipboard_content`
+- [ ] 28-02: client `clipboard_content` → `writeText` + retry-on-focus queue + UI-01 opaque-string; automatable E2E (client `readText` byte-exact) + manual-UAT note for the desktop-OS-clipboard leg
+
+#### Phase 29: Bidirectional Hardening — Normalization & Echo Suppression
+**Goal**: With BOTH directions live, make the channel robust — fuller text normalization + a correctly-scoped self-echo guard. (These traps are latent until both directions run; the empty-clipboard no-op already landed in P28.)
+**Depends on**: Phases 27, 28 (both directions live)
+**Requirements**: NORM-01, NORM-02
+**Success Criteria** (what must be TRUE):
+  1. Fuller normalization: canonical **LF** on the wire (no CRLF doubling across the Windows-client/Linux-Chromium boundary), **UTF-8 rune-safe** end-to-end (truncate on rune boundaries, never byte-slice), NUL/control chars handled defensively — multi-line Windows text + emoji/CJK round-trip byte-exact both ways. (The empty-clipboard no-op landed in P28.)
+  2. **Correctly-scoped self-echo guard (folded MAJOR-3):** a **one-shot, short-window** guard consumed by the single expected read-back suppresses the write→`readText` self-echo that P28's `writeText` interception introduces (the server seed, or a value the client just wrote to its own clipboard) — it does NOT persistently value-equality-filter, and a user-**gesture**-initiated paste BYPASSES dedup entirely (the gesture proves intent). Regression: a copy of "foo" followed by a deliberate user re-paste of "foo" STILL pastes; no echo storm, no idle-CPU climb.
+  3. The CLIP-02 size cap is the truncation point on BOTH directions (the server caps its push explicitly — the browser has no read limit, O26-B); over-cap truncates-with-marker / drops-with-log, never wedges the socket; both build legs.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 29-01: fuller wire normalization (LF / UTF-8-rune-safe / control-char / oversize truncation), both directions, with unicode/CRLF/oversize round-trip tests
+- [ ] 29-02: one-shot short-window self-echo guard (user-gesture paste bypasses) + regression: copy-then-deliberate-re-paste of the SAME text still pastes; no storm
+
+#### Phase 30: Isolation Regression & Security Gate
+**Goal**: Prove every v1–v4 safety invariant survived the clipboard channel and the pastejacking residual is a documented, accepted, minimized risk — no MVP regression. (The milestone-close verification phase, mirroring the v2/v3/v4 close pattern.)
+**Depends on**: Phases 27, 28, 29
+**Requirements**: INV-07, INV-08
+**Success Criteria** (what must be TRUE):
+  1. All v1–v4 invariants re-verified with clipboard active: single-writer WS (`-race`), SSRF guard, download quarantine (clipboard proven text-only + size-capped ⇒ not a file-exfil path), **session isolation** — a cross-session test asserts the CLIP-04 clipboard-**buffer** isolation explicitly (buffer partition AND per-context permission-scoping, not merely "A can't read B"), incl. shared-mode incognito contexts — UI-01 (client `writeText`-only), and encrypted persistence unchanged (clipboard never captured/restored, never logged). The leak audit **enumerates the copy-hook `page.Expose`/`EachEvent(bindingCalled)` goroutine + per-session binding by name** (folded MINOR-1, matching the v3/v4 precedent). Both build legs compile + run; SPEC §20 shows no regression.
+  2. The security review (`.planning/MILESTONE-SECURITY-REVIEW.md`) records the **pastejacking residual** as a conscious accepted risk: native-equivalent (any real tab can `writeText` on copy), constrained to `text/plain` only, size-capped (CLIP-02), with session-scoped clipboard event logging (direction + size, **NOT** content) as the seam the future DLP milestone attaches to — a documented decision, not a gap; DLP/content policy explicitly deferred.
+**Plans**: 1 plan
+
+Plans:
+- [ ] 30-01: isolation regression suite under clipboard (single-writer/SSRF/DL/session-isolation cross-session-buffer-leak/UI-01/persistence, both legs, `-race`) + copy-hook `bindingCalled` goroutine named in the six-trigger leak matrix + SPEC §20 regression pass + security-review record of the accepted pastejacking residual (text/plain enforcement + logging seam)
+
 ## Progress
 
-**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20 → 21 → 22 → 23 → 24 → 25 → 26
+**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20 → 21 → 22 → 23 → 24 → 25 → 26 → 27 → 28 → 29 → 30
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -390,6 +461,10 @@ Plans:
 | 24. Adaptive Video-Mode Switch | v4.0 | 0/1 | Planned | - |
 | 25. Measured Comparison & Default Decision | v4.0 | 0/2 | Planned | - |
 | 26. Invariant Re-verification & Leak Audit | v4.0 | 0/1 | Planned | - |
+| 27. Clipboard Channel + Local→Remote Paste | v5.0 | 0/3 | Planned | - |
+| 28. Remote→Local Copy | v5.0 | 0/2 | Planned | - |
+| 29. Bidirectional Hardening (Normalization & Echo) | v5.0 | 0/2 | Planned | - |
+| 30. Isolation Regression & Security Gate | v5.0 | 0/1 | Planned | - |
 
 ## Future Optimizations (for discussion — not scheduled)
 
