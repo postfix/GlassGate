@@ -220,29 +220,32 @@ gate_result:
   record_author: security-engineer
   accountable_owner: architect
   id: G-26-security
-  kind: security_review_gate
+  kind: security_review
   gates_subject: phase-26-v4.0-tile-transport-security-review
-  evaluator: security-engineer (independent — threat-modeled + source->sink->sanitizer audit of the v4.0 diff at HEAD, read-only, no product-code edits)
-  verdict: tech_debt
+  evaluator: security-engineer
+  verdict: pass_with_debt
   status: accepted
-  highest_severity: low
-  isolation_invariant: HOLDS      # pixels-only; canvas drawImage, no DOM/HTML/script path; UI-01 preserved
-  ui01: preserved                 # no innerHTML/eval/document.write in client.js; all remote text via textContent; __ggVideoMode = bounded scalars
+  remediation_owner: architect
   method:
+    - "Independent read-only audit at HEAD (no product-code edits): threat-modeled the v4.0 tile surface, then ran a source->sink->sanitizer pass over the four CONTEXT-mandated high-value items and re-confirmed the isolation invariant + carried SPEC §22 posture"
     - "Threat model: enumerated 8 entry points (E1-E8) across 3 trust boundaries (remote-page->decode, server->client compositor, client->server control); assets A1 DOM integrity / A2 server availability / A3 client memory-safety / A4 transport-selection integrity"
     - "WIRE-04 manifest parse (client.js:388-404): every off/len integer/non-negative/within-payload checked BEFORE any subarray slice (:437); whole-frame reject on any violation (:401-408); JS subarray clamps as backstop; rect x/y coerced |0 and drawn via canvas drawImage (clips out-of-canvas), manifest w/h unused -> no OOB read, no decode of attacker-window bytes"
     - "Decode DoS (decode.go:35-45): header-first DecodeConfig (no pixel alloc) + maxFrameDim=16384 cap + pinned-dims exact-match before png/jpeg.Decode; per-frame drop keeps stream alive; payload is Chromium-produced (remote page controls pixels, not container/dims)"
     - "Dedup cache (cache.go:13,61-75): content-keyed LRU hard-bounded at dedupCap=512, per-session, cannot be grown by attacker content; eviction thrash bounded by FPS cap"
     - "D-02 (websocket.go:439-441,476-482): forced-tile client select_transport fully inert (webrtc rejected; non-webrtc ignored via Transport!=auto); no client webrtc bootstrap (onAnswer/onRemoteICE no-op while conn==nil); SetSink atomic.Pointer store (session.go:293-294) race-safe; single-writer pump intact (websocket.go:281-293)"
     - "video-mode detector (video_mode.go:114-182,235-243): server-driven only; content-triggered but bounded by global WebRTC cap (webrtc_signal.go:107-115), unavailable-latch (no retry storm), and hysteresis band enforced at config.Load (config.go:494-510); ctx-bound goroutine reaped on all six triggers"
+    - "isolation invariant HOLDS (pixels-only): tile Payload composited via ctx.drawImage onto <canvas>, no DOM node/HTML/script path; UI-01 preserved -- no innerHTML/outerHTML/insertAdjacentHTML/document.write/eval/new Function/srcdoc in client.js; all remote/derived strings reach the DOM via textContent; __ggVideoMode is three bounded scalars"
     - "carried SPEC §22: no NEW regression -- Origin check unchanged (websocket.go:61-65), SetReadLimit unchanged/uplink-only (:75), ICE path is identical Phase-13 engine, SSRF unreachable from tile (pure-compute package, zero net/os/exec imports in production tile code)"
-  findings:
-    - S-1   # low  (new)      client resize unclamped + tile full-raster decode -> bounded memory amplification
-    - O26-B # low  (carried)  full-frame envelope > 1 MiB wire budget at >=1440p (bounded memory, no availability break)
-    - S-2   # info            FNV-1a-64 diff/dedup key collision -> stale tile on attacker's own view (correctness, no boundary crossed)
-    - S-3   # info            tile format label unwhitelisted in data-URI (no XSS possible; img never runs HTML/SVG-script)
-    - S-4   # info            content-driven video-mode trigger bounded by cap + latch + config-enforced hysteresis
-    - S-5   # info            carried SPEC §22 debt unchanged; no new regression
+  pass_with_debt_details:
+    accepted_debt:
+      - "S-1 (low, new): unclamped client resize + tile full-raster decode -> bounded transient memory amplification (capped by maxFrameDim=16384, per-session, GC'd per frame); tracked for v4.1"
+      - "O26-B (low, carried): worst-case full-frame envelope exceeds the 1 MiB wire budget at >=1440p (1114 KiB @ 1440p, 2506 KiB @ 4K); benign-bounded from the DoS angle (capacity-1 latest-wins mailbox; frame drops not queue growth); tracked for v4.1 chunked manifest"
+    acceptance_basis: >
+      No HIGH/CRITICAL findings; the core isolation invariant HOLDS and UI-01 is preserved under the
+      shipped tile default. Highest severity is low. The two carried LOW items (S-1, O26-B) are bounded
+      (memory, not availability or isolation) and accepted as tracked v4.1 debt; the v4.1
+      render-area/viewport cap addresses both. INFO items S-2/S-3/S-4 need no v4.0 action, and S-5
+      confirms no NEW regression of the carried SPEC §22 debt.
   evidence_refs:
     - web/client.js
     - internal/tile/decode.go
@@ -258,54 +261,79 @@ gate_result:
     - internal/session/session.go
     - internal/config/config.go
     - internal/input/resize.go
+```
 
----
+```yaml
 finding:
+  record_author: security-engineer
+  accountable_owner: architect
   id: S-1
-  requirement: INV-05
+  subject_ref: internal/input/resize.go
+  finder: security-engineer
+  kind: security_finding
   severity: low
-  status: open_tracked
-  evaluator: security-engineer (independent)
-  title: Unclamped client resize + tile full-raster decode amplifies transient server memory
-  detail: >
-    The shipped tile default decodes every screencast frame to a full w x h x 4 RGBA raster
-    (internal/tile/decode.go:64-71 toRGBA, reached from sink.go:262) -- work the pre-tile pass-through
-    WS sinks never did. internal/input/resize.go:12-21 applies client-supplied width/height/DPR to the
-    CDP viewport with NO clamp, so an extreme client resize (e.g. 8192x8192 @ DPR 2 -> 16384x16384
-    surface) drives the per-frame decode allocation toward the decoder ceiling (~1 GiB at 16384^2) plus
-    ~4096 tile encodes/frame, sustained at the FPS cap.
-  impact: >
-    Bounded, NOT unbounded: maxFrameDim=16384 (decode.go:20) rejects >16384 per axis on the header BEFORE
-    the pixel alloc, and the raster is transient (GC'd per frame), per-session. CDP also clamps large
-    surfaces in practice. Largely outside the POC threat model (SPEC §4: no auth, trusted client/network),
-    where the client is the trusted party. But it is a real memory amplification NEWLY introduced by
-    tile-as-default (full-raster decode), and it compounds O26-B on the wire. On a shared/multi-tenant or
-    hardened deployment an extreme resize is a plausible memory-pressure DoS.
-  remediation_options:   # architect decision; security-engineer preference order
-    - Add an explicit tile-mode render-area cap (clamp effective w*DPR x h*DPR to ~4K/8K) -- PREFERRED; also caps O26-B.
-    - Clamp input.Resize dimensions (and effective DPR-scaled surface) to a sane maximum server-side.
-    - Tighten maxFrameDim (16384 -> 8192, covers 8K displays) to halve the worst-case footprint.
-  decision: recommended_tracked_debt_for_v4.1
+  statement: >
+    Unclamped client resize + tile full-raster decode amplifies transient server memory (INV-05). The
+    shipped tile default decodes every screencast frame to a full w x h x 4 RGBA raster (decode.go:64-71
+    toRGBA, reached from sink.go:262) -- work the pre-tile pass-through WS sinks never did. input.Resize
+    (resize.go:12-21) applies client-supplied width/height/DPR to the CDP viewport with NO clamp, so an
+    extreme resize (e.g. 8192x8192 @ DPR 2 -> 16384x16384 surface) drives the per-frame decode allocation
+    toward the decoder ceiling (~1 GiB at 16384^2) plus ~4096 tile encodes/frame, sustained at the FPS
+    cap. Bounded, not unbounded: maxFrameDim=16384 (decode.go:20) rejects oversize on the header BEFORE
+    the pixel alloc; the raster is transient (GC'd per frame), per-session. Largely outside the POC
+    threat model (SPEC §4: no auth, trusted client/network), but a real memory amplification NEWLY
+    introduced by tile-as-default that compounds O26-B on the wire; on a shared/multi-tenant or hardened
+    deployment an extreme resize is a plausible memory-pressure DoS.
+  disposition: accepted
+  acceptance_basis: >
+    Bounded (capped by maxFrameDim, transient, per-session) and largely outside the POC's trusted-client
+    threat model; accepted as tracked debt for v4.1. Security-engineer preferred remediation: add an
+    explicit tile-mode render-area cap (clamp effective w*DPR x h*DPR to ~4K/8K) -- also caps O26-B;
+    alternatives: clamp input.Resize dimensions (and the effective DPR-scaled surface) server-side, or
+    tighten maxFrameDim 16384->8192 (covers 8K displays, halves the worst-case footprint).
+  evidence_refs:
+    - internal/input/resize.go:12-21
+    - internal/tile/decode.go:20
+    - internal/tile/decode.go:64-71
+    - internal/tile/sink.go:262
+  requires_actions:
+    - kind: implementation_fix
+      target: "v4.1: add a tile-mode render-area cap (clamp effective w*DPR x h*DPR to ~4K/8K); also caps O26-B"
+```
 
----
+```yaml
 finding:
+  record_author: security-engineer
+  accountable_owner: architect
   id: O26-B
-  requirement: INV-05
+  subject_ref: internal/tile/envelope.go
+  finder: security-engineer
+  kind: security_finding
   severity: low
-  status: open_tracked
-  evaluator: security-engineer (independent, concurring with qa)
-  title: Worst-case full-frame tile envelope exceeds the 1 MiB wire budget at large viewports (DoS/memory angle)
-  detail: >
-    packEnvelope (internal/tile/envelope.go:55-89) packs a full frame's every tile into ONE FrameEnvelope;
-    worst-case high-entropy full frames measured 1114 KiB @ 2560x1440 and 2506 KiB @ 3840x2160.
-  impact: >
-    From the security/availability lens this is benign-bounded: the envelope lands in the capacity-1
-    latest-wins mailbox (session.go:199,253-271), so the server holds at most one in-flight envelope per
-    session and a slow client causes frame DROPS, not queue growth. The shipping browser (native WebSocket,
-    no read limit -- client.js:133-134) composites it fine; SetReadLimit(1<<20) (websocket.go:75) bounds
-    only client->server uplink. Not a functional break, not an isolation issue. Already accepted debt.
-  remediation_options:
-    - Split a full frame across multiple <1 MiB FrameEnvelopes (chunked manifest) -- preserves the contract, no UX loss.
-    - The S-1 render-area/viewport cap also bounds this.
-  decision: accepted_tracked_debt_for_v4.1
+  statement: >
+    Worst-case full-frame tile envelope exceeds the 1 MiB wire budget at large viewports (INV-05,
+    DoS/memory angle). packEnvelope (envelope.go:55-89) packs a full frame's every tile into ONE
+    FrameEnvelope; worst-case high-entropy full frames measured 1114 KiB @ 2560x1440 and 2506 KiB @
+    3840x2160. From the security/availability lens this is benign-bounded: the envelope lands in the
+    capacity-1 latest-wins mailbox (session.go:199,253-271), so the server holds at most one in-flight
+    envelope per session and a slow client causes frame DROPS, not queue growth. The shipping browser
+    (native WebSocket, no read limit -- client.js:133-134) composites it fine; SetReadLimit(1<<20)
+    (websocket.go:75) bounds only client->server uplink. Not a functional break, not an isolation issue.
+  disposition: accepted
+  acceptance_basis: >
+    Bounded transient memory cost (<= one ~2.5 MiB envelope in the capacity-1 mailbox), not a live
+    functional break or availability/isolation issue; independently concurring with qa (26-VERIFICATION
+    §O26-B). Accepted as tracked debt for v4.1. Remediation: split a full frame across multiple <1 MiB
+    FrameEnvelopes (chunked manifest, preserves the contract, no UX loss); the S-1 render-area/viewport
+    cap also bounds this.
+  evidence_refs:
+    - internal/tile/envelope.go:55-89
+    - internal/tile/sink.go:162-176
+    - internal/session/session.go:199
+    - internal/session/session.go:253-271
+    - internal/server/websocket.go:75
+    - web/client.js:133-134
+  requires_actions:
+    - kind: implementation_fix
+      target: "v4.1: split a full frame across multiple <1 MiB FrameEnvelopes (chunked manifest); the S-1 render-area/viewport cap also bounds this"
 ```
