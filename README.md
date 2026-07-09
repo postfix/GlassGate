@@ -3,8 +3,9 @@
 GlassGate is a proof-of-concept server-side browser gateway for JS-heavy websites.
 It launches a per-session Chromium (isolated context — process-per-session or a
 shared process with per-session incognito contexts), renders the target website
-on the server, streams browser frames to a thin HTML client over WebRTC (VP8,
-primary when negotiated) or WebSocket (JPEG/WebP, always-available fallback), and
+on the server, streams browser frames to a thin HTML client over WebSocket by
+default (ws-binary JPEG; tile and base64 also selectable), with an opt-in
+WebRTC/VP8 path for video, and
 forwards user input back through Rod/CDP. The local browser acts only as a
 terminal. Target-site JavaScript, cookies, storage, tracking, and downloads
 remain inside the server-controlled browser session. **v3.0** adds optional,
@@ -62,11 +63,11 @@ the server-side Chromium.
 | `--chromium <path>` | `/usr/bin/chromium` | Path to the Chromium binary |
 | `--config <path>` | `configs/ssbp.yaml` | YAML config file (optional — absent = built-in defaults) |
 | `--isolation <mode>` | `shared` | Per-session browser isolation: `shared` (one process, N incognito contexts — resource-efficient) or `process` (one process per session — stronger crash isolation) |
-| `--transport <mode>` | `tile` | Screencast wire format: `tile` (default, v4.0 — dirty-tile transport; the Phase-24 adaptive detector hands sustained video off to WebRTC/VP8, reverting on settle; baseline `perf/tile-comparison.{json,md}`). The WebSocket family stays available as the operator escape hatch: `auto`, `ws-binary`, `ws-base64` |
+| `--transport <mode>` | `ws-binary` | Screencast wire format: `ws-binary` (default, v4.1 — full-frame JPEG over WS; lowest server CPU, best for browsing). Also `tile` (dirty-tile transport; with `--webrtc=true` the Phase-24 adaptive detector hands sustained video off to WebRTC/VP8), `auto`, `ws-base64` |
 | `--codec <fmt>` | `jpeg` | Frame codec: `jpeg` or `webp` (webp requires a cgo build) |
 | `--quality <1-100>` | `70` | Encoder quality (JPEG + WebP) |
 | `--max-fps <n>` | `15` | Max delivered frames per second (0 = uncapped) |
-| `--webrtc` | `true` | Enable/disable the WebRTC VP8 path (`--webrtc=false` to disable; coexists with WS) |
+| `--webrtc` | `false` | Opt-in WebRTC VP8 path (`--webrtc=true` to enable; auto-negotiated as the active transport unless `--transport tile`, where it is the adaptive video hand-off) |
 | `--webrtc-bitrate <kbps>` | `6000` | WebRTC VP8 target bitrate |
 | `--webrtc-keyframe-sec <n>` | `2` | Max seconds between WebRTC keyframes |
 | `--allow-private-targets` | `false` | **Dev only**: allow navigation to private/loopback IPs (disables SSRF blocking) |
@@ -98,13 +99,14 @@ sessions:
   snapshot_interval: "30s"   # periodic persistence snapshot cadence (only when persistence is on)
 
 streaming:
+  transport: "ws-binary"     # v4.1 default WS transport (tile | auto | ws-base64 also valid)
   format: "jpeg"
   quality: 70                # JPEG quality 60–75
   max_fps: 15                # frame rate cap
   drop_frames_when_slow: true
 
 webrtc:
-  enabled: true              # negotiated VP8 path (coexists with the WS fallback)
+  enabled: false             # v4.1: opt-in VP8 path (set true, or transport: auto, for the video path)
   bitrate_kbps: 6000         # per-session VP8 target bitrate (raised 2026-07-07: 2000 showed real quantization artifacts under sustained scroll motion)
   keyframe_interval_sec: 2   # max seconds between keyframes
   max_sessions: 4            # concurrent-WebRTC cap; over-cap sheds to ws-binary

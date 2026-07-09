@@ -99,8 +99,8 @@ func dialRaw(t *testing.T, ctx context.Context, ts *httptest.Server, id string) 
 // TestCapsOnConnect defends acceptance #2: the FIRST message a Go WS client sees
 // on connect is the caps handshake (binary:true, base64:true), advertised before
 // the status message (XPORT-05 / T1). The webrtc field reflects the configured
-// cfg.WebRTC.Enabled (true by default since Phase 13 / RTC-04); the enabled/
-// disabled matrix is covered by TestCapsAdvertisesWebRTCWhenEnabled.
+// cfg.WebRTC.Enabled (OFF by default since the v4.1 ws-binary default flip); the
+// enabled/disabled matrix is covered by TestCapsAdvertisesWebRTCWhenEnabled.
 func TestCapsOnConnect(t *testing.T) {
 	ts, mgr := newTransportServer(t, "auto")
 	sess, err := mgr.Create()
@@ -127,8 +127,8 @@ func TestCapsOnConnect(t *testing.T) {
 	if cm.Type != "caps" {
 		t.Fatalf("first connect message type = %q, want caps (caps must precede status)", cm.Type)
 	}
-	if !cm.Binary || !cm.Base64 || !cm.WebRTC {
-		t.Errorf("caps = %+v, want {binary:true base64:true webrtc:true} (webrtc reflects cfg default Enabled:true)", cm)
+	if !cm.Binary || !cm.Base64 || cm.WebRTC {
+		t.Errorf("caps = %+v, want {binary:true base64:true webrtc:false} (binary+base64 always advertised; webrtc OFF by the v4.1 default)", cm)
 	}
 
 	// The status message follows caps (SPEC §13.1).

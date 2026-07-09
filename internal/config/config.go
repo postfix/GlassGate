@@ -271,7 +271,12 @@ func Defaults() Config {
 			Quality:            70,
 			MaxFPS:             15,
 			DropFramesWhenSlow: true,
-			Transport:          "tile",
+			// v4.1: default to the ws-binary WS transport (operator UAT 2026-07-09,
+			// docs/benches.md) — near-identical quality/bandwidth/jitter to tile for
+			// browsing but far lower server CPU (~0.004 vs ~35 ms/frame marshal).
+			// tile/auto/ws-base64 remain selectable via --transport. Supersedes
+			// D-v4.0-transport-default (tile).
+			Transport:          "ws-binary",
 			TileCaptureFormat:  "png",
 			TileCaptureQuality: 95,
 			TileLossyFormat:    "jpeg",
@@ -316,7 +321,12 @@ func Defaults() Config {
 		// close to unaffected, since the rate controller doesn't spend it when
 		// content isn't changing).
 		WebRTC: WebRTCConfig{
-			Enabled:             true,
+			// v4.1: WebRTC OFF by default (was true). Required so the ws-binary
+			// default actually runs: caps.webrtc is advertised whenever transport
+			// != "tile" and the client auto-negotiates it, which would otherwise
+			// silently make WebRTC the active transport. Opt in with --webrtc=true
+			// (or --transport auto). The VP8 pipeline + bitrate below are unchanged.
+			Enabled:             false,
 			BitrateKbps:         6000,
 			KeyframeIntervalSec: 2,
 			MaxSessions:         4,

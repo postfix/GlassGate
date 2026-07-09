@@ -47,8 +47,8 @@ func spec20Manager(t *testing.T, mode string, persist bool, transport string) *M
 	cfg := integrationConfig(t)
 	cfg.Browser.Isolation = mode
 	cfg.Security.AllowPrivateTargets = true
-	// transport=="" keeps the config default (tile, v4.0); a non-empty value forces
-	// the transport explicitly (the Phase-26 tile-default regression pins "tile").
+	// transport=="" keeps the config default (ws-binary, v4.1); a non-empty value
+	// forces the transport explicitly (the tile regression gate pins "tile").
 	if transport != "" {
 		cfg.Streaming.Transport = transport
 	}
@@ -116,17 +116,17 @@ func TestSpec20RegressionMVP(t *testing.T) {
 	}
 }
 
-// TestSpec20RegressionTileDefault (SPEC §20, Phase 26 / INV-05) is the tile-default
-// regression gate: all 11 v1.0 MVP acceptance criteria still hold with the tile
-// transport in force (Streaming.Transport="tile"), persistence OFF (default) AND ON
-// (a save/restore cycle) — proving the Phase-25 default flip did not regress the MVP
-// contract. It first anchors that the SHIPPED default IS tile (so the sibling
-// TestSpec20RegressionMVP, which uses transport="" = the config default, already
-// exercises the 11 criteria under tile) and then re-runs the full gate with tile
-// pinned EXPLICITLY (resilient to any future default change).
+// TestSpec20RegressionTileTransport (SPEC §20, Phase 26 / INV-05; updated v4.1) is
+// the tile-transport regression gate: all 11 v1.0 MVP acceptance criteria still hold
+// with the tile transport in force (Streaming.Transport="tile"), persistence OFF
+// (default) AND ON (a save/restore cycle). tile is now an operator-SELECTABLE mode —
+// the v4.1 default flipped to ws-binary (config.Defaults + docs/benches.md) — so this
+// gate keeps tile from regressing even though it is no longer the default. It also
+// anchors that the SHIPPED default IS ws-binary, so the sibling TestSpec20RegressionMVP
+// (transport="" = the config default) exercises the 11 criteria under ws-binary.
 //
-// The escape-hatch transports (auto / ws-binary / ws-base64, and webrtc when enabled)
-// are the operator opt-out and are proven independently — they are not re-run here:
+// The escape-hatch transports (auto / ws-base64, and webrtc when enabled) are proven
+// independently — they are not re-run here:
 //   - transport negotiation + selection: internal/server transport_negotiation_test.go;
 //   - the ws-binary Option-B path end-to-end: internal/server binary_transport_test.go;
 //   - the tile transport end-to-end in a real browser: internal/server
@@ -135,9 +135,9 @@ func TestSpec20RegressionMVP(t *testing.T) {
 //
 // config-load acceptance of every transport value is proven by internal/config
 // TestValidTransportModesAccepted / TestInvalidTransportIsError.
-func TestSpec20RegressionTileDefault(t *testing.T) {
-	if got := config.Defaults().Streaming.Transport; got != "tile" {
-		t.Fatalf("v4.0 default transport = %q, want tile (D-v4.0-transport-default) — the MVP suite's default-resolved runs would no longer exercise tile", got)
+func TestSpec20RegressionTileTransport(t *testing.T) {
+	if got := config.Defaults().Streaming.Transport; got != "ws-binary" {
+		t.Fatalf("v4.1 default transport = %q, want ws-binary — the MVP suite's default-resolved runs would no longer exercise the shipped default", got)
 	}
 	for _, persist := range []bool{false, true} {
 		label := "persistence-off"

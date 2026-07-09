@@ -1,8 +1,8 @@
 package session_test
 
 // invariant_reverify_tile_test.go is the Phase-26 INV-05 re-verification under the
-// TILE DEFAULT path (v4.0 ratified default D-v4.0-transport-default: config.Defaults
-// ships Streaming.Transport="tile"). It re-asserts the transport-TOUCHING invariants
+// TILE transport path (v4.0 introduced tile; as of v4.1 the default is ws-binary and
+// tile is operator-selectable). It re-asserts the transport-TOUCHING invariants
 // with a real tile.Sink installed as the active Sink (sess.SetSink(tile.NewSink(...)),
 // exactly as internal/server's handleWS does at connect for a forced-tile session):
 //
@@ -59,15 +59,13 @@ func discardReverifyLogger() *slog.Logger {
 }
 
 // tileReverifySession builds a fake-launcher (no Chromium) session with the tile
-// default in force and a real tile.Sink installed as the active Sink — the connect-
+// transport in force and a real tile.Sink installed as the active Sink — the connect-
 // time posture of a forced-tile session (websocket.go handleWS). Metrics are enabled
 // so the tile SendFrame path records honestly. Returns the session + its tile Sink.
 func tileReverifySession(t *testing.T) (*session.Session, *tile.Sink) {
 	t.Helper()
 	cfg := config.Defaults()
-	if cfg.Streaming.Transport != "tile" {
-		t.Fatalf("precondition: config.Defaults transport = %q, want tile (v4.0 ratified default)", cfg.Streaming.Transport)
-	}
+	cfg.Streaming.Transport = "tile" // v4.1 default is ws-binary; re-verify invariants under the tile path
 	cfg.Sessions.RootDir = t.TempDir()
 	cfg.Metrics.Enabled = true
 	logger := discardReverifyLogger()

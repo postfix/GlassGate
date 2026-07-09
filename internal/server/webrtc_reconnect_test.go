@@ -22,7 +22,8 @@ import (
 func newReconnectServer(t *testing.T) (*Server, *session.Session) {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	cfg := config.Defaults() // WebRTC.Enabled=true, WebRTC.MaxSessions=4
+	cfg := config.Defaults()
+	cfg.WebRTC.Enabled = true // v4.1 default is OFF; this cap-leak test drives the WebRTC path
 	cfg.Sessions.RootDir = t.TempDir()
 	mgr := session.New(cfg, logger)
 	mgr.SetLauncher(fakeLaunch)

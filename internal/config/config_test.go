@@ -161,13 +161,13 @@ func TestMetricsYAMLEnables(t *testing.T) {
 	}
 }
 
-func TestTransportDefaultTile(t *testing.T) {
+func TestTransportDefaultWSBinary(t *testing.T) {
 	cfg, err := Load(nil)
 	if err != nil {
 		t.Fatalf("Load(nil): %v", err)
 	}
-	if got := cfg.Streaming.Transport; got != "tile" {
-		t.Errorf("Transport = %q, want tile by default (v4.0/PERF-07 ratified default)", got)
+	if got := cfg.Streaming.Transport; got != "ws-binary" {
+		t.Errorf("Transport = %q, want ws-binary by default (v4.1 default; supersedes D-v4.0-transport-default)", got)
 	}
 }
 
@@ -285,7 +285,7 @@ func TestUIAbsentSectionKeepsDefault(t *testing.T) {
 func TestWebRTCDefaults(t *testing.T) {
 	got := Defaults().WebRTC
 	want := WebRTCConfig{
-		Enabled:             true,
+		Enabled:             false,
 		BitrateKbps:         6000,
 		KeyframeIntervalSec: 2,
 		MaxSessions:         4,

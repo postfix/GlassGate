@@ -20,14 +20,14 @@ streaming:
   quality: 70
   max_fps: 15
   drop_frames_when_slow: true
-  transport: "tile"       # tile (default, v4.0) | auto | ws-binary | ws-base64
+  transport: "ws-binary"  # ws-binary (default, v4.1) | tile | auto | ws-base64
   # Tile transport (v4.0) knobs — inert unless transport is "tile":
   tile_capture_format: "png"   # near-lossless CDP capture for the tile Sink (CAP-01): png | jpeg
   tile_capture_quality: 95     # jpeg capture quality 1..100 (only when tile_capture_format is jpeg)
   tile_lossy_format: "jpeg"    # per-tile >256-colour encoder: jpeg | webp (webp needs cgo; falls back to jpeg cgo-free)
   tile_refresh_frames: 60      # full-tile refresh every N frames so a dropped frame self-heals (WIRE-05; 0 = off)
   tile_refresh_interval: "2s"  # full-tile refresh at least every T since the last full frame (WIRE-05; 0 = off)
-  # Adaptive video-mode switch (ADAPT-01, Phase 24) — inert unless transport is "tile" AND webrtc.enabled.
+  # Adaptive video-mode switch (ADAPT-01, Phase 24) — inert unless transport is "tile" AND webrtc.enabled (both off by default in v4.1).
   # On detected video (sustained near-cap produced-FPS AND large changed-tile area) the server hands the
   # session off to WebRTC/VP8, reverting on settle. Separate enter/exit thresholds + dwell = hysteresis
   # (no flap). Enter MUST exceed exit for both fps and area. FPS defaults tuned for max_fps: 15.
@@ -39,7 +39,7 @@ streaming:
   video_mode_exit_dwell: "2s"  # an exit condition must hold this long before revert (no bounce-back)
 
 webrtc:
-  enabled: true              # negotiated high-perf VP8 path; coexists with the WS fallback
+  enabled: false             # v4.1: opt-in VP8 path. ON auto-negotiates WebRTC as the active transport unless transport is "tile"; set true (or transport: auto) for the video path.
   bitrate_kbps: 6000         # per-session VP8 target bitrate (raised 2026-07-07 from the Phase-11 gate's 2000 incumbent: real quantization artifacts under sustained scroll motion, see docs/benches.md)
   keyframe_interval_sec: 2   # max seconds between keyframes (also on connect / RTCP PLI)
   max_sessions: 4            # enforced concurrent-WebRTC cap; over-cap sheds to ws-binary

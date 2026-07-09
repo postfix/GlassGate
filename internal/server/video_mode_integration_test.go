@@ -19,9 +19,10 @@ import (
 func newTileVideoServer(t *testing.T) (*Server, *session.Session) {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	cfg := config.Defaults() // WebRTC.Enabled=true, MaxSessions=4, Transport→tile below
+	cfg := config.Defaults()
 	cfg.Sessions.RootDir = t.TempDir()
-	cfg.Streaming.Transport = "tile"
+	cfg.Streaming.Transport = "tile" // v4.1 default is ws-binary; pin tile for the handoff path
+	cfg.WebRTC.Enabled = true        // v4.1 default is OFF; the video-mode handoff needs WebRTC on
 	mgr := session.New(cfg, logger)
 	mgr.SetLauncher(fakeLaunch)
 	t.Cleanup(mgr.Shutdown)
