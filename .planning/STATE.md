@@ -1,12 +1,12 @@
 ---
 gsd_state_version: 1.0
 status: active
-stopped_at: "CHECKPOINT 2026-07-09 — v6.0 KICKOFF COMPLETE; plan ready + red-team-folded; awaiting co-driver approval → autonomous. Committed: v5.0 ship (2d4138f), v6.0 kickoff (a4aab8f), research (abe1c9f). Research: 4 researchers → SUMMARY (HYBRID-ONLY directional verdict; rrweb live-mirror confirmed). REQUIREMENTS.md (gate-first: GATE/DOM/ASSET/INPUT/REL/HYBRID/INV) + ROADMAP.md (phases 31-33) authored; independent red-team `approve-with-folds` (2 BLOCKER + 5 MAJOR + 3 MINOR — ALL folded; G-v6.0-roadmap-redteam). ADDITIVE-ONLY + fidelity-first + gate-before-build hold. NEXT: co-driver approves plan → anvil-autonomous drives Phase 31 (the DOM feasibility gate) → PAUSE at GO/NO-GO/HYBRID."
-last_updated: "2026-07-09T23:45:00.000Z"
-last_activity: "2026-07-09 - v6.0 plan ready: research + REQUIREMENTS + ROADMAP authored, independent red-team folded (approve-with-folds). Awaiting co-driver approval, then autonomous Phase-31 gate."
+stopped_at: "CHECKPOINT 2026-07-10 — v6.0 PHASE 31 COMPLETE (DOM feasibility gate). Verdict HYBRID-ONLY, verified + committed. Gate record on main (1a510f6); throwaway spike CODE on branch anvil/phase-31-dom-transport-feasibility-gate (kept, NOT merged — ADDITIVE-ONLY). rrweb 2.1.0 slice live-mirrored Wikipedia + fixtures; pre-registered rubric scored; both build legs green; pixel no-regression pass; REL-02 fork → REL-01-sufficient. AT THE GATE PAUSE (co-driver-gated): proceed with contingent Phases 32 (productionize GO/HYBRID classes) + 33 (pixel-fallback for canvas/video/storm/heavy-framework)?"
+last_updated: "2026-07-10T04:10:00.000Z"
+last_activity: "2026-07-10 - Phase 31 DOM feasibility gate COMPLETE: HYBRID-ONLY (measured, verified). At the co-driver gate pause on whether to run contingent Phases 32-33."
 progress:
   total_phases: 3
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 0
   completed_plans: 0
   percent: 0
@@ -28,28 +28,33 @@ mutations (rrweb-anchored), instead of pushing pixels? Kicking off; research-fir
 
 ## Current Position
 
-Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — kickoff COMPLETE; awaiting co-driver plan
-approval, then autonomous execution.
-Status: **Plan ready.** PROJECT/STATE updated; research done (4 parallel researchers → SUMMARY, HYBRID-ONLY
-directional verdict); REQUIREMENTS.md (GATE/DOM/ASSET/INPUT/REL/HYBRID/INV, gate-first) + ROADMAP.md
-(phases 31-33) authored; the independent roadmap red-team returned `approve-with-folds` (2 BLOCKER + 5
-MAJOR + 3 MINOR — ALL folded; `gate_result G-v6.0-roadmap-redteam`).
-Last activity: 2026-07-09 — reqs + roadmap authored + red-team folded; plan presented for co-driver approval
-as the handoff into autonomous phase execution.
+Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — **Phase 31 (feasibility gate) COMPLETE; at
+the co-driver gate pause.**
+Status: **Gate resolved `HYBRID-ONLY`** (measured + architect-verified). A throwaway, branch-isolated
+end-to-end DOM slice (rrweb 2.1.0) live-mirrored a real Wikipedia page + a fixture corpus; scored against
+the pre-registered rubric (`31-RUBRIC.md`); pixel path proven unregressed; the REL-02 fork resolved →
+REL-01-sufficient. Gate record on `main` (`1a510f6`); spike CODE kept on
+`anvil/phase-31-dom-transport-feasibility-gate` (NOT merged — ADDITIVE-ONLY). Artifacts:
+`phases/31-dom-transport-feasibility-gate/` (31-DECISION.md typed `D-31-gate` + SUMMARY + VERIFICATION +
+results incl. `mirror-wikipedia.png`).
+Last activity: 2026-07-10 — Phase 31 gate = HYBRID-ONLY; verified; paused for the co-driver decision.
 
-## ▶ Next Up — co-driver plan approval → autonomous execution
+## ▶ Next Up — co-driver gate decision (HYBRID-ONLY)
 
-1. **Co-driver approves the plan** (REQUIREMENTS + ROADMAP). On approval, `anvil-autonomous` drives.
-2. **Phase 31 — DOM-Transport Feasibility Spike & Gate (the keystone).** Autonomous: discuss→CONTEXT →
-   plan→PLAN → engineer executes the throwaway, **branch-isolated** end-to-end slice + a **pre-registered
-   GO/NO-GO/HYBRID rubric** + the SPA-corpus measurement (incl. pixel-path no-regression in-gate) →
-   **committed typed GO/NO-GO/HYBRID-ONLY DECISION**. PAUSE at the gate result — it decides whether 32-33 run.
-3. **Phases 32-33** — CONTINGENT on a GO/HYBRID gate (32 = productionize the DOM producer + `/proxy` +
-   reliable delivery; 33 = pixel-fallback via a new content-type detector + coexistence + full invariant
-   re-verification). A **NO-GO closes the milestone honestly at the gate** (spike reverted, nothing stranded).
+Per the decision→phase table (both run on a non-NO-GO outcome), pending co-driver go-ahead:
+1. **Phase 32 — productionize the DOM tier for the GO/HYBRID classes** (static-doc / dashboard / low-motion
+   forms / article / infinite-scroll): watertight INPUT-02 suppression, hardened `/proxy` (cookie-bearing
+   browser-mediated fetch), client-side IME composition capture, initial-snapshot weight reduction
+   (slimDOM/captureAssets). REL-01 only (REL-02 not needed per the gate).
+2. **Phase 33 — pixel-fallback + coexistence + invariant re-verification**: a NEW DOM content-type detector
+   routes NO-GO subtrees (canvas/WebGL, video, mutation-storm, heavy-framework churn) to the shipped
+   tile/VP8 path; `caps`-negotiated coexistence with `ws-binary` default unchanged; full v1–v5 invariant
+   re-verification (both legs, `-race`, six-trigger leak matrix, SSRF incl. `/proxy`, SPEC §20); the
+   enumerated reconstruction attack surface (INV-10) into the milestone security review.
 
-**Pause points (anvil-autonomous contract):** the Phase-31 GO/NO-GO/HYBRID gate, any genuine design fork,
-blockers/refusals, and the milestone-close gate.
+**Gate headline:** GO = static-doc/dashboard/forms (dashboard **0.06× tile bandwidth**, crisp selectable
+text); HYBRID = articles (3.6 MB initial snapshot) / infinite-scroll (1.86× tile); NO-GO→pixel-fallback =
+heavy-framework (5.5×), mutation-storm (63% CPU), canvas/WebGL + video (structural walls).
 
 **Locked v6.0 constraints (apply to the whole milestone):**
 - **ADDITIVE-ONLY.** The pixel path (ws-binary / tile / WebRTC) stays the default main line — no removal, no
