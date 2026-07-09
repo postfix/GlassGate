@@ -1,123 +1,129 @@
-# Project Research Summary — GlassGate v2.0
+# Project Research Summary — GlassGate v5.0
 
-**Project:** GlassGate (server-side browser gateway, Go 1.26)
-**Milestone:** v2.0 — Streaming Performance & WebRTC
-**Researched:** 2026-07-05
-**Confidence:** HIGH for library/API surface (pion, coder/websocket, CDP, x/image); MEDIUM for codec-cost / measurement guidance (first-principles + community)
+**Project:** GlassGate (server-side browser gateway / remote browser isolation, Go 1.26)
+**Domain:** Bidirectional plain-text clipboard sync for an RBI gateway
+**Milestone:** v5.0 — Transparent Clipboard Sync
+**Researched:** 2026-07-09
+**Confidence:** HIGH — the clipboard mechanism is not only source-verified (go-rod v0.116.2 module cache + CDP `tot` docs + MDN) but **empirically confirmed by a live pure-CDP probe against this host's headless Chromium 149.0.7827.196**.
 
-> Detailed docs: `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md` (this dir). v1.0 research archived in `v1.0/`.
+> Detailed docs in this dir: `STACK.md` (mechanism), `FEATURES.md` (prior art / scope), `ARCHITECTURE.md` (integration seams), `PITFALLS.md` (traps + phase mapping). Prior milestones archived under `v1.0/`, `v2.0/`.
 
 ## Executive Summary
 
-v2.0 turns the v1.0 base64-JPEG-over-WS render path into a **measured, tiered streaming stack**: a performance harness first, then a pure-Go binary WS transport (SPEC §11 Option B) as the always-available baseline/fallback, then codec tuning, then a coexisting **WebRTC** high-performance path. The single hard architectural fact that shapes everything: **CDP `Page.startScreencast` emits JPEG/PNG stills only** (source-verified against the CDP protocol *and* GlassGate's own `screencast.go`, which already uses `PageStartScreencastFormatJpeg`). There is no native CDP→WebRTC/H264 media stream. So a WebRTC track can only be produced by **server-side transcode**: `jpeg.Decode → image.Image → I420 → VP8 encode → media.Sample → TrackLocalStaticSample.WriteSample`.
+v5.0 adds **transparent, bidirectional, plain-text clipboard sync** so copy/paste through GlassGate is indistinguishable from a native web page. GlassGate is positioned as an **access gateway**: clipboard is expected user-intent data flow, gated only by the *web platform's own* rules (user gesture + secure context), never by invented friction. DLP/policy, rich-HTML, and image clipboard are explicit future work.
 
-**`pion/webrtc` v4.2.16 is transport-only — it ships no pixel encoder.** `WriteSample` consumes an *already-encoded* VP8/H264 sample. Every production Go video encoder (`pion/mediadevices/pkg/codec/{vpx,openh264}`) — and every lossy WebP encoder — is **cgo** (libvpx / openh264 / libwebp). **The user has confirmed cgo is acceptable**, which removes the pure-Go-static-binary objection entirely: the codec choice is now a pure engineering tradeoff (encode CPU vs bandwidth/quality), not a build/deploy constraint.
+The single de-risking result: the mechanism is a **pure-CDP / pure-Go** bridge that needs no OS clipboard binary (xclip/xsel/wl-copy) and ships identically in both build legs — and it was **proven live**, not assumed. Client→server paste = grant clipboard permission once (`Browser.setPermission`, scoped per session context), seed the page clipboard (`Runtime.evaluate` → `navigator.clipboard.writeText`), then dispatch a **real Ctrl+V** (`Input.dispatchKeyEvent`) so the target site's own `paste` handler fires with `isTrusted:true`. Server→client copy = an injected per-session capture-phase `copy`/`cut` hook (`Page.addScriptToEvaluateOnNewDocument` + go-rod `page.Expose`) that forwards the selection over the existing WS, which the client writes with `navigator.clipboard.writeText`. It rides GlassGate's existing seams (the `controlMessage` read loop, the single-writer `session.Send` pump, `internal/input`) as a purely additive control-message pair — no protocol bump, no new subsystem.
 
-**Architecture verdict: GO** on the WebRTC bridge — correctness is not in doubt (the pion v4 API + a per-session `PeerConnection` with signaling over the existing WS is a well-trodden path). The one real gate is **CPU**: per-session `jpeg-decode + I420 + VP8 encode` is per-frame work the v1.0 JPEG-passthrough never paid, and on single-host hardware the WebRTC "win" may be CPU-negative and only pay off on a real (non-localhost) network. That is precisely why the milestone is **measure-first**: the Phase-8 harness must quantify transcode cost/session and a session ceiling before Phase 11 commits.
+Because the mechanism risk is already retired, **there is no measurement-spike phase** (unlike v4.0). The remaining risk is entirely in *correctness discipline*: firing the site's REAL paste handler (not `Input.insertText`, which fires `input` not `paste`), text normalization, an echo/loop guard once both directions are live, and re-verifying the isolation invariants under the new channel. The one deliberate residual is **pastejacking** (a malicious page can stuff the local clipboard on copy) — consciously accepted because it is **native-equivalent** (any real tab can do the same), constrained to `text/plain` + size-capped + logged (a seam for the future DLP milestone), not a gap.
 
 ## Key Findings
 
-### Recommended Stack (see STACK.md)
+### Recommended Stack (see STACK.md — HIGH, empirically verified)
 
-- **`github.com/pion/webrtc/v4` v4.2.16** — `NewPeerConnection` + `NewTrackLocalStaticSample(RTPCodecCapability{MimeType: MimeTypeVP8})` + `AddTrack` + `WriteSample(media.Sample{Data,Duration})`. Use `TrackLocalStaticSample` (packetizes whole encoded frames) NOT `TrackLocalStaticRTP`. Signaling (SDP offer/answer + trickle ICE) rides the **existing WS control channel** — no second socket.
-- **VP8 encoder via `pion/mediadevices/pkg/codec/vpx` (cgo, libvpx)** — VP8 first (universal, no licensing gate) over H264/openh264. `pion/mediadevices` *capture* side is out of scope; only its codec package is used.
-- **`coder/websocket` v1.8.15** — `Conn.Write(ctx, websocket.MessageBinary, p)` for Option B; the `SetReadLimit(1<<20)` from commit `17dbe0c` (default is 32 KiB) MUST survive the rework.
-- **Codec:** JPEG stays the default; **WebP is now a legitimate measured option** (cgo `kolesa-team/go-webp` / `chai2010/webp`) — `x/image/webp` is decode-only and pure-Go `nativewebp` is VP8L-lossless-only (wrong for photographic frames).
-- **Client:** `RTCPeerConnection` + `ontrack → <video>` for WebRTC; `createImageBitmap(Blob) → drawImage` (off-main-thread decode) for binary frames.
-- **What NOT to add:** adaptive bitrate (explicitly out of scope), a DataChannel for input (input stays on the WS — v1.0 works), TURN/STUN infra (localhost/trusted-network → host candidates only), a second WebSocket.
+No new dependencies — everything is go-rod v0.116.2 (already required) + CDP + Chromium 149, pure-CDP/pure-Go, both build legs.
 
-### Expected Features (see FEATURES.md)
+**Core mechanism:**
+- `Browser.setPermission` (clipboard-read/clipboard-write, per session `BrowserContextID`): grant once; persists, no per-op gesture needed server-side.
+- `Runtime.evaluate` → `navigator.clipboard.writeText`: seed the page clipboard for paste.
+- `Input.dispatchKeyEvent` (real Ctrl+V, reuse `internal/input`): fire the site's trusted `paste`. `Input.insertText` = fallback only (fires `input`, NOT `paste`).
+- `Page.addScriptToEvaluateOnNewDocument` + go-rod `page.Expose`: per-session in-page copy/cut hook → JS→Go binding → WS push.
+- **What NOT to use:** OS clipboard binaries (need a display; `wl-copy` absent on host; breaks build-leg parity), synthetic `ClipboardEvent` (`isTrusted:false`, rejected), `document.execCommand` (deprecated), `readText`-polling as primary (racy/stale for text fields).
 
-**Table stakes:** binary WS transport (removes ~33% base64 inflation + per-frame base64 encode/decode; reuses all existing plumbing); perf instrumentation (bandwidth, delivered-vs-produced FPS, frame-drop, per-stage encode time, glass-to-glass latency).
-**Differentiators:** WebRTC video path (coexisting, negotiated, WS-fallback); configurable codec/quality.
-**Anti-features (do NOT build):** adaptive quality, input-over-DataChannel, WebRTC-replaces-WS.
+### Expected Features (see FEATURES.md — HIGH)
 
-### Architecture Approach (see ARCHITECTURE.md)
+**Must have (table stakes — missing any = "feels broken"):**
+- Local→remote paste: Ctrl+V lands in the isolated page via its **real** paste handler.
+- Remote→local copy: Ctrl+C in the page reaches the **local OS clipboard** (one-way is the #1 prior-art complaint).
+- Zero extra clicks / gesture-driven only — no widget, no dialog (the transparent bar).
+- Plain-text UTF-8 fidelity incl. unicode/emoji/CJK; CRLF↔LF normalized.
+- Both directions **independently reliable** (and independently verified).
 
-- **`stream.Sink` interface** — one screencast source (`internal/stream/screencast.go`, currently `sess.SendFrame(b)`) drives EITHER a `WSBinarySink` OR a `WebRTCSink`, selected by client/server **capability negotiation**. WS-binary is the always-live default; WebRTC is an additive upgrade activated on ICE-Connected.
-- **Per-session `PeerConnection` in `internal/session`** with a `stopWebRTC` (encoder ctx-cancel + `pc.Close()`) mirroring `stopStream`/`stopDownloads`; `Manager.Close` calls it **between `s.cancel()` and `launched.Stop()`** — preserves v1.0 leak-freedom.
-- **Single-writer discipline intact:** Option B interleaves `MessageBinary` frames with `MessageText` control on the same `writePump`; WebRTC media rides pion's own UDP, only SDP/ICE tunnel over the WS (new `readLoop` cases: `webrtc_offer`/`answer`/`ice`).
-- New **`internal/webrtc`** package (transcode + peer lifecycle). A `CGO_ENABLED=0` WS/JPEG-only build remains trivially available as a fallback, but is no longer *required*.
+**Should have (differentiators):** pure-CDP/no-OS-binary (both build legs); fires the site's real handlers (rich SPAs work); zero-UI seamless by default on the localhost secure context; single-WS transport reuse.
 
-### Critical Pitfalls (see PITFALLS.md — top 5 of 10)
+**Defer (future):** manual widget fallback (non-Chromium), rich-HTML clipboard, image clipboard, DLP/content policy + audit.
 
-1. **Transcode-cost trap** — JPEG→VP8 re-encode is per-frame CPU the v1.0 path never paid; measure CPU-ms/frame + a session ceiling BEFORE adopting, or you ship a CPU regression sold as a win. → Phase 8 harness gates Phase 11.
-2. **`WriteSample` silent no-op** — returns `nil` when `packetizer == nil` (before Bind/negotiation); frames written pre-Connected vanish silently. Gate WebRTC feed on connection state while the WS keeps feeding.
-3. **pion needs RTCP handling for keyframes** — drain `rtpSender.Read` in a goroutine for PLI/FIR and call encoder `ForceKeyFrame`; advertise nack/pli in the MediaEngine. Missing this = frozen/garbled video after loss.
-4. **Measurement validity** — localhost is valid for CPU/latency but NOT bandwidth (use `tc netem` for a real link); need a fixed scripted workload, account for GC/warm-up.
-5. **Invariant regression** — the rework touches the single-writer WS + frame loop; re-verify (don't assume) single-writer, no-client-DOM-HTML, download-quarantine, SSRF after it. Preserve `SetReadLimit(1<<20)`.
+### Architecture Approach (see ARCHITECTURE.md — HIGH)
+
+Not a new subsystem — a new **control-message pair** threaded through the input seams, mirroring `Session.Input`.
+
+**Major components (all additive):**
+1. `web/client.js` — capture paste/copy gestures; `clipboard_paste` out; `clipboard_content` in → `writeText`.
+2. `internal/server` `readLoop` — dispatch `clipboard_paste`; push via `session.Send` (single writer).
+3. `internal/session` — `Session.ClipboardPaste` + per-session copy-hook wiring (mirror of `Session.Input`).
+4. `internal/input`/`internal/browser` — the CDP inject/observe helpers (mechanism above), beside existing `proto.Input*`.
+
+### Critical Pitfalls (see PITFALLS.md — HIGH; each phase-mapped)
+
+1. **`Input.insertText` ≠ paste** — it fires `input`, not `paste`; rich/intercepting sites break. → Seed + real Ctrl+V.
+2. **Clipboard API gating** — gesture/focus/permission/secure-context; silent `NotAllowedError`. → Drive from real gestures; write-retry on focus; assert secure context + degrade loudly; never poll.
+3. **Echo storm / feedback loop** — bidirectional sync bounces its own writes. → Per-session last-synced-value dedup + origin tag; copy-once = exactly one round-trip.
+4. **Normalization/bounds** — CRLF doubling, UTF-8 byte-slicing, empty overwrites, oversize wedges the socket. → LF on wire, rune-safe truncation, empty=no-op, hard ≤1 MiB cap BOTH ways (client caps before send; server caps its push — browser has no read limit, O26-B).
+5. **Isolation regression** — clipboard touches script injection, CDP perms, the WS write path, per-session state. → Re-verify single-writer(INV-1)/SSRF/download-quarantine/session-isolation/UI-01/persistence; per-session-scoped hook; cross-session leak test.
+6. **Pastejacking residual** — accepted consciously (native-equivalent, text/plain, capped, logged; DLP future); NOT a confirmation dialog.
 
 ## Implications for Roadmap
 
-Suggested phase structure (continues v1.0 numbering; v2.0 = **Phases 8–12**):
+Research supports a **risk-retired, 4-phase vertical-slice** roadmap (no measurement spike — the probe already validated the mechanism). Phases start at **27** (continuing from v4.0's phase 26).
 
-### Phase 8: Performance Instrumentation & Baseline
-**Rationale:** measure-first — everything downstream is judged against this; also builds the CPU-measurement harness that gates the WebRTC decision. Pure Go, low risk, no new deps.
-**Delivers:** per-stage timing + bandwidth + FPS(produced vs delivered) + frame-drop instrumentation on the existing base64 path, a fixed repeatable workload, and a captured **baseline**.
-**Avoids:** the "faster is a claim not a result" trap.
+### Phase 27: Clipboard channel + local→remote paste
+**Rationale:** The mechanism's highest-fidelity requirement (real trusted paste) is front-loaded; a pure "wire only" phase isn't demoable, so foundation + the first consumer ship together as one vertical slice.
+**Delivers:** additive `clipboard_paste`/`clipboard_content` control-message pair on the forward-compatible envelope + size bound + config toggle (default on); client paste-gesture capture; server permission-grant + seed + **real Ctrl+V** injection.
+**Addresses:** table-stakes local→remote paste. **Avoids:** Pitfalls 1, 2.
 
-### Phase 9: Binary Frame Transport (Option B)
-**Rationale:** the pure-Go, low-risk, high-certainty win; introduces the `stream.Sink` abstraction WebRTC will reuse; becomes the permanent fallback.
-**Delivers:** `frame_meta` JSON control + `MessageBinary` frame on the single writer; client `createImageBitmap(Blob)→drawImage`; measured bandwidth/CPU win vs the Phase-8 baseline.
-**Depends on:** Phase 8. **Uses:** `stream.Sink`, `coder/websocket` MessageBinary.
+### Phase 28: Remote→local copy
+**Rationale:** The second independent direction; needs the channel from P27.
+**Delivers:** per-session injected `copy`/`cut` in-page hook → `session.Send` push → client `writeText`.
+**Addresses:** table-stakes remote→local copy. **Avoids:** Pitfall 2 (write-on-focus), and scopes the copy hook per-session (Pitfall 5).
 
-### Phase 10: Codec Tuning (JPEG quality / WebP)
-**Rationale:** cheap, contained bandwidth-vs-fidelity win now that cgo/WebP is allowed; measured, not asserted.
-**Delivers:** configurable quality/FPS defaults; a measured JPEG-vs-WebP comparison (bandwidth, quality, encode CPU) and a defensible default.
-**Depends on:** Phase 8 (metrics), Phase 9 (binary path). **Note:** fixed/configurable only — adaptive is out of scope.
+### Phase 29: Bidirectional hardening — normalization + echo/loop suppression
+**Rationale:** These traps only exist once BOTH directions are live (P27+P28).
+**Delivers:** LF/UTF-8/empty/size normalization; last-synced-value dedup + origin tag.
+**Addresses:** unicode/CRLF fidelity, bounds. **Avoids:** Pitfalls 3, 4.
 
-### Phase 11: WebRTC Streaming (coexisting primary)
-**Rationale:** the milestone's headline + highest risk; deliberately last so the harness, Sink interface, and fallback all exist first.
-**Delivers:** per-session `PeerConnection` (VP8 transcode via cgo libvpx), SDP/ICE over the existing WS, `WebRTCSink`, client/server capability negotiation, RTCP/keyframe handling, leak-free teardown. **Leads with a CPU-cost feasibility spike/gate** against the Phase-8 harness (GO/adjust on the per-session CPU budget) before full build.
-**Depends on:** Phase 8 (CPU gate), Phase 9 (Sink interface).
-
-### Phase 12: Invariant Re-verification & Leak Audit
-**Rationale:** the rework touched the WS + frame loop + added per-session goroutines/peer connections; the v1.0 safety guarantees must be re-proven, not assumed.
-**Delivers:** re-verified single-writer WS, no-client-DOM-HTML, download-quarantine, SSRF; a leak audit covering PeerConnection + encoder + RTCP-reader goroutines under every teardown trigger.
-**Depends on:** Phases 9–11.
+### Phase 30: Isolation regression + security-review gate (final)
+**Rationale:** Mirrors the v3.0/v4.0 close pattern — a dedicated invariant/leak/security phase.
+**Delivers:** re-verify INV-1(single-writer,`-race`)/SSRF/download-quarantine/session-isolation/UI-01/persistence under clipboard; cross-session leak test (shared-mode incognito); both build legs; record the pastejacking accepted residual + `text/plain`-only enforcement + logging seam.
+**Addresses:** the milestone invariants. **Avoids:** Pitfalls 5, 6.
 
 ### Phase Ordering Rationale
-
-- **Instrument → measure → change → re-measure** is the spine: Phase 8 is both the yardstick and the WebRTC CPU gate.
-- Option B (9) before WebRTC (11) so the `stream.Sink` seam and the fallback exist before the risky path.
-- WebRTC last and self-gated (CPU spike) so a bad CPU result adjusts scope without derailing the shipped wins.
+- **No spike:** the empirical CDP probe retired the mechanism risk; v4.0 needed a measure-gate, v5.0 does not.
+- **Vertical slices, risk-first:** the trusted-paste fidelity risk is in P27; each of P27/P28 is independently demoable; P29 exists precisely because its bugs are latent until both directions run.
+- **Close-gate last:** isolation + security verification is a discrete final phase, consistent with prior milestones.
 
 ### Research Flags
-
-- **Phase 11 (WebRTC):** highest uncertainty — CPU-cost-per-session on this hardware is UNMEASURED; the feasibility spike resolves it. Plan-time research: pion RTCP/keyframe wiring + `mediadevices/pkg/codec/vpx` encoder config.
-- **Phase 10 (WebP):** MEDIUM — needs a real measured comparison to justify (or reject) WebP; don't decide on priors.
-- Phases 8, 9, 12: standard patterns, well-grounded — skip deep plan-time research.
+- **Phase 27:** standard — mechanism already proven; discuss-phase decides permission scoping (per-context vs default) and the config knob shape.
+- **Phase 28:** light — confirm the copy-hook selection extraction for `<input>`/`<textarea>` (read `activeElement.value[selectionStart..end]`, not just `getSelection()`), per the probe's text-field note.
+- **Phases 29–30:** standard patterns, no external research needed.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 | --- | --- | --- |
-| Stack | HIGH | pion v4 / coder/websocket / CDP / x/image read from library source + in-repo code |
-| Features | HIGH | grounded in GlassGate code + library source |
-| Architecture | HIGH (correctness) / MEDIUM (CPU cost) | GO on the bridge; CPU budget unmeasured until Phase 8 |
-| Pitfalls | HIGH (API) / MEDIUM (codec-cost/measurement) | first-principles + community for cost guidance |
+| Stack (mechanism) | HIGH | Source-verified + empirically proven live against headless Chromium 149. |
+| Features | HIGH | Convergent RBI/VDI prior art (Guacamole/noVNC/Kasm/CRD/Cameyo), cited. |
+| Architecture | HIGH | Integration seams verified against HEAD source. |
+| Pitfalls | HIGH | Browser-API + pastejacking source-cited; phase-mapped. |
 
-**Overall: HIGH** on what to build and how to wire it; the single MEDIUM is the WebRTC transcode CPU budget, deliberately resolved by the Phase-8 harness gating Phase 11.
+**Overall confidence:** HIGH.
 
 ### Gaps to Address
-
-- WebRTC per-session CPU budget & session ceiling → Phase 8 harness + Phase 11 spike gate.
-- WebP net benefit vs JPEG → Phase 10 measured comparison.
-- Real-network (non-localhost) bandwidth validation → `tc netem` in the Phase 8 harness where bandwidth claims are made.
+- **Text-field copy extraction:** the probe showed `getSelection()` is empty for `<input>`/`<textarea>`; the hook must read `activeElement.value[selectionStart..selectionEnd]`. With a real mouse-driven selection in the gateway this is genuine — validate in Phase 28.
+- **Permission scoping in shared-mode:** grant per session `BrowserContextID` (mirror `downloadBehaviorCtx`); verify no cross-context leak in Phase 30.
+- **Size-cap value:** pin the exact clipboard payload cap (≤1 MiB budget) at plan-time in Phase 27/29.
 
 ## Sources
 
 ### Primary (HIGH)
-- `pion/webrtc` v4.2.16 source — `peerconnection.go`, `track_local_static.go`, `pkg/media/media.go`, `examples/play-from-disk` (verbatim API).
-- `chromedevtools/devtools-protocol` — `Page.startScreencast` (jpeg/png only).
-- `coder/websocket` v1.8.15 — `conn.go` (MessageBinary), `read.go` (SetReadLimit / 32 KiB default).
-- `golang.org/x/image/webp` — decode-only (no Encode).
-- GlassGate in-repo: `screencast.go`, `websocket.go`, `session/manager.go`, `web/client.js`, commit `17dbe0c`.
+- go-rod v0.116.2 module cache (proto surface: `Input`/`Browser`/`Runtime`/`Page`/`Emulation`, `page.Expose`).
+- Chrome DevTools Protocol `tot` (Browser.setPermission, Input.dispatchKeyEvent/insertText, Runtime.evaluate, Emulation.setFocusEmulationEnabled).
+- MDN Clipboard API (writeText/readText secure-context + permission model).
+- Live empirical CDP probe on this host (headless Chromium 149.0.7827.196, 2026-07-09).
+- GlassGate HEAD source + `.planning/codebase/MAP.md`.
 
 ### Secondary (MEDIUM)
-- `pion/mediadevices` README (cgo codec deps), `kolesa-team/go-webp` / `chai2010/webp` (cgo libwebp), `HugoSmits86/nativewebp` (pure-Go VP8L lossless-only).
-- Community/first-principles: transcode-cost guidance, `tc netem` for bandwidth measurement, RTCP/keyframe handling.
+- Guacamole / noVNC / Kasm / Chrome Remote Desktop / Cameyo clipboard docs + issue threads.
+- MITRE ATT&CK T1204.004 + pastejacking advisories.
 
 ---
-*Research completed: 2026-07-05*
+*Research completed: 2026-07-09*
 *Ready for roadmap: yes*

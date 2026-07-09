@@ -1,138 +1,138 @@
 # Feature Research
 
-**Domain:** Server-side remote-browser gateway — streaming transport & performance (GlassGate v2.0 "Streaming Performance & WebRTC")
-**Researched:** 2026-07-05
-**Confidence:** HIGH (transport / codec / instrumentation), MEDIUM (WebRTC end-to-end — pion API is source-verified but the frame→encoder→track glue is inferred from examples, not from GlassGate code that does not yet exist)
+**Domain:** Bidirectional plain-text clipboard sync for a server-side Remote Browser Isolation (RBI) gateway (v5.0 "Transparent Clipboard Sync")
+**Researched:** 2026-07-09
+**Confidence:** HIGH (RBI/VDI prior art + browser Clipboard API facts are all source-cited; the GlassGate-specific mechanism is cross-checked against the sibling `.planning/research/STACK.md` clipboard-mechanism research and the existing seams in `.planning/codebase/MAP.md`).
 
-Scope note: this covers ONLY v2.0-new concerns — binary WS transport ("Option B"), WebRTC as a *coexisting* high-performance path (WS stays as always-available fallback), codec selection (WebP vs JPEG, fixed/configurable quality only), and performance instrumentation. v1.0 concerns (sessions, SSRF, downloads, input, lifecycle) are out of scope — already built and verified.
+Scope guardrail for this whole document: **plain text, bidirectional, transparent.** Rich HTML clipboard, image clipboard, and DLP/content policy are explicitly OUT (future milestones) and appear only under Anti-Features / Future Consideration.
 
 ## Feature Landscape
 
+Every mature browser-delivered remote-desktop / RBI product converges on the same shape: **two independent one-way plain-text channels** (local→remote and remote→local), each carried by a single small control message, ideally driven by the user's real Ctrl+C / Ctrl+V gesture so it feels native. The products split into two camps on UX:
+
+- **Seamless (transparent) mode** — copy/paste "just works" via the browser's async Clipboard API, no extra clicks. Kasm and Chrome Remote Desktop default to this on Chromium-based local browsers. This is GlassGate's target bar.
+- **Manual widget mode** — a clipboard text-area inside a menu that the user must open, paste into, and read from. Guacamole and Kasm's non-Chromium fallback use this. It is the anti-feature for a "transparent" product and only survives as a compatibility fallback.
+
 ### Table Stakes (Users Expect These)
 
-Features a POC-grade high-performance remote-browser gateway is expected to have once "performance" is the milestone theme.
+Missing any of these makes clipboard sync feel broken.
 
 | Feature | Why Expected | Complexity | Notes |
-| --- | --- | --- | --- |
-| Binary WS frame transport (SPEC §11 Option B) | The base64-in-JSON path (Option A) inflates every frame by ~33% and forces a base64 encode server-side + decode client-side per frame; "Better" is called out in SPEC itself | LOW–MEDIUM | `frame_meta` JSON control msg (seq/format/w/h/bytes) immediately followed by one `websocket.MessageBinary` frame carrying raw JPEG/WebP bytes. Client pairs them by arrival order. Touches `internal/stream/screencast.go` (stop double-marshaling `Data` into JSON), `internal/server/websocket.go` writePump (add a `MessageBinary` write arm), `web/client.js` (`Blob`→`createImageBitmap`→`drawImage`). Preserves the single-writer invariant — still one goroutine, just two frame types. |
-| Client-side binary decode via `createImageBitmap` | `img.src=data:...;base64` decode is main-thread and slow; `createImageBitmap(blob)` decodes off the main thread and yields an `ImageBitmap` drawable directly | LOW | Client already sets `ws.binaryType="arraybuffer"`. Replace the base64 `Image` path with `createImageBitmap(new Blob([bytes]))` → `ctx.drawImage(bitmap,...)` → `bitmap.close()`. Async decode means frames must still be seq-ordered / latest-wins to avoid drawing a stale bitmap. |
-| Configurable frame quality + FPS cap | Operators expect to trade bandwidth vs fidelity; already partially present (`cfg.Streaming.Quality`, `MaxFPS`) | LOW | Already wired: JPEG `Quality` passed to `Page.startScreencast`, `MaxFPS` enforced by the time-based limiter in `screencast.go`. v2.0 extends the same knobs to WebP and (if adopted) codec selection. Fixed/configurable only — NOT adaptive (see anti-features). |
-| Performance instrumentation: bandwidth + FPS + frame-drop | You cannot claim a "performance" milestone without before/after numbers; bytes/sec and delivered-vs-produced FPS are the minimum proof Option B/WebRTC helped | LOW–MEDIUM | Server already has `seq` (produced) and the latest-wins mailbox drops (produced−delivered = server-side drop). Add byte counters at the writePump. Client counts rendered frames per second via `requestAnimationFrame`/timestamps. |
-| Codec negotiation / capability signaling | With two transports (WS+WebRTC) and two codecs (JPEG/WebP) the client must be told, or tell the server, what it can decode | MEDIUM | A connect-time control message (client advertises `webrtc` + `webp`/`createImageBitmap` support; server picks). WebP decode is universal in modern Chrome/Firefox but the negotiation seam is what keeps WS the guaranteed fallback. |
+| --------- | ------------------ | --------------- | ---------------------- |
+| Local→remote paste (Ctrl+V lands in the remote page) | Users assume pasting into a form in the isolated site works exactly like a native tab | MEDIUM | Client reads the local clipboard on the paste gesture (`paste` event / `navigator.clipboard.readText`), ships one control message; server seeds the server-side Chromium clipboard via CDP then dispatches Ctrl+V so the site's *own* `paste` handler fires (per `STACK.md`: `InputInsertText` alone does NOT fire a `paste` ClipboardEvent). Reuses the existing `controlMessage` envelope + `internal/input` key dispatch. |
+| Remote→local copy (Ctrl+C in the remote page reaches the local clipboard) | Copying text out of the isolated site is half the value; a one-way clipboard is the #1 complaint | MEDIUM | Server intercepts in-page `copy`/`cut` (injected hook reading `event.clipboardData`/`getSelection()`, forwarded via a go-rod `Expose` binding), pushes one server→client control message via `session.Send`; client writes it to the local clipboard. |
+| No extra clicks / native keystrokes only | "Transparent = indistinguishable from a native web page" is the milestone's core promise | MEDIUM | Must piggyback on the real copy/paste gestures, never a separate button or menu. This is what separates seamless mode (Kasm/CRD) from the manual widget (Guacamole). |
+| Plain-text (UTF-8) fidelity, incl. unicode/emoji/CJK | Text must arrive byte-for-byte; mangled unicode reads as a bug | LOW–MEDIUM | Normalize line endings (CRLF↔LF) and preserve multi-byte UTF-8. The existing `input.InsertText` path already proves non-US/CJK/emoji entry works over CDP. |
+| Obeys the platform's own clipboard rules | Native behavior *is* the gating; users expect the same gesture/permission prompts they'd see on any site | LOW | Client runs on localhost = a secure context, so `navigator.clipboard` is available; the user-gesture (transient-activation) requirement is satisfied naturally because the sync rides the actual Ctrl+C/Ctrl+V. No invented dialogs (co-driver directive). |
+| Both directions independently reliable | The recurring failure across CRD/Kasm is "sync works one way only" | MEDIUM | Local→remote and remote→local are separate mechanisms and MUST be tested/verified separately (see PITFALLS "looks-done-but-isnt"). |
 
 ### Differentiators (Competitive Advantage)
 
+Not required, but where GlassGate can be better than the prior art.
+
 | Feature | Value Proposition | Complexity | Notes |
-| --- | --- | --- | --- |
-| WebRTC video-track streaming (primary path when negotiated) | Real motion-to-photon latency + bandwidth wins: inter-frame video codec (VP8/H264) vs per-frame full JPEG stills; congestion control + jitter buffer come free from the stack. This is how Guacamole-successors, cloud-gaming (Stadia/GFN), and browser-isolation vendors (Kasm, Cloudflare/Menlo) stream | HIGH | `pion/webrtc/v4`: `NewPeerConnection(Configuration)`, `AddTrack(TrackLocalStaticSample)`, `WriteSample(media.Sample)`. THE hard part is NOT pion — it is producing an encoded VP8/H264 bitstream from CDP frames. pion ships NO video encoder; you feed it already-encoded samples. Options: (a) switch CDP to nothing and encode raw frames with a CGo libvpx/x264 binding, or (b) drive Chromium's own WebRTC encoder. Large blast radius; new `internal/stream` producer that bypasses the JPEG path. |
-| DataChannel input transport | Sending mouse/keyboard over an SCTP DataChannel removes the WS round-trip and rides the same low-latency peer connection as video; matches VDI/cloud-gaming designs | MEDIUM | `pc.CreateDataChannel("input", nil)` / `OnDataChannel`; `dc.OnMessage(func(DataChannelMessage))`. For a POC this is OPTIONAL — input already works over the existing WS control channel (`internal/input`, SPEC §12), which stays regardless. Adds complexity for marginal POC gain; keep input on WS unless latency measurements demand otherwise. |
-| WebP frames over Option B | ~25–34% smaller than JPEG at equal SSIM for typical web content; a cheap bandwidth win reusing the entire Option B binary path (only the encoder + `format:"webp"` changes) | MEDIUM | Blocked by Go encoder reality: `golang.org/x/image/webp` is DECODE-ONLY. Lossy encode needs CGo (`chai2010/webp`, unmaintained) or a pure-Go encoder (`HugoSmits86/nativewebp` is VP8L/lossless only; `deepteams/webp` claims pure-Go lossy ~48ms for 1536×1024 @ q75). CDP `Page.startScreencast` has no WebP format — WebP requires re-encoding the decoded frame server-side, adding encode CPU that partly offsets the bandwidth win. Grade LOW confidence on the pure-Go encoder maturity. |
-| Glass-to-glass latency instrumentation | Motion-to-photon is the headline number remote-rendering is judged on; measuring it end-to-end (input event → server → frame → client paint) is a genuine differentiator over "it feels fast" | MEDIUM | Per-stage server timestamps (capture→encode→enqueue→write) stamped into `frame_meta`; client stamps decode-start/`drawImage` in a `requestAnimationFrame` callback. True glass-to-glass needs a client input timestamp echoed back in the frame that reflects it (harder; approximate with per-stage sums for the POC). |
+| --------- | ----------------- | --------------- | ---------------------- |
+| Pure-CDP / no external OS binary | Ships in BOTH build legs (`go build` cgo AND `CGO_ENABLED=0`) — no dependency on `xclip`/`xdotool`/`xsel`, which many self-hosted VNC/RBI setups fight to install | MEDIUM | `STACK.md` verdict: headless Chromium v149 (`--headless=new`) reads/writes its clipboard via CDP (`Browser.setPermission` + `Runtime.evaluate` navigator.clipboard, Ctrl+V dispatch, in-page copy hook) with no Xvfb. Keeps the gateway self-contained. |
+| Fires the site's real copy/paste handlers | Rich web apps (Google Docs-style editors, code editors) that intercept paste behave correctly, not just plain `<input>` fields | MEDIUM | The Ctrl+V-after-seed approach (vs naive text insertion) is what makes intercepting SPAs work; a differentiator over products that only stuff a text field. |
+| Zero-UI seamless mode by default (localhost secure context) | Matches Kasm/CRD "seamless" tier without the Chromium-only caveat those hit, because GlassGate's client is always a localhost Chromium-class context | LOW | Kasm/Guacamole degrade to a manual widget on Firefox/Safari; GlassGate's controlled localhost client sidesteps that for v5.0. |
+| Bounded, single-WebSocket transport reuse | No new socket, no new port — clipboard is just another control message on the existing pump | LOW | Reuses the single-writer write pump (`session.Send`) and the `controlMessage` read loop; additive and forward-compatible (unknown types already ignored). |
 
 ### Anti-Features (Commonly Requested, Often Problematic)
 
 | Feature | Why Requested | Why Problematic | Alternative |
-| --- | --- | --- | --- |
-| Adaptive/dynamic bitrate & quality | "Auto-tune quality to the network" sounds essential | EXPLICITLY OUT OF SCOPE for this milestone. Needs a bandwidth estimator + control loop + feedback channel; interacts badly with fixed-FPS assumptions and is a tuning rabbit-hole that dwarfs the transport work | Fixed/configurable quality + FPS only. WebRTC's built-in congestion control gives *some* adaptation for free on that path without GlassGate implementing it. |
-| WebRTC replacing the WS path | "WebRTC is better, drop the old transport" | LOCKED design decision says NO — WebRTC coexists; binary WS ("Option B") is the always-available fallback (some networks/proxies block UDP/ICE; TURN adds ops). Removing WS breaks the guaranteed-connectivity guarantee | Negotiate per session: WebRTC primary when it connects, WS fallback otherwise. Both MUST stay. |
-| Audio track / mic / multi-track | "It's WebRTC, add audio" | SPEC §1 lists audio support as explicitly out; doubles the encode/sync surface for zero POC value | Video track + optional input DataChannel only. |
-| TURN relay + full ICE trickle infra | "Make WebRTC work everywhere" | Real STUN/TURN deployment is an ops project; on a localhost/trusted-network POC (matches the current `InsecureSkipVerify` WS posture) host candidates suffice | STUN-only (or host-candidate-only) for POC; WS fallback covers the networks where WebRTC can't connect. |
-| Per-frame ACK / reliable ordered delivery over the video path | "Don't drop frames" | Remote rendering WANTS latest-wins frame dropping (the existing 1-slot mailbox is correct); reliable in-order delivery of stale frames adds latency and head-of-line blocking | Keep latest-wins on both WS and WebRTC; drop stale frames, never queue them. |
+| --------- | ---------------- | ----------------- | ----------------- |
+| Manual clipboard text-area / widget (Guacamole-style, Kasm non-Chromium fallback) | "Guarantees it works on every browser" | Breaks the transparent bar — an extra menu open + click + paste-into-box + read-from-box; it is the exact opposite of "indistinguishable from native" | Rely on gesture-driven async Clipboard API on the localhost client; keep a widget only as an OUT-of-scope future fallback for non-Chromium clients. |
+| Confirmation dialog / per-paste opt-in "for safety" | Feels safer; some RBI vendors add a consent gate | Directly violates the co-driver directive (NO invented friction); not native; trains users to click through | The web platform's own user-gesture + secure-context rules are the only gate — that *is* native behavior. |
+| Continuous background clipboard polling (sync without a gesture) | "Always in sync, no keystroke needed" | Chrome requires document focus + `clipboard-read` permission; polling spams `NotAllowedError` / "Document is not focused" DOMExceptions, is a privacy leak, and burns CPU | Event-driven only: local→remote on the `paste` gesture, remote→local on the page's `copy`/`cut` event. |
+| Rich-HTML / formatted clipboard (`text/html`, styles) | Users copy formatted text and expect formatting kept | Large payloads, sanitization/XSS surface, breaks the 1 MiB wire budget, and is a DLP concern — all out of v5.0 scope | Plain text only (`text/plain`) for v5.0; formatted clipboard is a future milestone. |
+| Image clipboard (`image/png` via `ClipboardItem`) | Screenshot copy/paste | Binary blobs, huge payloads, `write()`/`ClipboardItem` complexity, activation quirks (Safari) | OUT — future milestone, noted in Future Consideration. |
+| DLP / content-inspection policy on clipboard | Enterprises want to block sensitive data crossing the boundary | v5.0 is intentionally transparent; adding policy now changes the contract and the milestone's purpose | OUT — future milestone. v5.0 accepts the residual pastejacking risk *consciously* (see PITFALLS Pitfall 1); DLP is where it gets addressed. |
 
 ## Feature Dependencies
 
 ```
-[Binary WS transport (Option B)]
-    └──requires──> [frame_meta + MessageBinary wire format] (websocket.go writePump, screencast.go)
-    └──requires──> [client createImageBitmap decode] (client.js)
-    └──enables───> [WebP frames]  (reuses the same binary path; only encoder + format tag change)
+[Local→remote paste (Ctrl+V)]
+    └──requires──> [Clipboard control-message on the existing WS envelope]
+                       └──requires──> [Wire-budget bound (reuse 1 MiB SetReadLimit uplink)]
+    └──requires──> [CDP clipboard seed + Ctrl+V dispatch] ──uses──> [internal/input key path]
 
-[WebRTC video streaming]
-    └──requires──> [WS signaling channel] (SDP offer/answer + ICE over existing WS control msgs)
-    └──requires──> [VP8/H264 encoder for CDP frames]  (NOT provided by pion — external/CGo)
-    └──requires──> [path negotiation] (client advertises WebRTC; server picks; WS remains fallback)
-    └──enhances──> [input] via optional [DataChannel input]  (else input stays on WS §12)
+[Remote→local copy (Ctrl+C)]
+    └──requires──> [In-page copy/cut hook injected server-side]
+                       └──requires──> [server→client control push (session.Send single-writer pump)]
+    └──requires──> [Text normalization (CRLF/LF, UTF-8, empty)]
 
-[Performance instrumentation]
-    └──enhances──> [Binary WS transport]  (proves the ~33% bandwidth win)
-    └──enhances──> [WebRTC]               (proves the latency win)
-    └──requires──> [server per-stage timestamps] + [client rAF timing]
+[Echo-suppression] ──enhances──> [Local→remote paste] AND [Remote→local copy]  (needed once BOTH are wired)
 
-[Codec selection]  ──conflicts──>  [Adaptive quality]  (out of scope; fixed/configurable only)
+[Manual widget fallback] ──conflicts──> [Transparent / no-extra-clicks table stake]
+[DLP policy]             ──conflicts──> [Transparent gating (v5.0)]
 ```
 
 ### Dependency Notes
 
-- **Option B requires the wire-format + client-decode pair:** the JSON `frame_meta` and the following `MessageBinary` frame are meaningless apart; the client must pair them by arrival order (single-writer guarantees ordering). Integration points: `internal/stream/screencast.go` (emit raw bytes, stop marshaling `Data` into JSON), `internal/server/websocket.go` `writePump` (add a `MessageBinary` write arm alongside the text arm; single writer preserved), `web/client.js` (`createImageBitmap`).
-- **WebRTC requires a signaling channel and an encoder:** signaling (SDP + ICE) rides the *existing* WS control-message plumbing (`readLoop`/`Send`), so no new socket. The blocking dependency is an encoder: `pion/webrtc` `WriteSample` consumes already-encoded VP8/H264 `media.Sample`s — pion does not encode pixels. This is the milestone's critical unknown.
-- **WebP depends on a viable Go lossy encoder:** the whole Option B binary path is codec-agnostic, but WebP needs server-side re-encode of the decoded frame (CDP emits only JPEG/PNG). Encoder maturity in pure Go is the risk; CGo `libwebp` works but adds a C toolchain to the build.
-- **Instrumentation enhances everything and blocks nothing:** it can land first (measure Option A baseline), then re-measure after Option B and WebRTC to quantify each.
-- **Codec selection conflicts with adaptive quality:** keep quality fixed/configurable; adaptive is explicitly deferred.
+- **Both directions require the wire-budget bound:** every clipboard payload (both ways) must respect a hard size cap; the uplink already has `c.SetReadLimit(1 << 20)` (1 MiB) in `handleWS`, so client→server paste is bounded for free, and the server→client copy push must enforce the same cap explicitly (the browser sets no read limit — see MAP.md finding O26-B). Over-cap payloads truncate/drop, they never wedge the socket.
+- **Echo-suppression enhances (and becomes mandatory for) both directions:** with only one direction wired there is no loop; the moment both are live, a server→client copy that the client writes locally can re-trigger the client's own paste/clipboard-change and bounce back — so echo-suppression is a dependency of "bidirectional," not an optional extra.
+- **Copy capture depends on the single-writer pump:** the remote→local push MUST go through `session.Send` so it serializes with frames/control on the one write goroutine (invariant INV-1); a second writer corrupts the socket.
+- **Manual widget conflicts with the transparent table stake:** they are mutually exclusive as the *primary* path; the widget is only ever an out-of-scope fallback.
 
 ## MVP Definition
 
-### Launch With (v2.0 core)
+### Launch With (v1 = the v5.0 milestone)
 
-- [ ] Binary WS transport (Option B) end-to-end — biggest win/effort ratio; removes base64 overhead + double-encode, reuses all existing plumbing.
-- [ ] Client `createImageBitmap` decode — required half of Option B; off-main-thread decode.
-- [ ] Performance instrumentation (bandwidth, delivered-vs-produced FPS, frame-drop, per-stage encode time) — the proof the milestone worked.
-- [ ] Path/codec negotiation seam — even trivial, it's what makes WebRTC "coexist" rather than "replace" and keeps WS as guaranteed fallback.
+Minimum viable transparent plain-text clipboard.
 
-### Add After Validation (v2.0.x)
+- [ ] Local→remote paste (Ctrl+V) via the existing control envelope + CDP seed + Ctrl+V dispatch — the core "paste into isolated site" behavior.
+- [ ] Remote→local copy (Ctrl+C) via injected copy/cut hook + `session.Send` push + local `writeText` — the other half; a one-way clipboard is a known anti-pattern.
+- [ ] Plain-text normalization: CRLF↔LF, UTF-8 preserved, empty-clipboard no-op, size cap ≤ 1 MiB.
+- [ ] Echo/loop suppression once both directions are live (last-synced-value dedup).
+- [ ] Isolation regression gate: SSRF (INV-3), download-quarantine (INV-4), session-isolation (INV-5), single-writer (INV-1), no-target-HTML-in-client-DOM (INV-7), persistence all re-verified as preserved.
 
-- [ ] WebRTC video track as the negotiated primary path (WS fallback intact) — trigger: Option B measured and the encoder story de-risked.
-- [ ] Glass-to-glass / motion-to-photon latency measurement — trigger: WebRTC path exists to compare against WS.
+### Add After Validation (v1.x)
 
-### Future Consideration (deferred)
+- [ ] Manual clipboard widget fallback — trigger: a real non-Chromium / permission-denied client appears and needs a degraded path.
+- [ ] Idle re-sync on window focus — trigger: users report stale clipboard after switching away and back (only if event-driven proves insufficient).
 
-- [ ] DataChannel input — defer: input already works over WS; add only if latency data justifies it.
-- [ ] WebP frames — defer behind Option B; gated on a trusted Go lossy encoder or accepting a CGo dependency.
-- [ ] Adaptive bitrate/quality — explicitly OUT of this milestone.
-- [ ] Audio, TURN infra, multi-track — out of POC scope.
+### Future Consideration (v2+)
+
+- [ ] Rich-HTML clipboard (`text/html`) — defer: sanitization/XSS + payload size + DLP entanglement.
+- [ ] Image clipboard (`ClipboardItem` / `image/png`) — defer: binary payload + activation quirks.
+- [ ] DLP / clipboard content policy + audit — defer: changes the transparent contract; this is where the accepted pastejacking residual is finally addressed.
 
 ## Feature Prioritization Matrix
 
 | Feature | User Value | Implementation Cost | Priority |
-| --- | --- | --- | --- |
-| Binary WS transport (Option B) | HIGH | LOW–MEDIUM | P1 |
-| Client createImageBitmap decode | HIGH | LOW | P1 |
-| Performance instrumentation | HIGH | LOW–MEDIUM | P1 |
-| Path/codec negotiation seam | MEDIUM | LOW | P1 |
-| WebRTC video track (primary, WS fallback) | HIGH | HIGH | P2 |
-| Glass-to-glass latency measurement | MEDIUM | MEDIUM | P2 |
-| WebP frames over Option B | MEDIUM | MEDIUM | P3 |
-| DataChannel input | LOW (POC) | MEDIUM | P3 |
-| Adaptive quality | (out of scope) | HIGH | — |
+| --------- | --------------- | ------------------- | -------- |
+| Local→remote paste (Ctrl+V) | HIGH | MEDIUM | P1 |
+| Remote→local copy (Ctrl+C) | HIGH | MEDIUM | P1 |
+| Text normalization + size cap | MEDIUM | LOW | P1 |
+| Echo/loop suppression | HIGH (correctness) | LOW–MEDIUM | P1 |
+| Isolation regression gate | HIGH (safety) | LOW | P1 |
+| Manual widget fallback | LOW | MEDIUM | P3 |
+| Rich-HTML / image / DLP | MEDIUM | HIGH | P3 (future) |
+
+**Priority key:** P1 = must have for the v5.0 launch · P2 = should have, add when possible · P3 = nice to have / future.
 
 ## Competitor Feature Analysis
 
-| Feature | Cloud-gaming / VDI (Stadia, GFN, Parsec) | Browser isolation (Kasm, Cloudflare/Menlo, Guacamole) | Our Approach |
-| --- | --- | --- | --- |
-| Pixel transport | WebRTC/WebTransport video track (H264/VP9/AV1), HW-encoded | Mix: WebRTC (Kasm) or image/WS stills (Guacamole `png/jpeg/webp` "instructions") | WebRTC primary when negotiated; binary-WS JPEG/WebP stills as guaranteed fallback |
-| Input | DataChannel / low-latency channel | WS or DataChannel | WS control messages (existing); DataChannel deferred |
-| Codec | HW H264/VP9/AV1 | JPEG/PNG/WebP tiles (Guacamole picks per-region) | JPEG now, WebP optional; fixed/configurable quality |
-| Adaptive bitrate | Yes (core feature) | Some | No — explicitly out of scope this milestone |
-| Signaling | Custom over WS/HTTPS | WS/HTTP | Reuse existing WS control channel for SDP/ICE |
+| Feature | Apache Guacamole | noVNC | Kasm Workspaces | Chrome Remote Desktop | Cameyo (VAD) | Our Approach (GlassGate v5.0) |
+| --------- | ---------------- | ----- | --------------- | --------------------- | ------------ | ------------ |
+| Protocol shape | `clipboard` instruction (stream w/ mimetype `text/plain`) each way | `clipboard` event (server→client, `detail.text`) + `RFB.clipboardPasteFrom(text)` (client→server) | Async Clipboard API bridged into KasmVNC | Native RDP-style clipboard channel | HTML5 session clipboard bridge | One additive `clipboard` control message each way on the existing single WebSocket |
+| Transparent (no clicks) | No — manual text-area in menu (auto-sync only if Clipboard API enabled) | Depends on integrator; event/method are the primitives | Yes on Chromium-based local browsers ("seamless clipboard") | Yes (Ctrl+C/Ctrl+V), needs "Enable clipboard synchronization" | Yes on HTTPS + Chromium; consent prompt by default | Yes — gesture-driven, zero UI, localhost secure context |
+| Non-Chromium fallback | The manual text-area IS the mechanism | Integrator-provided | Manual clipboard widget (Firefox/Safari/IE) | Limited | Manual paste over HTTP; block on non-secure | OUT of v5.0 (future widget) |
+| Client permission handling | Clipboard API permission when enabled; else manual box | Uses standard Clipboard API in the wrapper | Async Clipboard API prompt (Chromium) | Browser clipboard permission | Consent-to-share prompt; requires HTTPS | Rely on platform gesture + secure-context (localhost); no invented dialog |
+| Privacy affordance | Clipboard contents hidden until user clicks ("Click to view") | n/a | n/a | n/a | Allow/Block at session launch | Transparent by design; DLP deferred (residual accepted) |
+| Known failure mode | Requires opening menu + pasting into box | `clipboardPasteFrom` no-ops if not applied correctly | "works one way only" bug reports (Chrome container) | "sync only works one way" support threads | Fails silently over plain HTTP | Guard against one-way + echo loops explicitly (PITFALLS) |
 
 ## Sources
 
-- **SPEC.md §11 (GlassGate repo)** — Option A vs Option B frame strategies; §1 out-of-scope list (WebRTC/audio deferred at v1); §1293 "replace CDP screencast with WebRTC" listed as a future extension. Verbatim excerpts below.
-- **`internal/stream/screencast.go` (GlassGate repo)** — current base64-JPEG-in-JSON path, `frameMessage`, latest-wins mailbox, MaxFPS/Quality knobs (integration points for Option B).
-- **`internal/server/websocket.go` (GlassGate repo)** — single-writer `writePump`, `MessageText`-only writes today; `ws.binaryType="arraybuffer"` already set client-side.
-- **`web/client.js` (GlassGate repo)** — current `img.src="data:image/jpeg;base64,"+data` decode path to be replaced by `createImageBitmap`.
-- **pion/webrtc `track_local_static.go` (raw.githubusercontent.com/pion/webrtc/master)** — `NewTrackLocalStaticSample(RTPCodecCapability, id, streamID, ...opts)`, `WriteSample`, `Bind`; confirms pion consumes `media.Sample` (already-encoded), packetizes RTP, and ships NO pixel encoder.
-- **pion/webrtc v4 PeerConnection/DataChannel usage** (pkg.go.dev/github.com/pion/webrtc/v4, DeepWiki track-management, pion data-channels example) — `NewPeerConnection`, `CreateDataChannel`, `OnDataChannel`, `CreateOffer/CreateAnswer`, `SetLocalDescription/SetRemoteDescription`, `AddICECandidate`, `OnICECandidate`, `GatheringCompletePromise`, `DataChannelMessage`.
-- **Go WebP encoding survey** — `golang.org/x/image/webp` (decode-only, official), `github.com/chai2010/webp` (CGo libwebp lossy, unmaintained), `HugoSmits86/nativewebp` (pure-Go, VP8L/lossless only), `deepteams/webp` (pure-Go lossy, ~48ms/1536×1024 q75 per project benchmark — LOW confidence).
-- **coder/websocket** (pkg.go.dev/github.com/coder/websocket, `write.go`) — `Conn.Write(ctx, MessageType, []byte)` supports `MessageBinary`; confirms Option B needs no library change, only a second write arm.
-- **MDN `createImageBitmap`** — off-main-thread image decode from a `Blob`/`ArrayBuffer`, returns a directly-drawable `ImageBitmap`.
-
-### Verbatim SPEC excerpts
-
-- SPEC.md line 415: "For first implementation, Option A is acceptable. For better performance, move to Option B."
-- SPEC.md lines 398–413: "### Option B: JSON metadata + binary payload … Better. … {type:"frame_meta", seq, format, width, height, bytes} … Followed by binary JPEG message."
-- SPEC.md line 56–58: out-of-scope at v1 — "WebRTC streaming / audio support / file upload passthrough".
-- SPEC.md line 1293: future extension — "replace CDP screencast with WebRTC video streaming".
+- Apache Guacamole Manual v1.6.0 — "Copying/pasting text" (menu text-area, `Ctrl+Alt+Shift`, auto-sync when Clipboard API enabled, "Click to view clipboard contents" privacy banner): https://guacamole.apache.org/doc/gug/using-guacamole.html
+- Apache Guacamole `clipboard` protocol instruction + `guacamole-server/src/common/clipboard.c`: https://github.com/apache/guacamole-server/blob/main/src/common/clipboard.c ; protocol overview https://deepwiki.com/apache/guacamole-client/3.2-protocol-and-tunneling
+- noVNC API — `clipboard` event (`detail.text` DOMString, server→client) and `RFB.clipboardPasteFrom(text)` (client→server): https://novnc.com/noVNC/docs/API.html
+- Kasm Workspaces — "seamless clipboard for Chromium based browsers", manual clipboard control for non-Chromium: https://www.kasmweb.com/cloud-personal/docs/latest/control_panel.html ; Browser Isolation guide https://www.kasmweb.com/docs/latest/guide/browser_isolation.html ; KasmVNC clipboard discussion https://github.com/kasmtech/KasmVNC/discussions/248 ; one-way clipboard bug https://github.com/kasmtech/workspaces-issues/issues/85
+- Chrome Remote Desktop — bidirectional clipboard sync, "Enable clipboard synchronization", recurring one-way-only reports: https://support.google.com/chrome/thread/275918447 (sync only works one way) ; https://superuser.com/questions/1444735/
+- Cameyo (Virtual App Delivery) — HTML5 session clipboard for text, HTTPS required, consent-to-share prompt, ChromeOS Clipboard Connector: https://helpcenter.cameyo.com/support/solutions/articles/80000212618-clipboard-support-in-html5-sessions ; https://support.google.com/cameyo/answer/16475834 ; https://helpcenter.cameyo.com/support/solutions/articles/80001061605-re-enabling-copy-paste-feature-if-blocked
+- MDN Clipboard API (`readText`/`writeText` secure-context + security requirements): https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/readText ; web.dev "Unblocking clipboard access" (async model auto-prompts): https://web.dev/articles/async-clipboard
+- Sibling GlassGate research: `.planning/research/STACK.md` (CDP + go-rod clipboard mechanism, headless verdict) and `.planning/codebase/MAP.md` (seams: `controlMessage`/`readLoop`, `session.Send` single-writer pump, `internal/input` `InputInsertText`, `SetReadLimit(1<<20)`).
 
 ---
-*Feature research for: server-side remote-browser streaming transport & performance (GlassGate v2.0)*
-*Researched: 2026-07-05*
+*Feature research for: bidirectional plain-text clipboard sync in a server-side RBI gateway*
+*Researched: 2026-07-09*

@@ -1,202 +1,172 @@
 # Stack Research
 
-**Domain:** Go server-side browser gateway — v2.0 "Streaming Performance & WebRTC"
-**Researched:** 2026-07-05
-**Confidence:** HIGH (all library/API claims below verified against primary source: library Go source, official CDP protocol docs, pkg.go.dev)
+**Domain:** Server-side browser gateway (RBI) — bidirectional **plain-text** clipboard sync between a thin web client and a server-side (headless) Chromium page, driven in Go via go-rod v0.116.2 / CDP
+**Researched:** 2026-07-09
+**Confidence:** HIGH (every claim below is source-verified against the go-rod module cache, the Chrome DevTools Protocol `tot` docs, or MDN — **and** empirically confirmed by a live pure-CDP probe against this host's headless Chromium 149.0.7827.196; see *Empirical Verification*)
 
-> Scope: ONLY v2.0-new streaming concerns — WebRTC path, binary WS transport ("Option B"),
-> codec (WebP vs JPEG), and the encode pipeline. v1.0 (sessions, SSRF, downloads, input,
-> lifecycle) is out of scope and already shipped. WebRTC is a **coexisting** high-perf path;
-> the binary-WS fallback stays always-available. Nothing here removes the WS path.
-
----
+> ## THE mechanism, per direction (read this first)
+>
+> **Client → server (paste INTO the isolated page) — RECOMMENDED:**
+> **Seed + real Ctrl+V.** On a `clipboard_paste{text}` control message: (1) grant the session's
+> browser context `clipboard-read`+`clipboard-write` once via CDP `Browser.setPermission`; (2)
+> `navigator.clipboard.writeText(text)` via `Runtime.evaluate` (go-rod `page.Eval`) to seed the page's
+> clipboard; (3) dispatch a **real** Ctrl+V via `Input.dispatchKeyEvent` (reuse `internal/input`).
+> The target site's own `paste` handler then fires with `isTrusted:true` and the correct
+> `clipboardData` — indistinguishable from native. Pure CDP/JS: **no OS binary, ships in both build legs.**
+> *Fallback:* if a site swallows Ctrl+V, `Input.insertText` (already in `internal/input/keyboard.go`)
+> types the text into the focused editable (fires `input`, **not** `paste`).
+>
+> **Server → client (copy FROM the isolated page) — RECOMMENDED:**
+> **In-page copy/cut event hook.** Inject (`Page.addScriptToEvaluateOnNewDocument`, or go-rod
+> `page.Expose` binding) a capture-phase `copy`/`cut` listener that reads the selection
+> (`activeElement.value[selectionStart..selectionEnd]` for `<input>`/`<textarea>`, else
+> `getSelection().toString()`) and forwards it to Go over the existing WebSocket; the client writes
+> it to the local clipboard with `navigator.clipboard.writeText()`. Fires exactly when the user
+> copies; deterministic; pure CDP/JS.
+> *Fallback:* with `clipboard-read` granted, poll `navigator.clipboard.readText()` — works for
+> DOM/contenteditable selections but is racy/stale for text-field copies, so it is a fallback only.
+>
+> **What NOT to use:** OS clipboard (`xclip`/`xsel`/`wl-copy`) — needs a display, fails pure-headless,
+> external binary breaks `CGO_ENABLED=0` parity of "no OS deps"; synthetic `new ClipboardEvent()` via
+> `Runtime.evaluate` — `isTrusted:false`, rejected by strict handlers; `document.execCommand` — deprecated.
 
 ## Recommended Stack
 
 ### Core Technologies
 
 | Technology | Version | Purpose | Why Recommended |
-| ---------- | ------- | ------- | --------------- |
-| `github.com/pion/webrtc/v4` | **v4.2.16** (latest, published 2026-06-28, MIT) | Go WebRTC stack: `PeerConnection`, local video track, SDP/ICE | Canonical pure-Go WebRTC impl; ships a `TrackLocalStaticSample` that packetizes encoded frames for us. No browser/native runtime needed on server. |
-| `github.com/coder/websocket` | **v1.8.15** (already in `go.mod`) | Binary WS transport ("Option B") + SDP/ICE signaling tunnel | Already the project's WS lib; native `MessageBinary` write path, per-message read limit. No new dep. |
-| CDP `Page.startScreencast` (via `go-rod/rod` v0.116.2) | Chromium protocol `tot` | Frame source (existing `internal/stream/screencast.go`) | Already integrated. **Emits `jpeg` or `png` ONLY** — see codec note below. This is the hard constraint that shapes the whole encode pipeline. |
+| --- | --- | --- | --- |
+| **CDP `Input.dispatchKeyEvent` (real Ctrl+V)** | Chromium 149 / CDP `tot` | Client→server: trigger the site's native `paste` after seeding the clipboard | Only path that produces a **trusted** `paste` event (`isTrusted:true`) carrying `clipboardData` the target's own handler reads — the "transparent/native" requirement. go-rod `proto.InputDispatchKeyEvent` (`lib/proto/input.go:177`, `ProtoReq "Input.dispatchKeyEvent"` `:232`); CDP [Input.dispatchKeyEvent](https://chromedevtools.github.io/devtools-protocol/tot/Input/#method-dispatchKeyEvent). Already wired in `internal/input/keyboard.go` (`KeyDown`/`KeyUp`, modifiers Ctrl=2). **HIGH** (empirically: paste fired, `isTrusted:true`, text correct). |
+| **CDP `Runtime.evaluate` → `navigator.clipboard.writeText()`** | Chromium 149 / CDP `tot` | Client→server: seed the page clipboard before Ctrl+V | Pure-JS, no OS clipboard. go-rod `proto.RuntimeEvaluate` (`lib/proto/runtime.go:887`; fields `UserGesture:916`, `AwaitPromise:920`, `ReturnByValue:910`) or `page.Eval`/`page.Evaluate` (`page_eval.go:118,123` → `Runtime.callFunctionOn`, `.ByUser()` sets `UserGesture` `page_eval.go:100`). MDN: `writeText` is secure-context only, throws `NotAllowedError` if not allowed ([writeText](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText)). **HIGH**. |
+| **CDP `Browser.setPermission` (clipboard-read / clipboard-write)** | Chromium 149 / CDP `tot` | Grant the session's browser context standing clipboard permission so writeText/readText need no per-op gesture | MDN Chromium rule: *"Writing requires either the `clipboard-write` permission **or** transient activation. If the permission is granted, it persists, and further transient activation is not required."* ([Clipboard_API §Security](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API)). go-rod `proto.BrowserSetPermission` (`lib/proto/browser.go:222`, `ProtoReq "Browser.setPermission"` `:238`) with `BrowserPermissionDescriptor{Name, AllowWithoutSanitization}` (`:160-182`). CDP marks `Browser.grantPermissions` **Deprecated → use setPermission** ([Browser](https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-setPermission)). Scope per-session via `BrowserContextID` exactly like `downloadBehaviorCtx` (`internal/browser/downloads.go:27-40`). **HIGH** (empirically granted + used). |
+| **In-page copy/cut hook via `Page.addScriptToEvaluateOnNewDocument` + go-rod `page.Expose`** | go-rod v0.116.2 | Server→client: capture what the user copies inside the page and hand it to Go | The copy event is the deterministic capture point (fires on user copy, survives to the JS→Go binding). go-rod `page.Expose` (`page_eval.go:186`) wires `Runtime.addBinding` + injects the binding via `EvalOnNewDocument` (`page.go:879` → `proto.PageAddScriptToEvaluateOnNewDocument`, `lib/proto/page.go:1673`) and pumps `Runtime.bindingCalled` through `page.EachEvent` (`page.go:683`). **HIGH** (copy interception empirically captured DOM selection text with `isTrusted:true`). |
+| **go-rod v0.116.2 / CDP** | v0.116.2 (Chromium 149.0.7827.196) | The Go↔Chromium control surface all of the above ride on | Already the project's browser layer (`internal/browser`). `*rod.Browser` and `*rod.Page` both satisfy `proto.Client` (`browser.go:240`, `page.go:1008`), so `proto.*{...}.Call(browser|page)` is the uniform call convention. Pure Go — compiles in **both** `go build` (cgo) and `CGO_ENABLED=0 go build` legs. **HIGH**. |
 
-### Supporting Libraries (encode pipeline — choose per path)
+### Supporting Libraries
 
 | Library | Version | Purpose | When to Use |
-| ------- | ------- | ------- | ----------- |
-| `github.com/pion/webrtc/v4/pkg/media` | bundled w/ v4.2.16 | `media.Sample{Data,Duration}` → `track.WriteSample` | Required for the WebRTC path; feed it VP8/H264/etc. encoded frames. |
-| `github.com/pion/mediadevices/pkg/codec/vpx` | latest | libvpx (VP8/VP9) encoder wrapper | If encoding CDP frames → VP8 in Go for WebRTC. **cgo**, needs `libvpx-dev`. |
-| `github.com/pion/mediadevices/pkg/codec/openh264` | latest | H264 encoder | Alternative to VP8. **cgo**, but openh264 is bundled as a static binary (no system `apt install`). |
-| `github.com/kolesa-team/go-webp` | latest | Lossy+lossless WebP **encode** (libwebp binding) | WebP codec for the *binary-WS* path (Option B), if we want WebP over JPEG. **cgo**, needs `libwebp-dev`. |
-| `github.com/chai2010/webp` | latest | WebP encode, **bundles libwebp C source** | WebP encode without a system `libwebp-dev` — but still **cgo** (needs a C compiler; blocks `CGO_ENABLED=0`). |
-| `github.com/HugoSmits86/nativewebp` | latest | **Pure-Go** WebP encode | Only pure-Go WebP encoder. **VP8L lossless ONLY** — no lossy mode; poor fit for photographic browser frames (large output). Keeps `CGO_ENABLED=0` single-binary intact. |
-| `golang.org/x/image/webp` | latest | WebP **decode only** | NOT an encoder (see "What NOT to Use"). Server has no need to decode; listed to prevent a wrong turn. |
+| --- | --- | --- | --- |
+| `internal/input` (`keyboard.go`) | in-repo | `KeyDown`/`KeyUp` (Ctrl+V) and `InsertText` | Reuse `KeyDown`/`KeyUp` for the real Ctrl+V; `InsertText` is the paste fallback. No new code path needed for key dispatch. |
+| `internal/server/websocket.go` (`controlMessage` / `readLoop` / `writePump`) | in-repo | Transport for `clipboard_paste` (client→server) and `clipboard_copy` (server→client) control messages | Add two `controlMessage` types; unknown types are already ignored, so it is backward-compatible. Server→client push via `session.Send` + the single write pump. |
+| `proto.EmulationSetFocusEmulationEnabled` | go-rod v0.116.2 | Force the headless page to be treated as focused/active | Belt-and-suspenders for headless focus edge cases before copy/paste. `lib/proto/emulation.go:307`; CDP [Emulation.setFocusEmulationEnabled](https://chromedevtools.github.io/devtools-protocol/tot/Emulation/#method-setFocusEmulationEnabled). On this host `document.hasFocus()` was already `true` under `--headless=new`, so this is optional hardening, not required. **MEDIUM** (available + verified present; not strictly needed here). |
+| `proto.BrowserGrantPermissions` (`BrowserPermissionTypeClipboardReadWrite` / `ClipboardSanitizedWrite`) | go-rod v0.116.2 | Alternative one-shot permission grant | `lib/proto/browser.go:245`, enum consts `:73-77`. Simpler API but **Deprecated** in CDP — prefer `setPermission`. Use only if descriptor plumbing is inconvenient. **MEDIUM**. |
 
 ### Development Tools
 
 | Tool | Purpose | Notes |
-| ---- | ------- | ----- |
-| `CGO_ENABLED` env | Controls single-binary build | Any WebP-lossy or libvpx/x264 path forces `CGO_ENABLED=1` + a C toolchain in the build image and breaks trivial cross-compile. Keep JPEG/PNG/pure-Go paths on `CGO_ENABLED=0`. |
-| `go build -tags nomicrophone` | Strip mediadevices audio cgo | Only relevant if pulling in `pion/mediadevices`; we don't need mic/camera drivers — use only its `pkg/codec/*` sub-packages. |
+| --- | --- | --- |
+| `--headless=new` | Run server-side Chromium without a display | Chromium 149 ships the "new" headless (full browser code path); its clipboard is an **in-process buffer** reachable via CDP — no X server, no Xvfb, no OS clipboard needed (empirically confirmed). |
+| Secure context = `http://127.0.0.1` / `http://localhost` | Satisfy the Clipboard API secure-context precondition | The Clipboard API requires a secure context; loopback origins are treated as potentially trustworthy. The GlassGate client already runs on localhost. **HIGH** (probe: `isSecureContext === true`). |
+| `Xvfb` / `xvfb-run` (present on host) | Only if a **headed** Chromium is chosen | Not needed for the recommended pure-CDP mechanism. Relevant only if you deliberately run headed for other reasons; then the OS clipboard becomes reachable but is still not recommended (see What NOT to Use). |
 
 ## Installation
 
 ```bash
-# Core — WebRTC path
-go get github.com/pion/webrtc/v4@v4.2.16          # brings pkg/media
+# No new dependencies. Everything is go-rod v0.116.2 (already required) + CDP + Chromium 149.
+# Confirm the module surface used by the mechanism:
+go list -m github.com/go-rod/rod        # -> github.com/go-rod/rod v0.116.2
+/usr/bin/chromium --version             # -> Chromium 149.0.7827.196
 
-# coder/websocket already present (v1.8.15)
-
-# Encode pipeline — pick ONE strategy (see recommendations):
-# (A) WebRTC VP8  (cgo, needs libvpx-dev):
-go get github.com/pion/mediadevices/pkg/codec/vpx
-#     apt install libvpx-dev
-# (A') WebRTC H264 (cgo, static openh264, no apt):
-go get github.com/pion/mediadevices/pkg/codec/openh264
-# (B) WebP for binary-WS, lossy (cgo, bundled libwebp):
-go get github.com/chai2010/webp
-# (B') WebP pure-Go, lossless only (no cgo):
-go get github.com/HugoSmits86/nativewebp
+# Both build legs must stay green (clipboard is pure-Go / pure-CDP, so both compile):
+go build ./...
+CGO_ENABLED=0 go build ./...
 ```
 
----
-
-## Source-Verified Answers (per assignment question)
-
-### 1. WebRTC in Go — `pion/webrtc`  [HIGH]
-
-- **Version:** `v4.2.16` is the current stable release (pkg.go.dev + GitHub releases feed, published 2026-06-28, MIT).
-  Import path is versioned: `github.com/pion/webrtc/v4`.
-- **One-way server→browser video track — exact API** (from `examples/play-from-disk/main.go`, verbatim):
-  ```go
-  pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{
-      ICEServers: []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}},
-  })
-  videoTrack, _ := webrtc.NewTrackLocalStaticSample(
-      webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8}, "video", "pion")
-  rtpSender, _ := pc.AddTrack(videoTrack)          // returns *RTPSender; drain its Read() for RTCP
-  // per frame:
-  videoTrack.WriteSample(media.Sample{Data: frame, Duration: dur})
-  ```
-- **`TrackLocalStaticSample` vs `TrackLocalStaticRTP`** (from `track_local_static.go`):
-  - `TrackLocalStaticSample` accepts a `media.Sample` (encoded frame + duration) and **packetizes it for you** — on `Bind` it builds an `rtp.Packetizer` via `payloaderForCodec(codec)`, and `WriteSample` calls `packetizer.Packetize(sample.Data, ticks)`. **Use this** — you hand it whole encoded VP8/H264 frames.
-  - `TrackLocalStaticRTP` accepts pre-formed `*rtp.Packet` (`WriteRTP`) — lower level; only needed if you packetize yourself. Not recommended here.
-- **`media.Sample`** (from `pkg/media/media.go`): `struct{ Data []byte; Timestamp time.Time; Duration time.Duration; PacketTimestamp uint32; PrevDroppedPackets uint16; Metadata any; RTPHeaders []*rtp.Header }`. In practice set `Data` + `Duration`.
-- **SDP offer/answer + ICE:** standard pion `PeerConnection` methods — `CreateOffer`/`CreateAnswer`, `SetLocalDescription`, `SetRemoteDescription` (`webrtc.SessionDescription`), `OnICECandidate(func(*webrtc.ICECandidate))`, `AddICECandidate(webrtc.ICECandidateInit)`. Since browser is the offerer and we the answerer (or vice versa), **tunnel `SessionDescription` and `ICECandidate` JSON as control messages over the existing WS** (`internal/server/websocket.go`) — no separate signaling server. Trickle ICE works by relaying `OnICECandidate` payloads both ways; or gather-complete then send one SDP if you prefer non-trickle.
-- **`pion/mediadevices`:** it is a MediaDevices (`getUserMedia`/screen-capture) abstraction — **its capture side is OUT OF SCOPE** (our frames come from CDP, not a camera/screen driver). What IS useful: its `pkg/codec/{vpx,openh264,x264,svtav1}` cgo encoder wrappers, which are the realistic Go VP8/H264 encoders. You can use those encoder packages *without* the device drivers.
-
-### 2. Feeding CDP frames into a pion track  [HIGH]
-
-A pion video track needs an RTP-packetizable codec payload (VP8/VP9/H264/AV1). CDP gives us JPEG stills. Options:
-
-- **(a) Encode JPEG → VP8/H264 in Go.** Decode JPEG (`image/jpeg`, stdlib) → `image.Image` → encode with a codec lib:
-  - VP8/VP9 via `pion/mediadevices/pkg/codec/vpx` — **cgo, `apt install libvpx-dev`**.
-  - H264 via `pion/mediadevices/pkg/codec/openh264` — **cgo, but openh264 ships as a bundled static binary** (no system package). Best "cgo but self-contained" option.
-  - x264 (`pkg/codec/x264`) — cgo, needs `libx264-dev`.
-  - AV1 (`svtav1`) — cgo, needs `libsvtav1enc-dev`.
-  - **All real WebRTC video encoders are cgo.** There is no production-grade pure-Go VP8/H264 encoder. This is the central build-cost of the WebRTC path.
-- **(b) Can Chromium/CDP emit VP8/H264 directly?** **NO.** `Page.startScreencast` `format` parameter **allowed values are `jpeg`, `png` ONLY** (CDP `tot` Page domain, method `Page.startScreencast`; `quality` applies to jpeg only). There is **no CDP API that emits an encoded VP8/H264/AV1 stream** — WebRTC inside the page is not exposed as a server-consumable encoded track over CDP. (Note: `Page.captureScreenshot` additionally allows `webp`, but that is single-shot, not the screencast stream.) So the encode MUST happen in Go.
-
-**Recommendation for WebRTC path:** CDP `jpeg` screencast → `image/jpeg` decode → **VP8 encode via `mediadevices/pkg/codec/vpx`** (VP8 has the widest, simplest browser interop and best pion support) → `media.Sample` → `TrackLocalStaticSample.WriteSample`. Accept `CGO_ENABLED=1` for the build that enables WebRTC; keep a `CGO_ENABLED=0` build that ships WS-only if a pure-Go binary is required. openh264 is the fallback codec if a static-linked cgo binary is preferred over an apt dependency.
-
-### 3. WebP encoding in Go  [HIGH]
-
-- **`golang.org/x/image/webp` is DECODE-ONLY** — confirmed by source: the package contains only `decode.go`/`webp.go` wrapping `vp8`/`vp8l` decoders; there is **no `Encode` function**. (pkg.go.dev lists only `Decode`/`DecodeConfig`.)
-- **Encode options:**
-  | Lib | cgo? | System dep | Lossy? | Notes |
-  |-----|------|-----------|--------|-------|
-  | `chai2010/webp` | **yes** | none (bundles libwebp C src) | yes | Needs a C compiler at build (`GCC`/`MinGW`); blocks `CGO_ENABLED=0`. |
-  | `kolesa-team/go-webp` | **yes** | `libwebp-dev` | yes | Cleaner API (`encoder.NewLossyEncoderOptions`), but dynamic-links system libwebp. |
-  | `HugoSmits86/nativewebp` | **no (pure Go)** | none | **NO — VP8L lossless only** | Keeps single static binary + cross-compile; but lossless WebP of photographic browser frames is large & slower to produce than lossy JPEG at the same visual quality. |
-- **cgo / single-binary tradeoff (explicit):** GlassGate ships as one Go binary. Any *lossy* WebP encoder is **cgo** → the build needs a C toolchain, `CGO_ENABLED=0` no longer works, and cross-compilation (e.g. build-on-amd64-for-arm64) needs a cross C toolchain. The only pure-Go option (`nativewebp`) is **lossless-only**, which negates WebP's usual bandwidth win for screen frames.
-
-**Recommendation for the binary-WS (Option B) codec:** **Ship JPEG as the default Option-B codec** (stdlib `image/jpeg`, zero cgo, already the format CDP emits — no re-encode needed, just re-frame as binary). Treat WebP as an **optional, build-tag-gated** enhancement: if a lossy WebP win is desired, use `kolesa-team/go-webp` (cleanest API) behind a `//go:build webp_cgo` tag so the default binary stays `CGO_ENABLED=0`. Do **not** adopt `nativewebp` for frame streaming — lossless is the wrong tradeoff for photographic content. Net: WebP is not worth breaking the pure-Go build for Option B; JPEG binary frames are the pragmatic default, and the real quality/bandwidth leap is WebRTC/VP8, not WebP.
-
-### 4. `coder/websocket` v1.8.15 binary API  [HIGH]
-
-- **Send binary (Option B):** `func (c *Conn) Write(ctx context.Context, typ MessageType, p []byte) error` with `typ = websocket.MessageBinary` (`MessageBinary` is the 2nd `MessageType` const in `conn.go`; `MessageText` is 1st). Single-frame write; honors the project's existing single-writer discipline. For streaming a message use `Conn.Writer(ctx, MessageBinary) (io.WriteCloser, ...)`. **`wsjson.Write` is JSON-only** (text) — keep it for control/signaling messages (SDP/ICE), use raw `Write`+`MessageBinary` for frames.
-- **Read limit for large frames:** `func (c *Conn) SetReadLimit(n int64)`. **Default is `32768` bytes** (`defaultReadLimit`); a large frame or a big inbound control message will hit `ErrMessageTooBig` and close with `StatusMessageTooBig`. Since the server mostly *sends* frames, the limit matters for **inbound** messages (input events, SDP/ICE — SDP can exceed 32 KiB with many candidates). Raise it (e.g. `SetReadLimit(1<<20)`) or `SetReadLimit(-1)` to disable. Set this on the session's `Conn` at accept time.
-
-### 5. Client-side APIs  [HIGH — standard web platform]
-
-- **WebRTC:** `RTCPeerConnection` — `pc.setRemoteDescription(offer)` / `pc.createAnswer()` / `pc.setLocalDescription(answer)`, `pc.onicecandidate = e => sendOverWS(e.candidate)`, `pc.addIceCandidate(cand)`, `pc.ontrack = e => videoEl.srcObject = e.streams[0]`. Server track is rendered by attaching the inbound `MediaStream` to a `<video>` element (not the `<canvas>` — WebRTC decodes in the browser natively). Exchange SDP/ICE as JSON over the existing WS control channel.
-- **Binary WS frame decode (Option B):** on `ws.onmessage` with `event.data` an `ArrayBuffer`/`Blob` → `createImageBitmap(new Blob([data], {type:'image/jpeg'}))` → `ctx.drawImage(bitmap, 0, 0)` onto the existing `<canvas>` (`web/client.js`). `createImageBitmap` decodes off the main thread and is faster than the current base64→`Image`→`drawImage` path; set `ws.binaryType = 'arraybuffer'` to avoid the Blob hop. This reuses the current canvas draw integration point.
-
----
-
-## Integration Points (respect, don't rewrite)
-
-| File | v2.0 role |
-| ---- | --------- |
-| `internal/stream/screencast.go` | CDP screencast loop — add a branch that hands decoded frames to the VP8 encoder (WebRTC) or re-frames JPEG bytes as binary (Option B), instead of base64-in-JSON. |
-| `internal/server/websocket.go` | Single-writer WS — add `MessageBinary` frame writes + SDP/ICE control-message tunneling; call `SetReadLimit` for large inbound SDP. |
-| `web/client.js` | Add negotiation: try WebRTC (`RTCPeerConnection` + `<video>`), fall back to binary-WS (`createImageBitmap`→canvas). |
-| `internal/session/*` | Hold per-session `*webrtc.PeerConnection` + track, or the WS transport, keyed to lifecycle. |
-| `internal/config/config.go` | Flags: enable-webrtc, STUN/TURN URLs, Option-B codec (jpeg default), read-limit. |
-| `web/embed.go` | Embed updated client assets. |
+*No `go get`, no OS packages. The recommended mechanism deliberately avoids `xclip`/`xsel`/`wl-copy` so it ships identically in the cgo and `CGO_ENABLED=0` legs.*
 
 ## Alternatives Considered
 
 | Recommended | Alternative | When to Use Alternative |
-| ----------- | ----------- | ----------------------- |
-| pion VP8 (`mediadevices/pkg/codec/vpx`) | openh264 (`mediadevices/pkg/codec/openh264`) | Prefer a self-contained cgo binary (bundled static openh264) over an `apt install libvpx-dev` dependency. |
-| pion VP8 | AV1 (`svtav1`) / VP9 | Only if bandwidth-critical and CPU budget high; slower encode, heavier cgo. VP8 is the safe default. |
-| JPEG binary (Option B default) | `kolesa-team/go-webp` (lossy, build-tag) | Bandwidth-constrained deployments where a C toolchain in the build image is acceptable. |
-| JPEG binary | `nativewebp` (pure Go) | Only if you specifically need WebP *and* must keep `CGO_ENABLED=0` *and* can tolerate lossless-only (large) frames — rarely worth it. |
-| SDP/ICE over existing WS | Dedicated signaling endpoint | Not needed; reusing the WS control channel is simpler and already authenticated per-session. |
+| --- | --- | --- |
+| Seed clipboard + real Ctrl+V (client→server) | `Input.insertText` only (`internal/input/keyboard.go:89`) | When the target field is a plain editable and the site does **not** listen on `paste` (e.g. a bare `<textarea>`). insertText inserts into the focused editable and fires only an `input` event (empirically: `inputType:"insertText"`, `isTrusted:true`, **no** `paste`). It is the fallback when Ctrl+V is swallowed, but it is **not** a real paste — sites with `paste` handlers, rich editors, or paste-sanitizers will behave differently. **HIGH** on the distinction. |
+| `Browser.setPermission` clipboard grant | `Runtime.evaluate` with `userGesture:true` (transient activation) and no permission grant | If you prefer not to grant standing permission: `writeText` succeeds under `userGesture:true` alone (empirically: denied without gesture → `NotAllowedError`; **ok** with `userGesture:true`). But `readText` still needs `clipboard-read` permission (empirically denied with gesture-only), so for bidirectional you end up granting the permission anyway. Grant-once is simpler and persists. **HIGH**. |
+| In-page copy/cut hook (server→client) | Poll `navigator.clipboard.readText()` after copy | Viable only for DOM/contenteditable selections, where the browser's default copy writes to the async clipboard (empirically: `readText` returned the selected `<div>` text). For `<input>`/`<textarea>` copies it was **stale** in-probe (default copy did not update the async buffer under synthetic input), and polling adds latency + a change-detection loop. Use the event hook; keep readText as a fallback. **MEDIUM/HIGH**. |
+| Pure-CDP mechanism | OS clipboard bridge: `xclip`/`xsel` (+ `wl-copy`) then Ctrl+V / `xclip -o` | Only if you are already running **headed** Chromium on a real/Xvfb display for unrelated reasons and want the browser's *own* Ctrl+C/Ctrl+V to hit the OS clipboard. Even then it needs an external binary (absent in some deploys; `wl-copy` is **not installed** on this host), needs a display, and is not part of the pure-Go build guarantee. **HIGH** against it for v5.0. |
+| `page.Expose` binding for JS→Go | Raw `Runtime.addBinding` + `Runtime.bindingCalled` via `page.EachEvent` | If you need to avoid go-rod's random binding name / auto-reinjection and manage the binding lifecycle yourself. `page.Expose` already does exactly this (`page_eval.go:186-226`) and survives reloads, so prefer it unless you need finer control. **HIGH**. |
 
-## What NOT to Use / Add
+## What NOT to Use
 
 | Avoid | Why | Use Instead |
-| ----- | --- | ----------- |
-| `golang.org/x/image/webp` for encoding | **Decode-only** — has no `Encode` | `kolesa-team/go-webp` (cgo) or `nativewebp` (pure-Go lossless) |
-| Expecting CDP to emit VP8/H264 | `Page.startScreencast` format is **jpeg/png only**; no CDP encoded-video API | Encode in Go from the JPEG stills |
-| `pion/mediadevices` capture side (camera/screen/mic drivers) | Out of scope — frames come from CDP, not device drivers; pulls cgo mic deps | Import only `pkg/codec/*` sub-packages (add `-tags nomicrophone` if it sneaks in) |
-| `nativewebp` for photographic frame streaming | VP8L **lossless only** → large files, negates WebP bandwidth benefit | JPEG (default) or lossy WebP via cgo if truly needed |
-| Removing the base64-JSON path prematurely | v1.0 "Option A" is the safe legacy floor | Add binary/WebRTC as coexisting; negotiate, keep fallback |
-| A separate WebSocket lib for binary | `coder/websocket` already does `MessageBinary` | Reuse existing `coder/websocket` v1.8.15 |
-| `wsjson` for video frames | JSON/text only; base64 bloat is the very thing we're removing | `Conn.Write(ctx, websocket.MessageBinary, p)` |
-| `RTCPeerConnection` DataChannel for the video | Reinvents RTP/pacing/congestion control WebRTC media tracks already give you | Use a media track (`ontrack` → `<video>`) |
+| --- | --- | --- |
+| Synthetic `new ClipboardEvent('paste', {clipboardData})` dispatched via `Runtime.evaluate` | Script-created events are `isTrusted:false`; the browser **does not** let page JS populate a trusted `clipboardData` this way, and strict site handlers reject `isTrusted:false` (well-documented `isTrusted` gate). It cannot masquerade as a native paste — violates the transparency goal. | Seed clipboard + real `Input.dispatchKeyEvent` Ctrl+V (trusted paste). |
+| `document.execCommand('paste' / 'copy')` | Deprecated; `paste` via execCommand is blocked for web content in Chromium; MDN explicitly says prefer the async Clipboard API ([execCommand](https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand), [Clipboard_API note](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API)). | `navigator.clipboard.writeText/readText` + real Ctrl+V, or the copy-event hook. |
+| OS clipboard binaries `xclip` / `xsel` / `wl-copy` | Require a display server (X/Wayland); fail in pure `--headless=new`; external OS dependency breaks the "no OS binary, both build legs" constraint; `wl-copy` is **absent** on this host (only `xclip`/`xsel`/`Xvfb` present). Adds an OS-clipboard cross-session leak surface. | Pure-CDP: `navigator.clipboard` (in-process headless buffer) + CDP permission + Ctrl+V. |
+| `navigator.clipboard.readText()` **polling** as the primary copy path | Racy/stale for `<input>`/`<textarea>` copies (empirically stale), adds latency and a diffing loop, and reads the whole clipboard rather than the user's intended copy. | In-page `copy`/`cut` event hook that reads the selection and forwards it. |
+| Relying on `Input.insertText` for "paste" | Fires `input`, never `paste` (empirically confirmed). Sites with paste handlers, formatters, or `beforeinput`/`paste` sanitizers won't see a paste — breaks transparency. | Real Ctrl+V for true paste semantics; keep insertText as an editable-field fallback only. |
 
 ## Stack Patterns by Variant
 
-**If deployment MUST be a single static `CGO_ENABLED=0` binary:**
-- WebRTC codec: not available (all Go video encoders are cgo) → ship **WS-only** (Option A JSON + Option B JPEG-binary). Skip WebRTC/WebP-lossy in this build.
-- Because: no pure-Go lossy encoder exists for VP8/H264/lossy-WebP.
+**If `browser.isolation = "shared"` (default; one process, per-session incognito `BrowserContext`):**
+- Grant clipboard permission scoped to the session's `BrowserContextID` on `proto.BrowserSetPermission{..., BrowserContextID: ctxID}`.
+- Because: this mirrors the existing per-context `downloadBehaviorCtx` pattern (`internal/browser/downloads.go:27-40`) so one session's clipboard permission never leaks into another context sharing the process (ISO-01). Grant once at page/context construction (`internal/browser/shared.go` alongside the incognito context + download wiring).
 
-**If a C toolchain in the build image is acceptable (recommended for the perf milestone):**
-- WebRTC path: CDP jpeg → `image/jpeg` decode → **VP8 (`vpx`)** → `TrackLocalStaticSample.WriteSample`; STUN configured, ICE/SDP tunneled over WS.
-- Option B fallback: JPEG binary frames (no re-encode), `createImageBitmap`→canvas.
-- Because: WebRTC/VP8 is the real latency+bandwidth win; JPEG-binary is the cheap always-on fallback.
+**If `browser.isolation = "process"` (dedicated Chromium per session):**
+- Grant with an empty `BrowserContextID` (default context) — same call, `Origin` optionally pinned to the session's origin (or omitted = all origins in that isolated process).
+- Because: the process is already single-tenant, so default-context scoping is sufficient.
+
+**If running headless (`--headless=new`, the expected deployment):**
+- Use the pure-CDP mechanism as-is; the clipboard is an in-process buffer (no display, no Xvfb, no OS binary). Optionally call `Emulation.setFocusEmulationEnabled{enabled:true}` before clipboard ops as focus hardening.
+- Because: empirically `isSecureContext`, `navigator.clipboard` read/write, trusted Ctrl+V paste, and copy interception all worked headless on this host.
+
+**If running headed (not required for v5.0):**
+- The same pure-CDP mechanism still works; do **not** switch to OS-clipboard bridging just because a display exists.
+- Because: OS bridging reintroduces the external-binary + cross-session-leak problems the pure-CDP path avoids.
+
+**Build-leg variant (`go build` vs `CGO_ENABLED=0 go build`):**
+- Identical code path in both — the mechanism touches only `internal/input` (CDP), `internal/browser` (go-rod/CDP), and `internal/server` (WS control messages). No cgo, no OS clipboard.
+- Because: clipboard must ship in both legs per the milestone constraint; a pure-Go/pure-CDP mechanism guarantees it.
 
 ## Version Compatibility
 
-| Package | Compatible With | Notes |
-| ------- | --------------- | ----- |
-| `pion/webrtc/v4` v4.2.16 | Go 1.26 | Pure-Go core; only the *encoder* sub-libs (mediadevices/vpx…) add cgo. |
-| `coder/websocket` v1.8.15 | Go 1.26 (already in go.mod) | `MessageBinary` + `SetReadLimit` present and stable. |
-| `mediadevices/pkg/codec/vpx` | libvpx (system) | `CGO_ENABLED=1`; pkg-config must find `vpx.pc`. |
-| `go-rod/rod` v0.116.2 | Chromium CDP `tot` | `startScreencast` jpeg/png confirmed against current protocol. |
+| Package A | Compatible With | Notes |
+| --- | --- | --- |
+| `github.com/go-rod/rod v0.116.2` | Chromium 149.0.7827.196 (`/usr/bin/chromium`) | Verified: probe drove this exact Chromium via CDP `tot`; all clipboard/input/permission methods present in the v0.116.2 proto package. |
+| `Browser.setPermission` (CDP `tot`) | Chromium 149 | Marked **Experimental** but stable and present; `Browser.grantPermissions` is **Deprecated** (use setPermission). Descriptor `name` values `clipboard-read`/`clipboard-write`; `PermissionType` enum values `clipboardReadWrite`/`clipboardSanitizedWrite`. |
+| `Input.insertText` (CDP `tot`) | Chromium 149 | Marked **Experimental**; already relied on by `internal/input/keyboard.go:89`. Fires `input`, not `paste`. |
+| `navigator.clipboard` (async Clipboard API) | Secure context (localhost OK) | Requires secure context; Chromium permission model per MDN (write: permission or activation; read: permission + focus). |
+
+## Empirical Verification
+
+Live pure-CDP probe (no Go source touched; raw CDP over WebSocket) against this host on 2026-07-09:
+Chromium `--headless=new` v149.0.7827.196, page served on `http://127.0.0.1` (secure context).
+
+| Test | Result | Meaning |
+| --- | --- | --- |
+| `isSecureContext`, `navigator.clipboard` present | `true`, `true` | Clipboard API available headless on localhost. |
+| `writeText` — no permission, no gesture | `NotAllowedError: Write permission denied` | Baseline gate holds. |
+| `writeText` — `userGesture:true`, no permission | `ok` | Transient activation alone satisfies write. |
+| `readText` — gesture only, no `clipboard-read` | `NotAllowedError` | Read needs the permission, not just a gesture. |
+| `Browser.setPermission` clipboard-read + clipboard-write | granted | CDP grant works (browser/context level). |
+| `writeText` — permission granted, no gesture | `ok` | Grant persists; no per-op gesture (matches MDN). |
+| `readText` — permission granted, no gesture | returns exact seeded value | Bidirectional read works purely via CDP. |
+| **Seed `writeText` + real Ctrl+V (`Input.dispatchKeyEvent`)** | page `paste` handler fired, `isTrusted:true`, `clipboardData` text == seeded, textarea populated | **Client→server transparent paste confirmed.** |
+| `Input.insertText` | `input` event only (`inputType:"insertText"`, `isTrusted:true`); **no** `paste` | insertText ≠ paste (fallback semantics). |
+| **Copy interception (DOM selection) + Ctrl+C** | `copy` handler captured selection text, `isTrusted:true`; `readText` also returned it | **Server→client copy hook confirmed** for DOM selections. |
+| Copy from `<input>`/`<textarea>` (synthetic selection) | `getSelection()` empty (per spec); synthetic `setSelectionRange` collapsed under synthetic Ctrl+C → capture empty | Text-field copies must read `activeElement.value[selectionStart..selectionEnd]`; with a **real** (mouse-driven) selection in the gateway this is genuine. Note the fragility → hook, not readText-poll. |
+| `document.hasFocus()` under `--headless=new` | `true` | Focus emulation optional here; keep `Emulation.setFocusEmulationEnabled` as hardening. |
 
 ## Sources
 
-- https://pkg.go.dev/github.com/pion/webrtc/v4 — version v4.2.16, published 2026-06-28 [HIGH]
-- https://github.com/pion/webrtc/releases (atom) — latest tag v4.2.16 [HIGH]
-- https://raw.githubusercontent.com/pion/webrtc/master/track_local_static.go — TrackLocalStaticSample/RTP, WriteSample, packetizer [HIGH]
-- https://raw.githubusercontent.com/pion/webrtc/master/pkg/media/media.go — media.Sample struct [HIGH]
-- https://raw.githubusercontent.com/pion/webrtc/master/examples/play-from-disk/main.go — NewPeerConnection/NewTrackLocalStaticSample/AddTrack/WriteSample [HIGH]
-- https://raw.githubusercontent.com/pion/mediadevices/master/README.md — codec list, all cgo; openh264 bundled-static; vpx needs libvpx-dev; nomicrophone tag [HIGH]
-- https://chromedevtools.github.io/devtools-protocol/tot/Page/ — Page.startScreencast format allowed values jpeg/png only; captureScreenshot allows webp [HIGH]
-- https://raw.githubusercontent.com/golang/image/master/webp/decode.go — x/image/webp is decode-only (no encoder) [HIGH]
-- https://raw.githubusercontent.com/kolesa-team/go-webp/master/README.md — cgo, libwebp-dev, lossy encode API [HIGH]
-- https://raw.githubusercontent.com/chai2010/webp/master/README.md — cgo, bundles libwebp, needs GCC [HIGH]
-- https://raw.githubusercontent.com/HugoSmits86/nativewebp/master/README.md — pure-Go, VP8L lossless only [HIGH]
-- https://raw.githubusercontent.com/coder/websocket/master/conn.go — MessageBinary/MessageText const, Write [HIGH]
-- https://raw.githubusercontent.com/coder/websocket/master/write.go — Conn.Write / Conn.Writer [HIGH]
-- https://raw.githubusercontent.com/coder/websocket/master/read.go — SetReadLimit, default 32768, -1 disables [HIGH]
-- MDN RTCPeerConnection / createImageBitmap — standard web platform APIs [HIGH]
+- go-rod module cache `github.com/go-rod/rod@v0.116.2` (`go list -m -f '{{.Dir}}'`) — **HIGH** (primary):
+  - `lib/proto/input.go:177` `InputDispatchKeyEvent` (`Input.dispatchKeyEvent`); `:239` `InputInsertText` (`Input.insertText`)
+  - `lib/proto/browser.go:222` `BrowserSetPermission`; `:160-182` `BrowserPermissionDescriptor` (`Name`, `AllowWithoutSanitization`); `:73-77` `BrowserPermissionTypeClipboardReadWrite`/`ClipboardSanitizedWrite`; `:245` `BrowserGrantPermissions`
+  - `lib/proto/runtime.go:887` `RuntimeEvaluate` (`UserGesture`, `AwaitPromise`, `ReturnByValue`); `:744` `RuntimeCallFunctionOn` (`UserGesture`)
+  - `lib/proto/page.go:1673` `PageAddScriptToEvaluateOnNewDocument`; `lib/proto/emulation.go:307` `EmulationSetFocusEmulationEnabled`
+  - `page_eval.go:118` `Page.Eval`, `:123` `Page.Evaluate`, `:100` `EvalOptions.ByUser` (UserGesture), `:186` `Page.Expose` (Runtime.addBinding + bindingCalled); `page.go:683` `Page.EachEvent`, `:879` `Page.EvalOnNewDocument`, `:1008` `Page.Call`; `browser.go:240` `Browser.Call` (both satisfy `proto.Client`, `lib/proto/a_interface.go:13`)
+- Chrome DevTools Protocol (`tot`) — **HIGH**:
+  - Browser: <https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-setPermission> (Experimental), `#type-PermissionDescriptor` (`allowWithoutSanitization`), `#type-PermissionType` (`clipboardReadWrite`, `clipboardSanitizedWrite`), `#method-grantPermissions` (Deprecated → use setPermission)
+  - Input: <https://chromedevtools.github.io/devtools-protocol/tot/Input/#method-dispatchKeyEvent>, `#method-insertText` (Experimental)
+  - Runtime: <https://chromedevtools.github.io/devtools-protocol/tot/Runtime/#method-evaluate> (`userGesture`, `awaitPromise`, `returnByValue`)
+  - Emulation: <https://chromedevtools.github.io/devtools-protocol/tot/Emulation/#method-setFocusEmulationEnabled>
+- MDN — **HIGH**:
+  - <https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText> (secure context, `NotAllowedError`)
+  - <https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/readText> (secure context)
+  - <https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API> (Chromium rules: write = permission OR transient activation, permission persists; read = permission + focus; execCommand deprecated)
+- Empirical probe on this host (headless Chromium 149.0.7827.196 + pure CDP over WS, 2026-07-09) — **HIGH** (see *Empirical Verification*)
+- Host tooling: `which` → `xclip`, `xsel`, `xvfb-run`, `Xvfb` present; **`wl-copy` absent** — **HIGH**
+- GlassGate codebase: `internal/input/keyboard.go` (`KeyDown`/`KeyUp`/`InsertText`), `internal/browser/downloads.go:27-40` (`downloadBehaviorCtx` per `BrowserContextID`), `internal/browser/shared.go` (per-session incognito context), `internal/server/websocket.go` (`controlMessage`/`readLoop`/`writePump`), `.planning/codebase/MAP.md` — **HIGH**
+- `isTrusted` gate on synthetic events (multiple developer sources; corroborates why synthetic ClipboardEvent fails) — **MEDIUM**
 
 ---
-*Stack research for: Go server-side browser gateway — v2.0 streaming/WebRTC*
-*Researched: 2026-07-05*
+*Stack research for: bidirectional plain-text clipboard sync (Go / go-rod v0.116.2 / CDP; server-side headless Chromium RBI gateway)*
+*Researched: 2026-07-09*
