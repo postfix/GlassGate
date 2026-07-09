@@ -185,3 +185,97 @@ server CPU) is the actual bottleneck, base64 would still be worth re-measuring.
 (As of **v4.0** the shipped top-level default is `tile` — see the committed
 baseline `perf/tile-comparison.{json,md}`; this base64-vs-binary reasoning
 governs the WS fallback family, not the default path.)
+
+## v4.0 UAT: WebSocket transports (ws-binary vs tile) vs WebRTC — quality, bandwidth, jitter (2026-07-09)
+
+Live three-server A/B/C UAT on this host, driven through the browser thin client
+(headless Chromium client → per-session server-side headless Chromium), **not**
+the `perf/cmd/*` harness — an operator-eyes comparison of the shipped transports
+on real BBC content.
+
+_Captured: 2026-07-09. Binary: `CGO_ENABLED=1 go build ./cmd/ssbp` (libvpx 1.15.0
++ libwebp 1.5.0 dynamically linked)._
+
+### Setup — three concurrent servers, same page + viewport
+
+| Port | Flags (beyond `--headless --metrics --start-url https://www.bbc.com`) | Negotiated (verified `window.__ggTransport`) |
+|---|---|---|
+| 8090 | `--transport ws-binary --webrtc=false` | `ws-binary` — full JPEG frame per change, over WS |
+| 8091 | `--transport auto --webrtc=true` | `webrtc` — VP8 media track (WS = signaling only) |
+| 8092 | `--transport tile --webrtc=false` | `tile` — dirty tiles over WS, near-lossless PNG capture |
+
+Viewport 1366×768, `streaming.quality 70`, `max_fps 15`; WebRTC leg VP8 @6000kbps.
+Transport negotiation confirmed live: `caps.webrtc = cfg.WebRTC.Enabled &&
+transport != "tile"` (`internal/server/websocket.go:106`), so the tile default
+suppresses the WebRTC cap and the client never opts in.
+
+### Subjective (operator)
+
+- **ws-binary ≈ tile** on image quality — near-indistinguishable on BBC.
+- **Both WS transports > WebRTC** on static/browsing sharpness *and* navigation
+  snappiness. WebRTC is two lossy stages (CDP JPEG → I420 4:2:0 → VP8) plus a
+  keyframe + bitrate-ramp settle on every full-page change; the WS family is
+  single-stage and shows the new frame as soon as it arrives. WebRTC only pulls
+  ahead on sustained video motion (its intended role; tile hands off to it
+  adaptively — ADAPT-01).
+
+### Measured: ws-binary vs tile (controlled, identical driven workload)
+
+Fresh sessions, run concurrently on the same timeline: **10 s idle → ~13.5 s
+scripted scroll** (15× wheel `deltaY 500` @ 800 ms on the canvas). Bandwidth =
+server `/debug/metrics` `bytesSentTotal` deltas; jitter = client `__ggMetrics`
+inter-frame `arrival` deltas.
+
+| Metric | ws-binary | tile |
+|---|---|---|
+| Idle 10 s (bytes / frames) | 0 KB / 0 | 0 KB / 0 |
+| Scroll bandwidth | 3251 KB · 1969 kbps | 2954 KB · 1789 kbps |
+| Scroll frames / fps | 31 / 2.29 | 28 / 2.07 |
+| Scroll wire size/frame (p50) | 106,539 B | 99,984 B |
+| Scroll jitter ms (stdev / p50 / p95) | 290 / 282 / 801 | 296 / 308 / 833 |
+| Server CPU/frame — marshal (p50 / p95) | 0.0043 / 0.0058 ms | 34.6 / 53.3 ms |
+
+### Findings
+
+1. **Idle: identical (both 0 bytes, 0 frames).** CDP screencast is change-driven
+   — neither transport sends anything on a settled page. (Corrects the intuition
+   that ws-binary continuously streams full frames.)
+2. **Scroll: near-tie on bandwidth (~9%) and identical jitter.** A full-viewport
+   scroll repaints ~every tile, so tile's dirty-rect advantage collapses;
+   per-frame payloads are equal and tile's small total edge is just 3 fewer
+   frames. Jitter under this workload is dominated by page repaint/encode cost
+   (~2 fps, well under the 15 cap), not the wire format — p95 ≈ the 800 ms scroll
+   cadence for both.
+3. **CPU is the real divergence:** tile costs ~35 ms/frame server marshal
+   (per-tile diff/classify/encode) vs ws-binary's ~0.004 ms (a pass-through of
+   the CDP JPEG). Invisible at ~2 fps on a heavy page; on a light high-fps page
+   it eats the ~66 ms/frame budget (15 fps) and can cap framerate / add latency —
+   ws-binary can be *smoother* there.
+4. **Not quantified this session:** tile's design win is *localized*-change
+   bandwidth (caret / spinner / small widget → a few changed tiles vs a full
+   ~100 KB frame). Idle and a nav-hover attempt produced no repaint on BBC (0
+   frames both), and full-viewport scroll is the opposite extreme — so this
+   session brackets the middle without hitting tile's best case. A controlled
+   local page with one small animated element is needed for a hard number.
+
+**Bottom line (browsing/scroll on BBC-class pages):** ws-binary and tile are
+near-equivalent on quality, bandwidth, and jitter; ws-binary is far cheaper on
+server CPU. Tile earns its default status specifically on (a) near-lossless
+still-image sharpness and (b) localized-change bandwidth — neither of which a
+full-viewport-scroll workload exercises. WebRTC stays reserved for sustained
+video motion. This is consistent with the shipped posture: `tile` default,
+ws-binary as the always-available WS fallback, WebRTC-for-video via ADAPT-01.
+
+### Reproduce
+
+```
+CGO_ENABLED=1 go build -o /tmp/ssbp-uat ./cmd/ssbp
+# distinct session roots so two servers don't share /tmp/ssbp/sessions:
+printf 'sessions:\n  root_dir: /tmp/ssbp/ws\n'   > /tmp/ssbp-ws.yaml
+printf 'sessions:\n  root_dir: /tmp/ssbp/tile\n' > /tmp/ssbp-tile.yaml
+/tmp/ssbp-uat --config /tmp/ssbp-ws.yaml   --listen 127.0.0.1:8090 --transport ws-binary --webrtc=false --headless --metrics &
+/tmp/ssbp-uat --config /tmp/ssbp-tile.yaml --listen 127.0.0.1:8092 --transport tile      --webrtc=false --headless --metrics &
+# open each server's / in a browser, then read live server counters:
+curl -s http://127.0.0.1:8090/debug/metrics   # counts.bytesSentTotal, localhost_valid.wireSizeBytes/marshalMs, counts.framesDelivered
+# client-side jitter: window.__ggMetrics — per delivered frame {seq, serverTS, arrival, rendered}
+```
