@@ -70,7 +70,14 @@
     canvas.style.position = "fixed";
     canvas.style.inset = "0";
     canvas.style.zIndex = "3";
-    canvas.style.background = "transparent"; // was #1e1e1e — let the iframe show through
+    // opacity:0 (NOT background:transparent) — an untouched <canvas> still
+    // composites as an occluding layer over the iframe, so making it transparent
+    // is not enough; opacity:0 makes it visually absent WHILE staying in the
+    // hit-test tree (unlike visibility:hidden/display:none), so it keeps
+    // capturing pointer input for INPUT-01 and suppressing native interaction on
+    // the rebuilt DOM (INPUT-02) by construction.
+    canvas.style.opacity = "0";
+    canvas.style.background = "transparent";
     canvas.style.pointerEvents = "auto"; // capture all pointer input
   }
 
