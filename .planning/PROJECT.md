@@ -36,6 +36,39 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
+## Current Milestone: v6.0 Semantic DOM Transport (Feasibility POC)
+
+**Goal:** Investigate + build a **proof-of-concept DOM-reconstruction transport.** The server-side
+Chromium still renders/runs the JS-heavy site; instead of streaming pixels, a serializer captures the
+fully-computed DOM as inert semantic HTML/CSS and streams incremental mutations to the thin client,
+which rebuilds a live-looking (script-free) DOM. Input still forwards to the server; the server's real
+browser reacts; mutations stream back. **Central question: can this be done transparently for heavy,
+interactive SPAs?**
+
+**Target features (POC):**
+- Server-side DOM serialization + incremental mutation streaming (rrweb-anchored: rrweb-snapshot +
+  MutationObserver), riding the existing WS + input-forwarding seams.
+- Thin-client DOM rebuild — rrweb runs client-side as OUR trusted reconstruction code; target-site JS
+  never executes client-side.
+- A **NEW negotiated transport tier** measured head-to-head against the pixel paths (fidelity,
+  bandwidth, interaction-latency, and what breaks on real SPAs).
+- A hard **feasibility gate** before committing to a full build — the milestone may honestly conclude
+  **GO / NO-GO / HYBRID-ONLY** rather than strand a half-built transport.
+
+**HARD CONSTRAINT (co-driver, 2026-07-09) — existing work stays the main path.** The pixel-streaming
+line (ws-binary / tile / WebRTC, the entire v1–v5 architecture) remains the **default, main, untouched**
+path. The DOM transport is **strictly additive / opt-in / experimental** — no removal, no regression, no
+default-switch — until the feasibility gate proves it works. This is the project's locked
+coexisting-transport discipline (v2.0 WebRTC, v4.0 tile), applied strictly.
+
+**Framing decision (co-driver, 2026-07-09) — fidelity-first, isolation secondary.** The POC prioritizes
+answering the transparent-SPA-fidelity question. Sanitization / isolation hardening of the reconstruction
+attack surface is a **deliberately deferred follow-up**: DOM reconstruction is a weaker boundary than
+pixels (re-injected markup vs opaque frames); the POC acknowledges + enumerates that gap rather than
+closing it. This diverges from GlassGate's shipped pixel-only isolation identity, accepted for the POC.
+
+**Status:** Kicking off 2026-07-09 — research-first. See `REQUIREMENTS.md` + `ROADMAP.md` (to follow).
+
 ## Last Shipped Milestone: v5.0 Transparent Clipboard Sync (2026-07-09)
 
 **Goal:** Add **transparent, bidirectional, plain-text clipboard sync** so copy/paste through
@@ -145,13 +178,20 @@ classifier + compositor + negotiation + bounded-staleness refresh), adaptive vid
 measured default-transport decision, and the v1–v3 invariants re-verified + six-trigger leak audit
 under tile (both build legs, `-race`). One accepted v4.1 tracked debt (O26-B).
 
+All **12 v5.0 requirements** (CLIP-01..04, PASTE-01..02, COPY-01..02, NORM-01..02, INV-07..08) shipped +
+verified in **v5.0** (2026-07-09): a transparent bidirectional plain-text clipboard bridge (writeText seed
++ dedicated real Ctrl+V paste; injected copy/cut + writeText hook; process-isolation-only, inert under
+shared), LF/UTF-8/bounded normalization + one-shot echo guard, and the v1–v4 invariants re-verified (both
+build legs, `-race`, six-trigger leak matrix, SPEC §20). 1 accepted residual (S30-1 pastejacking → future
+DLP milestone).
+
 ### Active
 
-**v5.0 Transparent Clipboard Sync** — requirements grouped as CLIP (channel foundation + config + caps
-flag + shared-mode buffer-isolation gate) / PASTE (client→server: seed + dedicated Ctrl+V) / COPY
-(server→client: per-session copy/cut + writeText hook) / NORM (normalization + one-shot self-echo guard)
-/ INV (re-verification + accepted pastejacking residual). 12 requirements, phases 27–30. Decomposed
-2026-07-09 (independent red-team folded); co-driver approved. See `REQUIREMENTS.md`.
+**v6.0 Semantic DOM Transport (Feasibility POC)** — a research-first feasibility POC of a
+DOM-reconstruction transport (server serializes the computed DOM to inert HTML/CSS + streams mutations,
+rrweb-anchored; thin client rebuilds; input still server-forwarded) as a **new negotiated tier that
+coexists with — and never replaces or regresses — the pixel paths**. Fidelity-first, isolation-hardening
+deferred. Requirements + phases to follow (kicking off 2026-07-09). See `REQUIREMENTS.md`.
 
 ### Out of Scope (POC)
 
@@ -195,6 +235,9 @@ flag + shared-mode buffer-isolation gate) / PASTE (client→server: seed + dedic
 | **v5.0** Transparent bidirectional plain-text clipboard (access-gateway parity; DLP deferred) | Copy/paste must be indistinguishable from a native page; the platform's own gesture/secure-context is the only gate, no invented friction | Shipped (v5.0) |
 | **v5.0** Pure-CDP / pure-Go clipboard mechanism (setPermission + writeText seed + dedicated Ctrl+V; injected copy/writeText hook) | No OS clipboard binary → ships in both build legs; empirically proven vs headless Chromium 149 | Shipped (v5.0) |
 | **v5.0** Client is the sole paste driver (suppress forwarded Ctrl+V, never Ctrl+C) | Avoids double-dispatch of the forwarded keydown + the server's seeded Ctrl+V (red-team B1) | Shipped (v5.0) |
+| **v6.0** DOM-reconstruction transport POC is ADDITIVE-ONLY; pixel paths stay the default main line | Co-driver: do not remove/regress the proven v1–v5 pixel transport before the DOM approach is proven; coexisting-transport discipline (v2/v4) | POC (v6.0) |
+| **v6.0** Fidelity-first, isolation-hardening deferred (co-driver) | De-risk the hard transparent-SPA-fidelity question first; the reconstruction attack surface is weaker than pixels and its hardening is a scoped follow-up | POC (v6.0) |
+| **v6.0** rrweb-anchored serialize/rebuild + mutation stream; a hard feasibility gate before full build | Canonical OSS engine for DOM↔JSON + MutationObserver streaming; gate-before-build avoids stranding a half-built transport (Phase-11 discipline) | POC (v6.0) |
 
 ## Context
 
@@ -226,4 +269,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-09 — v5.0 Transparent Clipboard Sync SHIPPED + CLOSED (phases 27–30, all qa-verified; security review + audit done; debt=0). v1.0 + v2.0 + v3.0 + v4.0 + v5.0 SHIPPED. Next milestone not yet started.*
+*Last updated: 2026-07-09 — v5.0 SHIPPED + CLOSED (committed `2d4138f`). v6.0 Semantic DOM Transport (Feasibility POC) kicking off — research-first; ADDITIVE-ONLY (pixel path stays the default main line); fidelity-first / isolation-hardening deferred. v1.0–v5.0 SHIPPED.*
