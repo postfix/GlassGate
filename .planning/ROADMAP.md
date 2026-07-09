@@ -19,7 +19,8 @@ status: active
 - ✅ **v2.0 Streaming Performance & WebRTC** — Phases 8–14 (shipped 2026-07-06)
 - ✅ **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (shipped 2026-07-07)
 - ✅ **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — Phases 21–26 (shipped 2026-07-08)
-- 🚧 **v5.0 Transparent Clipboard Sync** — Phases 27–30 (planned)
+- ✅ **v5.0 Transparent Clipboard Sync** — Phases 27–30 (shipped 2026-07-09)
+- 🚧 **v6.0 Semantic DOM Transport (Feasibility POC)** — Phases 31–33 (planned; gate-first, ADDITIVE-ONLY)
 
 ## Phases
 
@@ -55,6 +56,9 @@ status: active
 - [x] **Phase 28: Remote→Local Copy** (v5.0) - per-session in-page copy/cut hook (`addScriptToEvaluateOnNewDocument` + `page.Expose`) reads the selection, pushes via the single-writer pump; client `writeText` to the local OS clipboard (retry-on-focus, UI-01 opaque-string)
 - [x] **Phase 29: Bidirectional Hardening — Normalization & Echo** (v5.0) - LF / UTF-8-rune-safe / control-char normalization + size-cap rune-safe truncation, both directions; self-echo kept suppressed at the JS seed-guard source + a gesture-bypass one-shot client guard (no value-equality dedup — would false-positive on re-copy); a copy = exactly one round-trip, no echo storm
 - [x] **Phase 30: Isolation Regression & Security Gate** (v5.0) - v1–v4 invariants re-verified under clipboard (single-writer `-race`, SSRF, DL-quarantine, session-isolation + cross-session leak test, UI-01, persistence; both legs); SPEC §20 no-regression; copy-hook goroutine named in the six-trigger leak matrix; security review records the accepted pastejacking residual (native-equivalent, text/plain, capped, logged = DLP seam)
+- [ ] **Phase 31: DOM-Transport Feasibility Spike & Gate** (v6.0) - minimal end-to-end vertical slice (inject `@rrweb/record` 2.1.0 via `EvalOnNewDocument`+`Expose` → forward FullSnapshot+Incremental events over the single-writer WS → client live-rebuild in a **sandboxed iframe** → bare `/proxy` asset route) built ONLY to measure; run on the named public SPA corpus (baseline/news/infinite-scroll/productivity/canvas/video/maps/dashboard/IME): initial-snapshot weight + first-paint vs pixel, steady-state bytes + server-CPU vs tile/pixel, mutation-storm crossover, mirror drift over the lossy mailbox + periodic re-snapshot; **committed GO / NO-GO / HYBRID-ONLY decision per content class** — a hard gate that parameterizes or cancels Phases 32-33 (GATE-01/02/03 + minimal DOM-01/03/04, ASSET-01, INPUT-01/02, REL-01). NO-GO closes the milestone here.
+- [ ] **Phase 32: DOM Producer, Asset Proxy & Reliable Delivery** (v6.0, CONTINGENT on P31 GO/HYBRID) - productionize the additive `internal/dom` producer + `caps.Dom`/`"dom"` transport + `dom_snapshot`/`dom_mutation` wire + client `dom-client.js` sandboxed-iframe rebuild; per-session `/proxy` route browser-mediated inside the hijack SSRF guard (bare-Go fallback applies `HostIsBlocked`); reliable-enough delivery via periodic re-snapshot self-heal (REL-01), escalating to a dedicated ordered `Session.SendDOM()` channel only if the gate proved it needed (REL-02); input reused unchanged with raw-coord/server-hit-test + watertight capture-phase native-interaction suppression (DOM-01/02/03/04, ASSET-01/02, INPUT-01/02, REL-01/02).
+- [ ] **Phase 33: Hybrid Fallback, Coexistence & Invariant Re-verification** (v6.0, CONTINGENT on P31 GO/HYBRID) - automatic pixel-fallback for DOM-unfaithful content (canvas/WebGL, `<video>`/DRM, cross-origin iframes, closed shadow DOM) reusing the v4.0 adaptive-detector pattern; DOM tier coexists as an opt-in `caps`-negotiated tier with `ws-binary` staying the unchanged default; re-verify every v1–v5 invariant with the DOM tier present (single-writer `-race`, SSRF incl. `/proxy`, DL-quarantine, session isolation, six-trigger teardown incl. the rrweb injection + `bindingCalled` pump, both build legs, no SPEC §20 regression) + document the enumerated-and-deferred reconstruction attack surface (UI-02) in the milestone security review (HYBRID-01/02, INV-09/10).
 
 ## Phase Details
 
@@ -429,9 +433,26 @@ Plans:
 Plans:
 - [x] 30-01: isolation regression suite under clipboard (single-writer/SSRF/DL/session-isolation cross-session-buffer-leak/UI-01/persistence, both legs, `-race`) + copy-hook `bindingCalled` goroutine named in the six-trigger leak matrix + SPEC §20 regression pass + security-review record of the accepted pastejacking residual (text/plain enforcement + logging seam)
 
+
+<details>
+<summary>🚧 v6.0 Semantic DOM Transport — Feasibility POC (Phases 31–33) — GATE-FIRST, ADDITIVE-ONLY</summary>
+
+Research: `.planning/research/v6.0/` (STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMARY — four researchers, HYBRID-ONLY directional verdict, integration seams re-verified vs real code). Decisions: `PROJECT.md` Key Decisions v6.0 + `REQUIREMENTS.md` `## Records` (D-v6.0-hybrid-expected, D-v6.0-additive-fidelity-first, O-v6.0-feasibility-gate). The pixel path stays the default, main, unchanged line throughout.
+
+- **Phase 31 — DOM-Transport Feasibility Spike & Gate** (GATE-01/01a/02/02a/03; minimal DOM-01/03/04, ASSET-01, INPUT-01, INPUT-02-minimal, REL-01): the keystone. A throwaway-grade, **branch-isolated** end-to-end slice, measured on the SPA corpus against a **pre-registered GO/NO-GO/HYBRID rubric committed BEFORE the run** (GATE-02a — so the gate cannot soft-pass itself, BLOCKER-1), producing a committed **typed** GO/NO-GO/HYBRID-ONLY decision that parameterizes or cancels Phases 32-33. Mirrors the Phase-11 WebRTC gate — never strand a half-built transport; NO-GO is an honest close (spike reverted, nothing stranded).
+  - Corpus adds an **anti-instrumentation page + a very-heavy framework app** (rrweb runs in the hostile target realm — a fidelity risk, MAJOR-2); metrics add **interaction+IME latency/echo** (MAJOR-1), **memory ×N under the default shared isolation** (MAJOR-1), and the **P2 ordered-delivery-under-storm signal** — steady-state vs monotonic growth for both the lossy+re-snapshot posture and a minimal bounded-ordered probe, which RESOLVES the REL-02 fork at the gate (MAJOR-4).
+  - **ADDITIVE-ONLY guard (GATE-01a, BLOCKER-2):** the slice edits shared pixel-path dispatch (caps struct/advert, transport switch, `stream.Start` call site, `client.js` handleCaps/handleMessage, `config.go` switch), so Phase 31 asserts the DEFAULT pixel path (`ws-binary` + `tile`) still streams unregressed — a pixel smoke test + both legs green — BEFORE the DECISION is recorded (compile-green ≠ behavior-green).
+  - Success: the slice mirrors a real page's DOM to the client live (rebuilt in a sandboxed iframe); corpus measurements captured + committed; the **typed** DECISION scores per-content-class GO/NO-GO/HYBRID against the pre-registered rubric; the pixel path is proven unregressed (smoke + both legs).
+- **Phase 32 — DOM Producer, Asset Proxy & Reliable Delivery** (DOM-01/02/03/04, ASSET-01/02, INPUT-01/02, REL-01/02; CONTINGENT on P31 GO/HYBRID): productionize `internal/dom` (rrweb-record injection + event forwarding + server-side URL rewrite + periodic re-snapshot), the `/proxy/{session}` route (browser-mediated fetch inside the hijack guard), `caps.Dom`/`"dom"` negotiation, the wire messages, the `web/dom-client.js` sandboxed-iframe rebuild, input targeting + watertight native-interaction suppression, reliable-enough delivery (escalate to `Session.SendDOM()` only if the gate proved re-snapshot insufficient).
+  - Success: `--transport dom` gives a faithful live mirror of the **GO-class content named in the decision** (HYBRID/unfaithful classes are knowingly-degraded until Phase 33 adds fallback — MINOR-2) with interaction round-tripping to the server; proxied subresources render; no desync under normal use; both build legs green.
+- **Phase 33 — Hybrid Fallback, Coexistence & Invariant Re-verification** (HYBRID-01/02, INV-09/10; CONTINGENT — runs on EVERY non-NO-GO outcome, MAJOR-3, since canvas/video are structural walls so "full-GO with no fallback" is not available): automatic pixel-fallback for DOM-unfaithful content via a **new DOM content-type detector** (identifies canvas/WebGL/`<video>`/cross-origin-iframe/closed-shadow subtrees) that reuses ONLY the v4.0 `videoModeController` hysteresis + server-initiated-handoff plumbing (NOT its pixel motion/changed-area signal — MAJOR-5); coexistence + `caps` negotiation with the pixel default unchanged; full v1–v5 invariant re-verification (both legs, `-race`, six-trigger leak matrix incl. the injection/binding goroutine, SSRF incl. `/proxy`, SPEC §20); the enumerated-deferred reconstruction attack surface written into the milestone security review.
+  - Success: canvas/video/cross-origin content falls back to pixels automatically (no blank/garbage mirror); every invariant re-verified green on both legs; the isolation gap documented as accepted-and-deferred.
+
+</details>
+
 ## Progress
 
-**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20 → 21 → 22 → 23 → 24 → 25 → 26 → 27 → 28 → 29 → 30
+**Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20 → 21 → 22 → 23 → 24 → 25 → 26 → 27 → 28 → 29 → 30 → 31 → [32 → 33 contingent on the Phase-31 gate]
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -465,6 +486,9 @@ Plans:
 | 28. Remote→Local Copy | v5.0 | 0/2 | Planned | - |
 | 29. Bidirectional Hardening (Normalization & Echo) | v5.0 | 0/2 | Planned | - |
 | 30. Isolation Regression & Security Gate | v5.0 | 0/1 | Planned | - |
+| 31. DOM-Transport Feasibility Spike & Gate | v6.0 | 0/- | Planned | - |
+| 32. DOM Producer, Asset Proxy & Reliable Delivery | v6.0 | 0/- | Planned (contingent on P31) | - |
+| 33. Hybrid Fallback, Coexistence & Invariant Re-verification | v6.0 | 0/- | Planned (contingent on P31) | - |
 
 ## Future Optimizations (for discussion — not scheduled)
 
@@ -636,4 +660,23 @@ gate_result:
   evidence_refs:
     - perf/vp8-transcode-gate.json
     - .planning/phases/11-webrtc-feasibility-gate/11-01-SUMMARY.md
+```
+
+```yaml
+gate_result:
+  record_author: architect
+  accountable_owner: architect
+  id: G-v6.0-roadmap-redteam
+  kind: design_gate
+  gates_subject: roadmap-v6.0
+  evaluator: independent-roadmap-red-team (task subagent)
+  verdict: approve-with-folds
+  status: accepted
+  method:
+    - "independent adversarial pre-mortem of the phases 31-33 draft (code-grounded, seams verified)"
+    - "2 BLOCKER + 5 MAJOR + 3 MINOR — ALL folded into REQUIREMENTS + ROADMAP before co-driver approval"
+    - "B1 pre-registered per-class rubric -> GATE-02a; B2 pixel no-regression in-gate + branch-isolated spike -> GATE-01/01a; M1 interaction/IME + memory-xN metrics -> GATE-02; M2 adversarial+heavy corpus + rrweb-robustness -> GATE-02; M3 decision->phase table, Phase 33 on every non-NO-GO -> GATE-03; M4 P2 signal in-gate + REL-02 fork resolved at gate; M5 new DOM content-type detector (not v4.0 motion) -> HYBRID-01; MINOR-1 typed records; MINOR-2 Phase-32 GO-class scope; MINOR-3 INPUT-02 minimal-in-gate"
+  evidence_refs:
+    - .planning/research/v6.0/ROADMAP-REDTEAM.md
+    - agent://V6RoadmapRedTeam
 ```

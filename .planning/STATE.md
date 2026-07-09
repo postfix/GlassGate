@@ -1,11 +1,11 @@
 ---
 gsd_state_version: 1.0
 status: active
-stopped_at: "CHECKPOINT 2026-07-09 — v6.0 Semantic DOM Transport (Feasibility POC) KICKOFF. v5.0 committed (2d4138f). Framing confirmed (co-driver): DOM-reconstruction transport POC, rrweb-anchored, ADDITIVE-ONLY (pixel path stays the default main line — do NOT remove/regress until proven), fidelity-first / isolation-hardening deferred, hard feasibility gate before full build. PROJECT.md updated. NEXT: research-first (feasibility of transparent DOM streaming for heavy SPAs) → REQUIREMENTS → ROADMAP + red-team + co-driver approval."
-last_updated: "2026-07-09T22:15:00.000Z"
-last_activity: "2026-07-09 - v6.0 kickoff: v5.0 committed; co-driver chose a DOM-streaming feasibility POC (additive-only, fidelity-first). PROJECT.md updated. Running research-first."
+stopped_at: "CHECKPOINT 2026-07-09 — v6.0 KICKOFF COMPLETE; plan ready + red-team-folded; awaiting co-driver approval → autonomous. Committed: v5.0 ship (2d4138f), v6.0 kickoff (a4aab8f), research (abe1c9f). Research: 4 researchers → SUMMARY (HYBRID-ONLY directional verdict; rrweb live-mirror confirmed). REQUIREMENTS.md (gate-first: GATE/DOM/ASSET/INPUT/REL/HYBRID/INV) + ROADMAP.md (phases 31-33) authored; independent red-team `approve-with-folds` (2 BLOCKER + 5 MAJOR + 3 MINOR — ALL folded; G-v6.0-roadmap-redteam). ADDITIVE-ONLY + fidelity-first + gate-before-build hold. NEXT: co-driver approves plan → anvil-autonomous drives Phase 31 (the DOM feasibility gate) → PAUSE at GO/NO-GO/HYBRID."
+last_updated: "2026-07-09T23:45:00.000Z"
+last_activity: "2026-07-09 - v6.0 plan ready: research + REQUIREMENTS + ROADMAP authored, independent red-team folded (approve-with-folds). Awaiting co-driver approval, then autonomous Phase-31 gate."
 progress:
-  total_phases: 0
+  total_phases: 3
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -28,31 +28,28 @@ mutations (rrweb-anchored), instead of pushing pixels? Kicking off; research-fir
 
 ## Current Position
 
-Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — kicking off (not yet roadmapped).
-Status: **Defining the milestone.** Framing confirmed with the co-driver; PROJECT.md updated with the v6.0
-milestone, the ADDITIVE-ONLY constraint, and the fidelity-first / isolation-deferred decision.
-Last activity: 2026-07-09 — v5.0 committed (`2d4138f`); v6.0 goal chosen (DOM streaming POC); running
-research-first before requirements.
+Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — kickoff COMPLETE; awaiting co-driver plan
+approval, then autonomous execution.
+Status: **Plan ready.** PROJECT/STATE updated; research done (4 parallel researchers → SUMMARY, HYBRID-ONLY
+directional verdict); REQUIREMENTS.md (GATE/DOM/ASSET/INPUT/REL/HYBRID/INV, gate-first) + ROADMAP.md
+(phases 31-33) authored; the independent roadmap red-team returned `approve-with-folds` (2 BLOCKER + 5
+MAJOR + 3 MINOR — ALL folded; `gate_result G-v6.0-roadmap-redteam`).
+Last activity: 2026-07-09 — reqs + roadmap authored + red-team folded; plan presented for co-driver approval
+as the handoff into autonomous phase execution.
 
-## ▶ Next Up — v6.0 kickoff (research-first)
+## ▶ Next Up — co-driver plan approval → autonomous execution
 
-1. **Research (feasibility-focused).** Parallel researchers →
-   - **Frameworks/stack:** rrweb ecosystem (rrweb-snapshot / record / replay), CDP-based DOM serialization,
-     Go-side integration (inject rrweb via `Page.addScriptToEvaluateOnNewDocument` + `page.Expose`), asset
-     proxying options.
-   - **Fidelity/features:** what's transparent vs what BREAKS on heavy interactive SPAs (canvas/WebGL/video,
-     cross-origin iframes, shadow DOM / web components, CSS + fonts, input/focus/selection state, client-side
-     routing, scroll, animations).
-   - **Architecture:** integration with the transport-negotiation (`caps`) + `stream.Sink` seams + input
-     forwarding; where serialization runs; the input→server→mutation round-trip; asset/subresource proxying.
-   - **Pitfalls:** mutation storms on animated SPAs, interaction round-trip latency vs local DOM, event/state
-     desync, MutationObserver CPU/memory at scale, and the ENUMERATED-BUT-DEFERRED isolation attack surface.
-   Synthesize in-band → SUMMARY with a GO/NO-GO framing.
-2. **REQUIREMENTS.md** — feasibility-POC scoped (fresh REQ-IDs; a measured feasibility gate as a first-class
-   deliverable). Co-driver approval.
-3. **ROADMAP.md** — research-first + a hard feasibility gate before full build (Phase-11 discipline); phases
-   continue from 30 (v5.0 ended at phase 30 → v6.0 starts at phase 31). Independent roadmap red-team → fold.
-   Co-driver approval.
+1. **Co-driver approves the plan** (REQUIREMENTS + ROADMAP). On approval, `anvil-autonomous` drives.
+2. **Phase 31 — DOM-Transport Feasibility Spike & Gate (the keystone).** Autonomous: discuss→CONTEXT →
+   plan→PLAN → engineer executes the throwaway, **branch-isolated** end-to-end slice + a **pre-registered
+   GO/NO-GO/HYBRID rubric** + the SPA-corpus measurement (incl. pixel-path no-regression in-gate) →
+   **committed typed GO/NO-GO/HYBRID-ONLY DECISION**. PAUSE at the gate result — it decides whether 32-33 run.
+3. **Phases 32-33** — CONTINGENT on a GO/HYBRID gate (32 = productionize the DOM producer + `/proxy` +
+   reliable delivery; 33 = pixel-fallback via a new content-type detector + coexistence + full invariant
+   re-verification). A **NO-GO closes the milestone honestly at the gate** (spike reverted, nothing stranded).
+
+**Pause points (anvil-autonomous contract):** the Phase-31 GO/NO-GO/HYBRID gate, any genuine design fork,
+blockers/refusals, and the milestone-close gate.
 
 **Locked v6.0 constraints (apply to the whole milestone):**
 - **ADDITIVE-ONLY.** The pixel path (ws-binary / tile / WebRTC) stays the default main line — no removal, no
