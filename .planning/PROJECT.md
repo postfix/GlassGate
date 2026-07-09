@@ -36,7 +36,7 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v5.0 Transparent Clipboard Sync
+## Last Shipped Milestone: v5.0 Transparent Clipboard Sync (2026-07-09)
 
 **Goal:** Add **transparent, bidirectional, plain-text clipboard sync** so copy/paste through
 GlassGate is indistinguishable from a native web page. GlassGate is an **access gateway**: clipboard
@@ -56,7 +56,7 @@ context), never invented friction. Pure-CDP / pure-Go → ships in both build le
 
 **Status:** Decomposed 2026-07-09 (phases 27–30, 12 requirements) — an independent roadmap red-team
 pre-mortem (2 BLOCKER + 4 MAJOR + 4 MINOR) is folded (`gate_result G-v5.0-roadmap-redteam`). See
-`REQUIREMENTS.md` + `ROADMAP.md`. **Co-driver approved 2026-07-09; entering autonomous phase execution.**
+`REQUIREMENTS.md` + `ROADMAP.md`. **SHIPPED + CLOSED 2026-07-09** — all 4 phases qa-verified (`gate_result G-28/G-29/G-30-verify: passed`); security review + archaeologist docs + MILESTONE-AUDIT done; `debt=0`. 1 accepted residual (S30-1 pastejacking → future DLP milestone). **Next milestone not yet started.**
 
 ## Shipped Milestone: v4.0 Adaptive Tile Streaming (KasmVNC-inspired) (2026-07-08)
 
@@ -113,7 +113,7 @@ Requirements: `REQUIREMENTS.md` (ISO / STATE / STORE / PSEC / INV), 18 of 18 met
 See `MILESTONES.md`, `MILESTONE-AUDIT.md`, `docs/persistence-threat-model.md`.
 
 **Shipped:** v1.0 POC (2026-07-05) · v2.0 Streaming Performance & WebRTC (2026-07-06) ·
-v3.0 Session Persistence via Isolated Contexts (2026-07-07) · v4.0 Adaptive Tile Streaming (2026-07-08).
+v3.0 Session Persistence via Isolated Contexts (2026-07-07) · v4.0 Adaptive Tile Streaming (2026-07-08) · v5.0 Transparent Clipboard Sync (2026-07-09).
 See `MILESTONES.md`.
 
 ## Requirements
@@ -192,9 +192,9 @@ flag + shared-mode buffer-isolation gate) / PASTE (client→server: seed + dedic
 | **v4.0** Near-lossless capture for the tile path (folded from red-team) | The current q70 JPEG capture is itself lossy — PNG re-encode recovers no crispness and JPEG ringing misroutes text to the lossy branch | Planned (v4.0) |
 | **v4.0** Tile transport is pure-Go → ships in BOTH build legs | JPEG/PNG decode+encode+hash are stdlib; unlike VP8/WebP (cgo), tile can be the strong default even in the `CGO_ENABLED=0` binary | Planned (v4.0) |
 | **v4.0** Measure-first gate includes encode/decode/hash CPU (folded from red-team) | The one genuinely-new cost (mandatory full-frame decode + per-tile hash + PNG encode) must be gated before build, Phase-11-style | Planned (v4.0) |
-| **v5.0** Transparent bidirectional plain-text clipboard (access-gateway parity; DLP deferred) | Copy/paste must be indistinguishable from a native page; the platform's own gesture/secure-context is the only gate, no invented friction | Planned (v5.0) |
-| **v5.0** Pure-CDP / pure-Go clipboard mechanism (setPermission + writeText seed + dedicated Ctrl+V; injected copy/writeText hook) | No OS clipboard binary → ships in both build legs; empirically proven vs headless Chromium 149 | Planned (v5.0) |
-| **v5.0** Client is the sole paste driver (suppress forwarded Ctrl+V, never Ctrl+C) | Avoids double-dispatch of the forwarded keydown + the server's seeded Ctrl+V (red-team B1) | Planned (v5.0) |
+| **v5.0** Transparent bidirectional plain-text clipboard (access-gateway parity; DLP deferred) | Copy/paste must be indistinguishable from a native page; the platform's own gesture/secure-context is the only gate, no invented friction | Shipped (v5.0) |
+| **v5.0** Pure-CDP / pure-Go clipboard mechanism (setPermission + writeText seed + dedicated Ctrl+V; injected copy/writeText hook) | No OS clipboard binary → ships in both build legs; empirically proven vs headless Chromium 149 | Shipped (v5.0) |
+| **v5.0** Client is the sole paste driver (suppress forwarded Ctrl+V, never Ctrl+C) | Avoids double-dispatch of the forwarded keydown + the server's seeded Ctrl+V (red-team B1) | Shipped (v5.0) |
 
 ## Context
 
@@ -226,4 +226,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-09 — v5.0 Transparent Clipboard Sync DECOMPOSED + APPROVED (phases 27–30, 12 requirements, independent red-team folded); entering autonomous execution. v1.0 + v2.0 + v3.0 + v4.0 SHIPPED.*
+*Last updated: 2026-07-09 — v5.0 Transparent Clipboard Sync SHIPPED + CLOSED (phases 27–30, all qa-verified; security review + audit done; debt=0). v1.0 + v2.0 + v3.0 + v4.0 + v5.0 SHIPPED. Next milestone not yet started.*

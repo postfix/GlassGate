@@ -40,6 +40,14 @@ type caps struct {
 	// selects it via select_transport{mode:"tile"} when this server offers it AND
 	// the client is configured for tile (window.__ggConfig.transport === "tile").
 	Tile bool `json:"tile"`
+	// Clipboard advertises the v5.0 transparent clipboard bridge (CLIP-01).
+	// Additive/forward-compatible (an older client ignores it). It reflects the
+	// EFFECTIVE-clipboard rule (Config.ClipboardEffective: clipboard.enabled &&
+	// browser.isolation=="process"), so it is true ONLY under process isolation
+	// where per-session clipboard buffers are proven isolated (CLIP-04); false
+	// under the default shared isolation. A conformant client gates ALL local-
+	// clipboard access on this flag (folded MINOR-3 / D-27-clip04-fork Option 1).
+	Clipboard bool `json:"clipboard"`
 }
 
 // handleWS upgrades the connection for a known session and runs the two
@@ -99,11 +107,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// Phase 24 (ADAPT-01), so advertising webrtc alongside forced tile would let
 	// the video path steal the screen from the tile compositor.
 	sess.Send(caps{
-		Type:   "caps",
-		Binary: true,
-		Base64: true,
-		Tile:   true,
-		WebRTC: s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
+		Type:      "caps",
+		Binary:    true,
+		Base64:    true,
+		Tile:      true,
+		WebRTC:    s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
+		Clipboard: s.cfg.ClipboardEffective(),
 	})
 
 	// Resolve the active screencast Sink from the negotiated transport mode (T3),
@@ -144,6 +153,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// messages (single writer preserved). The stop func is stored on the session
 	// and invoked by Manager.Close before the browser is killed (Pitfall 2). A
 	// start failure is logged but non-fatal: control/navigation still work.
+	// firstResize is closed by readLoop when the client's first viewport (resize)
+	// is applied, so the kiosk navigation below waits for the real window size
+	// instead of loading at the default viewport (the wrong-size-until-resize bug).
+	// Per-connection (reconnect gets a fresh channel).
+	firstResize := make(chan struct{})
 	if sess.Page != nil {
 		// Start the screencast on about:blank (the page's initial state), THEN
 		// navigate to the start URL (kiosk mode, SPEC §2). Starting the cast
@@ -154,11 +168,24 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		} else {
 			sess.SetStreamStop(stop)
 		}
-		// Kiosk: navigate to the configured start URL (default https://www.bbc.com).
-		// Every connect (first connect AND every reconnect) re-navigates here,
-		// so this fires on the reconnect path too.
+		// Kiosk navigation (default https://www.bbc.com). DEFERRED until the
+		// client's first viewport (resize) is applied, so the page lays out at the
+		// real window size from the FIRST paint — otherwise it loads at the default
+		// viewport and the wrong-size initial render only self-corrects on a manual
+		// resize. Falls back after a short grace so a client that never sends a
+		// resize (a non-conformant/test client) still gets the kiosk page. Runs on
+		// every connect; reconnect re-navigates the same way.
 		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" {
-			s.navigateWithWatchdog(sess, id, s.cfg.Server.StartURL)
+			const connectNavResizeGrace = 750 * time.Millisecond
+			go func() {
+				select {
+				case <-firstResize:
+				case <-time.After(connectNavResizeGrace):
+				case <-ctx.Done():
+					return
+				}
+				s.navigateWithWatchdog(sess, id, s.cfg.Server.StartURL)
+			}()
 		}
 	}
 
@@ -177,7 +204,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	if tileSink != nil && s.cfg.WebRTC.Enabled {
 		s.startVideoModeDetector(ctx, sess, sig, tileSink.RecentChangedAreaFraction)
 	}
-	s.readLoop(ctx, c, sess, sig)
+	s.readLoop(ctx, c, sess, sig, firstResize)
 
 	// Teardown: stop the pump and wait for it to exit (guaranteeing no in-flight
 	// write) before the graceful close. We do NOT call mgr.Close here — instead
@@ -355,6 +382,15 @@ type controlMessage struct {
 	Candidate json.RawMessage `json:"candidate"`
 }
 
+// clipboardMaxBytes is the hard clipboard payload cap (CLIP-02), enforced on the
+// inbound clipboard_paste text server-side (a conformant client enforces the same
+// cap before send). 256 KiB: ample for real text pastes and comfortably within
+// the 1 MiB uplink SetReadLimit(1<<20) even after JSON string escaping. The
+// Phase-28 clipboard_content copy push obeys the same cap (internal/session's
+// clipboardMaxBytes mirrors this value); NORM-01 (Phase 29) makes any truncation
+// rune-safe.
+const clipboardMaxBytes = 256 << 10 // 256 KiB
+
 // readLoop is the single reader. It decodes each inbound control message and
 // dispatches navigation/history commands to the session (which drives the page
 // and emits url/title/status/navigation_error via the write pump). It never
@@ -364,7 +400,11 @@ type controlMessage struct {
 // Navigation commands run in their own goroutine so a slow navigation cannot
 // block the read loop from processing a subsequent stop/close_session. session
 // methods are safe to call concurrently and no-op after Close.
-func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.Session, sig *webrtcSignaler) {
+func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.Session, sig *webrtcSignaler, firstResize chan struct{}) {
+	// resizeSignaled closes firstResize at most once — on the client's first
+	// applied resize — to unblock the deferred kiosk navigation (handleWS) so the
+	// page lays out at the real window size from its first paint.
+	resizeSignaled := false
 	for {
 		typ, data, err := c.Read(ctx)
 		if err != nil {
@@ -427,6 +467,49 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 					slog.String("msg_type", msg.Type),
 					slog.String("err", err.Error()))
 			}
+			// Unblock the deferred kiosk navigation once the first viewport lands.
+			if msg.Type == "resize" && !resizeSignaled && firstResize != nil {
+				resizeSignaled = true
+				close(firstResize)
+			}
+		case "clipboard_paste":
+			// Local->remote paste (PASTE-02). The fast gates (effective + payload
+			// cap) run inline, but the CDP grant→seed→Ctrl+V round-trip is
+			// dispatched OFF the read loop in a goroutine (like navigation) — it
+			// must NEVER block the single reader, or a slow/hung writeText on a
+			// heavy page (e.g. a login form) would stall ALL input (mouse, keyboard,
+			// nav) until the CDP timeout. It never writes the socket (read-side
+			// only), so the single-writer invariant #1 still holds; ClipboardPaste
+			// bounds itself with clipboardPasteTimeout so a stuck call is reaped.
+			//
+			// Gated on effective-clipboard: a paste arriving while ineffective
+			// (shared isolation or clipboard disabled) is a defensive, logged
+			// no-op — never a grant/seed/dispatch, so no seed ever enters the
+			// shared process-global buffer (INV-07 / D-27-clip04-fork Option 1).
+			if !s.cfg.ClipboardEffective() {
+				s.log.Debug("clipboard_paste ignored: clipboard not effective (needs clipboard.enabled && browser.isolation=process)",
+					slog.String("session_id", sess.ID))
+				break
+			}
+			// Server-side payload bound (CLIP-02), defensive against a client that
+			// ignores the same cap. An over-cap paste is DROPPED with a log (never
+			// truncated into a partial secret, never wedges the socket — the whole
+			// message already fits SetReadLimit(1<<20)).
+			if len(msg.Text) > clipboardMaxBytes {
+				s.log.Debug("clipboard_paste dropped: over payload cap",
+					slog.String("session_id", sess.ID),
+					slog.Int("len", len(msg.Text)),
+					slog.Int("cap", clipboardMaxBytes))
+				break
+			}
+			pasteText := msg.Text
+			go func() {
+				if err := sess.ClipboardPaste(pasteText); err != nil {
+					s.log.Debug("ws clipboard paste dispatch failed",
+						slog.String("session_id", sess.ID),
+						slog.String("err", err.Error()))
+				}
+			}()
 		case "select_transport":
 			// Wire-format selection (T3 / RTC-04). "webrtc" opts into the
 			// negotiated WebRTC path (server-offer, Phase 13); other modes swap

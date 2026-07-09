@@ -1,4 +1,4 @@
-# GlassGate — Codebase Map (HEAD @ v4.0)
+# GlassGate — Codebase Map (HEAD @ v5.0)
 
 The compounding subsystem map future milestones start from. It is SMTC-grounded:
 every claim is tied to a file/symbol you can open. It complements — does not
@@ -35,9 +35,9 @@ persistence store → HTTP/WS server → graceful shutdown).
 | `config` | YAML + CLI-flag config, precedence defaults→YAML→flags, fail-loud validation (SPEC §17). Owns the v4.0 `streaming.transport` default + tile/video-mode knobs. | `Load(args)`, `Defaults()`, `Config`, `StreamingConfig` |
 | `log` | slog JSON structured logging (SPEC §16). | `applog.Event` |
 | `server` | HTTP routes (stdlib `ServeMux` 1.22) + WebSocket (single-writer pump), transport negotiation, WebRTC signaling, adaptive video-mode detector, restore-token cookie transport. | `Server`, `handleWS`, `writePump`, `readLoop`, `selectTransport`, `newTileSink`, `webrtcSignaler`, `videoModeController`, `startVideoModeDetector` |
-| `session` | Per-session registry + lifecycle (Create/CreateWithToken/Close, sweeper, orphan sweep, snapshotLoop) and **the FrameSink seam** (SetSink/Sink/SendFrameEnvelope + last-frame cache + `keyframeForcer`). | `Manager`, `NewManager`, `Session`, `FrameSink`, `FrameEnvelope`, `Session.{SetSink,Sink,Send,SendFrameEnvelope,ForceKeyframe,Metrics,Context}` |
+| `session` | Per-session registry + lifecycle (Create/CreateWithToken/Close, sweeper, orphan sweep, snapshotLoop), **the FrameSink seam** (SetSink/Sink/SendFrameEnvelope + last-frame cache + `keyframeForcer`), and **the v5.0 clipboard chokepoint** (`ClipboardPaste` paste-in + `pushClipboardContent` copy-out + `InstallCopyHook`/`SetCopyHookStop` lifecycle). | `Manager`, `NewManager`, `Session`, `FrameSink`, `FrameEnvelope`, `Session.{SetSink,Sink,Send,SendFrameEnvelope,ForceKeyframe,Metrics,Context,ClipboardPaste,InstallCopyHook}` |
 | **`tile`** | **v4.0 dirty-tile FrameSink**: decode near-lossless frame → 256×256 tiles → FNV-1a-64 hash → per-attach diff → colour-count classify → encode only changed tiles → bounded content-addressed dedup cache → pack into one FrameEnvelope; adaptive changed-area signal + periodic full-tile refresh. | `Sink`, `NewSink`, `Options`, `Sink.{SendFrame,ForceKeyframe,RecentChangedAreaFraction}`, `TileSize`, `ColourThreshold` |
-| `browser` | Rod/CDP: `launcher.go` (process-mode isolated Chromium) + `shared.go` (shared-mode: one process, per-session incognito `BrowserContext`), navigation, SSRF guard (`hijack.go`), download wiring, `state.go` (Capture/SnapshotLive/Restore — cookies + per-origin localStorage). | `Launch*`, `NewShared*`, `Navigate`, `Capture`, `SnapshotLive`, `Restore`, `NavTimeout` |
+| `browser` | Rod/CDP: `launcher.go` (process-mode isolated Chromium) + `shared.go` (shared-mode: one process, per-session incognito `BrowserContext`), navigation, SSRF guard (`hijack.go`), download wiring, `state.go` (Capture/SnapshotLive/Restore — cookies + per-origin localStorage), and **the v5.0 clipboard CDP seam** (`clipboard.go`: `GrantClipboard`/`SeedClipboard` + `InstallCopyHook` copy/writeText hook). | `Launch*`, `NewShared*`, `Navigate`, `Capture`, `SnapshotLive`, `Restore`, `NavTimeout`, `GrantClipboard`, `SeedClipboard`, `InstallCopyHook` |
 | `browserstate` | Rod-free serializable `BrowserState` (cookies + per-origin localStorage) so persistence doesn't depend on the Chromium surface. | `BrowserState` |
 | `persistence` | Durable `Store` seam: `MemStore` (tests) + `SQLiteStore` (pure-Go `modernc.org/sqlite`, AES-256-GCM at rest, `hash(token)` PK, fail-closed key, bounded retention). | `Store`, `MemStore`, `NewSQLiteStore` |
 | `stream` | CDP screencast pipeline: frame-ack, FPS cap, latest-wins backpressure; the WS sinks; **CAP-01 near-lossless capture coupling when transport is tile**. | `Start`, `WSBase64Sink`, `WSBinarySink`, `NewWSBase64Sink`, `NewWSBinarySink` |
@@ -101,6 +101,24 @@ All cgo (`vp8` libvpx, `codec` libwebp, `tile` webp lossy branch) lives behind
 (WebRTC + WebP unavailable; the tile lossy branch falls back to stdlib JPEG —
 `tile/encode_nowebp.go`).
 
+### 7. Transparent clipboard bridge (v5.0)
+An **additive plain-text control-message pair** over the single-writer WS — `clipboard_paste` (C→S,
+inline in `readLoop`, no socket write) + `clipboard_content` (S→C, via `session.Send`). Pure CDP/Go
+(both legs); no protocol bump. **Effective only under `process` isolation**
+(`config.ClipboardEffective()` = `clipboard.enabled && isolation=="process"`) — inert under the default
+`shared` mode (CLIP-04 fork, Option 1). Seams:
+- **Paste:** client is the SOLE paste driver (gesture Ctrl+V → `web/client.js driveLocalPaste` → one
+  `clipboard_paste`) → `session.Session.ClipboardPaste` → `browser.GrantClipboard` + `browser.SeedClipboard`
+  (`navigator.clipboard.writeText` under `__ggClipSeedGuard`) + `input.Paste` (dedicated Ctrl+V) ⇒ the
+  site's own `paste` fires `isTrusted`.
+- **Copy:** `browser.InstallCopyHook` (`page.Expose("__ggCopyEmit")` + `EvalOnNewDocument(copyHookFn)`)
+  captures `copy`/`cut` selections + intercepts `writeText`/`ClipboardItem` → `session.pushClipboardContent`
+  (single chokepoint: empty-no-op + 256 KiB rune-safe truncate + `normalizeClipboardText`) → `clipboard_content`
+  → client `writeLocalClipboard` (`writeText`, retry-on-focus). Teardown reaped via `SetCopyHookStop`
+  (named in the six-trigger leak matrix).
+- Accepted residual S30-1 (copy-out pastejacking, native-equivalent + text/plain-only + capped + logged) →
+  the future DLP milestone's attachment seam.
+
 ## v4.0 tile transport — pipeline at a glance
 
 ```
@@ -154,3 +172,7 @@ v4.0 tracked debt: **O26-B** — a full-frame tile envelope Payload can exceed t
 1 MiB `SetReadLimit(1<<20)` contract at ≥2560×1440 for a Go measurement client;
 the shipping browser (`web/client.js`) sets no read limit (`ws.binaryType =
 "arraybuffer"`, no cap) and does not desync — accepted as v4.1 tracked debt.
+v5.0 accepted residual: **S30-1** — copy-out pastejacking (a malicious isolated page writes the local
+clipboard on copy); native-equivalent, `text/plain`-only, CLIP-02-capped, logged (direction+size, not
+content) = the seam the future DLP/content-policy milestone attaches to. See
+`30-SECURITY-REVIEW.md` + `MILESTONE-AUDIT.md`.

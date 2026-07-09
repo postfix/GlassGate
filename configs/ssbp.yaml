@@ -8,6 +8,11 @@ browser:
   default_height: 768
   default_device_scale: 1
   headless: false
+  # Per-session isolation (ISO-01): "shared" (default) = one Chromium process,
+  # one incognito context per session (resource-efficient); "process" = a
+  # dedicated Chromium process per session (stronger crash isolation). The
+  # clipboard bridge (below) is EFFECTIVE only under "process" (CLIP-04).
+  isolation: "shared"
 
 sessions:
   root_dir: "/tmp/ssbp/sessions"
@@ -68,3 +73,13 @@ debug:
   # posture BrowserState otherwise holds (see internal/browserstate). Never
   # enable on a shared or network-exposed host.
   enabled: false
+
+clipboard:
+  # Transparent clipboard bridge (v5.0, CLIP-03). Default on, but EFFECTIVE only
+  # under browser.isolation: process (dedicated per-process clipboard buffers,
+  # proven ISOLATED — CLIP-04). Under the default "shared" isolation the process-
+  # global clipboard buffer would leak a seeded paste across sessions (INV-07), so
+  # clipboard is advertised as unavailable (caps.clipboard=false) and no paste is
+  # dispatched. Set browser.isolation: process to actually enable it; set false to
+  # disable outright. No per-transfer UI in either state.
+  enabled: true

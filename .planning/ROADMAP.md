@@ -52,9 +52,9 @@ status: active
 - [ ] **Phase 25: Measured Comparison & Default Decision** (v4.0) - tile vs ws-binary vs WebRTC on the benches methodology (bytes, CPU, text SSIM, nav latency, no-freeze drop-convergence); numeric default-transport decision
 - [ ] **Phase 26: Invariant Re-verification & Leak Audit** (v4.0) - v1/v2/v3 invariants re-verified under the tile path (both legs, `-race`); leak audit (per-attach baseline cleared + bounded dedup cache) across six triggers; no SPEC §20 regression
 - [ ] **Phase 27: Clipboard Channel + Local→Remote Paste** (v5.0) - additive `clipboard_paste`/`clipboard_content` pair + payload bound + `clipboard.enabled`/caps flag + shared-mode buffer-isolation gate (CLIP-04); client SOLE-paste-driver (suppress forwarded Ctrl+V, not Ctrl+C); server permission-grant + seed + DEDICATED Ctrl+V so the site's own paste handler fires (`isTrusted`)
-- [ ] **Phase 28: Remote→Local Copy** (v5.0) - per-session in-page copy/cut hook (`addScriptToEvaluateOnNewDocument` + `page.Expose`) reads the selection, pushes via the single-writer pump; client `writeText` to the local OS clipboard (retry-on-focus, UI-01 opaque-string)
-- [ ] **Phase 29: Bidirectional Hardening — Normalization & Echo** (v5.0) - LF / UTF-8-rune-safe / empty-no-op / control-char normalization + size-cap truncation + per-session last-synced-value dedup + origin tag (a copy = exactly one round-trip, no echo storm)
-- [ ] **Phase 30: Isolation Regression & Security Gate** (v5.0) - v1–v4 invariants re-verified under clipboard (single-writer `-race`, SSRF, DL-quarantine, session-isolation + cross-session leak test, UI-01, persistence; both legs); SPEC §20 no-regression; security review records the accepted pastejacking residual (native-equivalent, text/plain, capped, logged = DLP seam)
+- [x] **Phase 28: Remote→Local Copy** (v5.0) - per-session in-page copy/cut hook (`addScriptToEvaluateOnNewDocument` + `page.Expose`) reads the selection, pushes via the single-writer pump; client `writeText` to the local OS clipboard (retry-on-focus, UI-01 opaque-string)
+- [x] **Phase 29: Bidirectional Hardening — Normalization & Echo** (v5.0) - LF / UTF-8-rune-safe / control-char normalization + size-cap rune-safe truncation, both directions; self-echo kept suppressed at the JS seed-guard source + a gesture-bypass one-shot client guard (no value-equality dedup — would false-positive on re-copy); a copy = exactly one round-trip, no echo storm
+- [x] **Phase 30: Isolation Regression & Security Gate** (v5.0) - v1–v4 invariants re-verified under clipboard (single-writer `-race`, SSRF, DL-quarantine, session-isolation + cross-session leak test, UI-01, persistence; both legs); SPEC §20 no-regression; copy-hook goroutine named in the six-trigger leak matrix; security review records the accepted pastejacking residual (native-equivalent, text/plain, capped, logged = DLP seam)
 
 ## Phase Details
 
@@ -400,8 +400,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 28-01: per-session copy/cut hook + `writeText`/`ClipboardItem` interception (self-seed tagged for NORM-02) + selection extraction (DOM + text-field) + empty/whitespace no-op + `session.Send` push of `clipboard_content`
-- [ ] 28-02: client `clipboard_content` → `writeText` + retry-on-focus queue + UI-01 opaque-string; automatable E2E (client `readText` byte-exact) + manual-UAT note for the desktop-OS-clipboard leg
+- [x] 28-01: per-session copy/cut hook + `writeText`/`ClipboardItem` interception (self-seed tagged for NORM-02) + selection extraction (DOM + text-field) + empty/whitespace no-op + `session.Send` push of `clipboard_content`
+- [x] 28-02: client `clipboard_content` → `writeText` + retry-on-focus queue + UI-01 opaque-string; automatable E2E (client `readText` byte-exact) + manual-UAT note for the desktop-OS-clipboard leg
 
 #### Phase 29: Bidirectional Hardening — Normalization & Echo Suppression
 **Goal**: With BOTH directions live, make the channel robust — fuller text normalization + a correctly-scoped self-echo guard. (These traps are latent until both directions run; the empty-clipboard no-op already landed in P28.)
@@ -414,8 +414,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 29-01: fuller wire normalization (LF / UTF-8-rune-safe / control-char / oversize truncation), both directions, with unicode/CRLF/oversize round-trip tests
-- [ ] 29-02: one-shot short-window self-echo guard (user-gesture paste bypasses) + regression: copy-then-deliberate-re-paste of the SAME text still pastes; no storm
+- [x] 29-01: fuller wire normalization (LF / UTF-8-rune-safe / control-char / oversize truncation), both directions, with unicode/CRLF/oversize round-trip tests
+- [x] 29-02: one-shot short-window self-echo guard (user-gesture paste bypasses) + regression: copy-then-deliberate-re-paste of the SAME text still pastes; no storm
 
 #### Phase 30: Isolation Regression & Security Gate
 **Goal**: Prove every v1–v4 safety invariant survived the clipboard channel and the pastejacking residual is a documented, accepted, minimized risk — no MVP regression. (The milestone-close verification phase, mirroring the v2/v3/v4 close pattern.)
@@ -427,7 +427,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 30-01: isolation regression suite under clipboard (single-writer/SSRF/DL/session-isolation cross-session-buffer-leak/UI-01/persistence, both legs, `-race`) + copy-hook `bindingCalled` goroutine named in the six-trigger leak matrix + SPEC §20 regression pass + security-review record of the accepted pastejacking residual (text/plain enforcement + logging seam)
+- [x] 30-01: isolation regression suite under clipboard (single-writer/SSRF/DL/session-isolation cross-session-buffer-leak/UI-01/persistence, both legs, `-race`) + copy-hook `bindingCalled` goroutine named in the six-trigger leak matrix + SPEC §20 regression pass + security-review record of the accepted pastejacking residual (text/plain enforcement + logging seam)
 
 ## Progress
 

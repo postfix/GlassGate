@@ -206,6 +206,12 @@
       case "video_mode":
         handleVideoMode(msg);
         break;
+      case "clipboard_content":
+        // Remote->local copy (COPY-02): the isolated page pushed copied text;
+        // write it to the LOCAL clipboard. Gated on caps.clipboard inside the
+        // handler; treated as an opaque string written via writeText only (UI-01).
+        writeLocalClipboard(msg.text);
+        break;
       // url / title / navigation_error / browser_crashed are handled in later
       // phases.
       default:
@@ -302,6 +308,25 @@
     if (msg.webrtc === true && typeof RTCPeerConnection === "function") {
       startWebRTC();
     }
+    // Clipboard bridge (Phase 27, CLIP-01): gate ALL local-clipboard access on
+    // the server's flag. It is advertised only when EFFECTIVE (process isolation);
+    // a shared-mode / clipboard-disabled server sends clipboard:false and the
+    // client never touches navigator.clipboard. Degrade LOUDLY if advertised but
+    // the platform can't honor it (no secure context / no navigator.clipboard).
+    if (msg.clipboard === true) {
+      ggClipboard.available = clipboardAvailable();
+      if (ggClipboard.available) {
+        clipboardEnabled = true;
+        ggClipboard.enabled = true;
+      } else {
+        ggClipboard.unavailable = true;
+        console.warn(
+          "GlassGate: clipboard advertised by the server but unavailable here " +
+            "(needs a secure context + navigator.clipboard). Local paste disabled.",
+        );
+        setStatus("clipboard unavailable (needs secure context)");
+      }
+    }
   }
 
   // --- Tile transport telemetry (Phase 23, WIRE-02) ------------------------
@@ -311,6 +336,177 @@
   // out-of-bounds tile_frame instead of compositing garbage (security gate).
   const ggTileStats = { frames: 0, tiles: 0, rejected: 0 };
   window.__ggTileStats = ggTileStats;
+
+  // --- Clipboard bridge (Phase 27, CLIP-01 / PASTE-01) ---------------------
+  // clipboardEnabled gates ALL local-clipboard access on the server's caps flag
+  // (folded MINOR-3): a shared-mode or clipboard-disabled server ⇒ the client
+  // NEVER reads/writes navigator.clipboard. __ggClipboard is out-of-band
+  // telemetry (UI-01-safe, no DOM injection) the manual UAT + tests read: the
+  // enabled/unavailable flags plus paste-sent and suppressed-keydown counters
+  // that prove the sole-paste-driver suppression fired.
+  let clipboardEnabled = false;
+  const ggClipboard = {
+    enabled: false,
+    available: false,
+    unavailable: false, // advertised by the server but the platform lacks it
+    pasteSent: 0,
+    keydownSuppressed: 0,
+    overCap: 0,
+    contentWritten: 0, // COPY-02: clipboard_content values written to the local clipboard
+    writeQueued: 0, // COPY-02: writes deferred (document not focused), awaiting retry
+    writeRetries: 0, // COPY-02: focus/visibilitychange retry attempts
+  };
+  window.__ggClipboard = ggClipboard;
+
+  // CLIP_MAX_BYTES is the client-side paste cap (CLIP-02), matched to the server's
+  // clipboardMaxBytes (256 KiB). An oversize local paste is dropped before send
+  // (logged) so it never trips the uplink read limit / wedges the socket; the
+  // server enforces the same bound defensively.
+  const CLIP_MAX_BYTES = 256 * 1024;
+
+  // isPasteCombo reports whether a key event is the paste accelerator (Ctrl+V on
+  // Windows/Linux, Cmd+V on macOS) — and ONLY that. Ctrl+C (copy) and every other
+  // key return false, so copy forwarding (Phase 28) and normal typing are never
+  // suppressed.
+  function isPasteCombo(e) {
+    if (e.altKey) return false;
+    if (!(e.ctrlKey || e.metaKey)) return false;
+    return e.key === "v" || e.key === "V" || e.code === "KeyV";
+  }
+
+  // clipboardAvailable reports whether the local clipboard read path is usable
+  // (secure context + navigator.clipboard.readText). Checked at caps time so the
+  // client degrades LOUDLY when clipboard is advertised but the platform can't
+  // honor it, never silently.
+  function clipboardAvailable() {
+    return (
+      !!window.isSecureContext &&
+      !!navigator.clipboard &&
+      typeof navigator.clipboard.readText === "function"
+    );
+  }
+
+  // --- NORM-02: correctly-scoped self-echo guard (defense-in-depth) --------
+  // lastSelfWrite records the value + expiry of the most recent REMOTE->local
+  // clipboard write (writeLocalClipboard). shouldSuppressSelfEcho returns true
+  // only for a NON-gesture read-back of that exact value within a short window —
+  // the write->readText self-echo COPY-01's writeText interception could
+  // introduce. It is ONE-SHOT (consumed on the first match) and never a persistent
+  // value-equality filter (which would false-positive on a genuine re-copy of the
+  // same text). A USER-GESTURE paste BYPASSES it entirely (the gesture proves
+  // intent), so production pastes (driveLocalPaste, the Ctrl+V handler) are never
+  // suppressed. The guard is a latent safety net against a future non-gesture read
+  // path; the real self-echo (the server seed) is suppressed at its source by the
+  // JS __ggClipSeedGuard.
+  let lastSelfWrite = null; // { value: string, expires: number } | null
+  const CLIP_SELF_ECHO_WINDOW_MS = 2000;
+
+  function shouldSuppressSelfEcho(text, isGesture) {
+    if (isGesture) return false; // a paste gesture always wins (NORM-02 bypass)
+    if (lastSelfWrite === null) return false;
+    if (Date.now() > lastSelfWrite.expires) {
+      lastSelfWrite = null;
+      return false;
+    }
+    if (text === lastSelfWrite.value) {
+      lastSelfWrite = null; // one-shot: consumed by the single expected read-back
+      return true;
+    }
+    return false;
+  }
+
+  // driveLocalPaste is the SOLE paste driver (PASTE-01, folded BLOCKER-1): on the
+  // paste gesture, read the LOCAL clipboard and send exactly one clipboard_paste.
+  // The server then seeds the remote page + dispatches the real Ctrl+V, so the
+  // page sees ONLY the server's paste (the caller suppresses the forwarded
+  // key_down for this combo). Event-driven only — never polling.
+  function driveLocalPaste() {
+    if (!clipboardEnabled) return;
+    navigator.clipboard.readText().then(
+      (text) => {
+        if (typeof text !== "string" || text.length === 0) return;
+        // NORM-02: a paste is always a user gesture (the Ctrl+V keydown), so the
+        // self-echo guard is bypassed — a deliberate re-paste of just-copied text
+        // still pastes. The guard only suppresses a future non-gesture read-back.
+        if (shouldSuppressSelfEcho(text, true)) return;
+        // Cap by UTF-8 byte length to match the server's byte cap (CLIP-02).
+        const bytes = new TextEncoder().encode(text).length;
+        if (bytes > CLIP_MAX_BYTES) {
+          ggClipboard.overCap += 1;
+          setStatus("clipboard: paste too large, dropped");
+          return;
+        }
+        send({ type: "clipboard_paste", text: text });
+        ggClipboard.pasteSent += 1;
+      },
+      () => {
+        // readText rejected (no permission / not focused). Degrade loudly.
+        setStatus("clipboard: local read blocked");
+      },
+    );
+  }
+
+  // --- Remote -> local copy (COPY-02) --------------------------------------
+  // pendingClipboardWrite holds the last clipboard_content value whose writeText
+  // rejected because the document was not focused (Chrome throws "Document is not
+  // focused"). The focus/visibilitychange retry drains it — last-value-wins, never
+  // a silent drop (folded PITFALL: write-on-focus retry). clipboardRetryArmed
+  // ensures the retry listeners are wired at most once.
+  let pendingClipboardWrite = null;
+  let clipboardRetryArmed = false;
+
+  // writeLocalClipboard writes a received clipboard_content value to the local OS
+  // clipboard (COPY-02). It is gated on the caps flag (folded MINOR-3): a shared-
+  // mode / clipboard-disabled server never advertised clipboard, so the client
+  // never touches navigator.clipboard. The text is an OPAQUE string written via
+  // navigator.clipboard.writeText ONLY — never innerHTML/DOM insertion (UI-01), no
+  // parsing, no rendering. On a not-focused rejection it queues the value and
+  // retries on the next focus/visibilitychange.
+  function writeLocalClipboard(text) {
+    if (!clipboardEnabled) return;
+    if (typeof text !== "string" || text.length === 0) return;
+    navigator.clipboard.writeText(text).then(
+      () => {
+        ggClipboard.contentWritten += 1;
+        pendingClipboardWrite = null;
+        // NORM-02: arm the one-shot self-echo guard for this remote->local write,
+        // so a subsequent non-gesture read-back of the same value is suppressed.
+        lastSelfWrite = { value: text, expires: Date.now() + CLIP_SELF_ECHO_WINDOW_MS };
+      },
+      () => {
+        // Typically "Document is not focused". Queue the last value + retry on the
+        // next focus/visibilitychange rather than dropping it.
+        pendingClipboardWrite = text;
+        ggClipboard.writeQueued += 1;
+        armClipboardRetry();
+        setStatus("clipboard: sync pending (focus the tab)");
+      },
+    );
+  }
+
+  // armClipboardRetry wires the focus/visibilitychange listeners (once) that drain
+  // a queued clipboard_content write when the document regains focus.
+  function armClipboardRetry() {
+    if (clipboardRetryArmed) return;
+    clipboardRetryArmed = true;
+    const retry = () => {
+      if (pendingClipboardWrite === null) return;
+      if (document.hidden || !document.hasFocus()) return; // still not focused
+      const text = pendingClipboardWrite;
+      pendingClipboardWrite = null;
+      ggClipboard.writeRetries += 1;
+      navigator.clipboard.writeText(text).then(
+        () => {
+          ggClipboard.contentWritten += 1;
+        },
+        () => {
+          pendingClipboardWrite = text; // still failing; keep queued for the next event
+        },
+      );
+    };
+    window.addEventListener("focus", retry);
+    document.addEventListener("visibilitychange", retry);
+  }
 
   // pendingBinary holds the most recent frame_meta (kind:"frame", the ws-binary
   // Option-B path) or tile_frame (kind:"tile", the dirty-tile path) text control
@@ -864,6 +1060,16 @@
     };
   }
   document.addEventListener("keydown", (e) => {
+    if (clipboardEnabled && isPasteCombo(e)) {
+      // SOLE paste driver (PASTE-01, folded BLOCKER-1): suppress the forwarded
+      // key_down for the paste combo so the page sees ONLY the server's post-seed
+      // Ctrl+V (no double paste), and drive the local read→clipboard_paste
+      // instead. NEVER suppresses Ctrl+C or any other key (isPasteCombo = V only).
+      e.preventDefault();
+      ggClipboard.keydownSuppressed += 1;
+      driveLocalPaste();
+      return;
+    }
     const mods = keyMods(e);
     send({
       type: "key_down",
@@ -876,6 +1082,12 @@
     });
   });
   document.addEventListener("keyup", (e) => {
+    if (clipboardEnabled && isPasteCombo(e)) {
+      // Suppress the paste combo's key_up too, so the page never sees the client's
+      // V key events — only the server's dedicated Ctrl+V.
+      e.preventDefault();
+      return;
+    }
     const mods = keyMods(e);
     send({
       type: "key_up",

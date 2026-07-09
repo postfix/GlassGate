@@ -18,6 +18,7 @@ CGO_ENABLED=0 go build ./cmd/ssbp
 ./ssbp --metrics                     # per-session perf metrics (/debug/metrics + session-end log)
 ./ssbp --allow-private-targets       # dev: allow navigation to private IPs (SSRF off)
 ./ssbp --no-sandbox                  # dev: disable Chromium sandbox (locked-down hosts only)
+./ssbp --isolation process --clipboard  # v5.0: transparent clipboard is EFFECTIVE only under process isolation (CLIP-04); under the default shared mode it is inert
 
 # Open the client
 open http://127.0.0.1:8080           # → "New session" → browse
@@ -54,8 +55,7 @@ CGO_ENABLED=0 go test -p 1 ./internal/...        # fallback leg (cgo tests exclu
 `configs/ssbp.yaml` (defaults):
 
 ```yaml
-server:    { listen_addr: "127.0.0.1:8080", start_url: "https://www.bbc.com" }
-browser:   { chromium_path: "/usr/bin/chromium", default_width: 1366, default_height: 768, headless: false }
+browser:   { chromium_path: "/usr/bin/chromium", default_width: 1366, default_height: 768, headless: false, isolation: "shared" }
 sessions:  { root_dir: "/tmp/ssbp/sessions", idle_timeout: "10m", absolute_timeout: "60m", disconnect_grace: "30s" }
 streaming: { format: "jpeg", quality: 70, max_fps: 15, drop_frames_when_slow: true, transport: "tile" }
 webrtc:    { enabled: true, bitrate_kbps: 6000, keyframe_interval_sec: 2, max_sessions: 4, keepalive_interval: "1s" }
@@ -63,11 +63,13 @@ ui:        { show_connection_indicator: true }
 downloads: { mode: "quarantine", max_file_size_mb: 100 }
 security:  { allow_private_targets: false, allowed_schemes: [http, https] }
 metrics:   { enabled: false }
+clipboard: { enabled: true }              # v5.0 transparent clipboard (CLIP-03); EFFECTIVE only under browser.isolation="process" — inert under the default "shared"
 ```
 
 CLI flags: `--config`, `--listen`, `--chromium`, `--headless`, `--no-sandbox`,
 `--allow-private-targets`, `--start-url`, `--transport`, `--codec`, `--quality`,
-`--max-fps`, `--metrics`, `--webrtc`, `--webrtc-bitrate`, `--webrtc-keyframe-sec`.
+`--max-fps`, `--metrics`, `--webrtc`, `--webrtc-bitrate`, `--webrtc-keyframe-sec`,
+`--isolation` (shared default | process), `--clipboard` (default on; effective only under `--isolation process`).
 
 ## Project layout
 

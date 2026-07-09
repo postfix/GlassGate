@@ -319,6 +319,22 @@ func (m *Manager) CreateWithToken(token string) (*Session, error) {
 	}
 	s.SetDownloadStop(launched.DownloadStop())
 
+	// Copy hook (COPY-01): install the per-page copy/cut + writeText observation
+	// hook ONLY when clipboard is EFFECTIVE (clipboard.enabled && isolation=="process"
+	// — D-27-clip04-fork Option 1). Under the default shared isolation clipboard is
+	// inert (the process-global buffer would leak, INV-07), so no hook is installed
+	// and nothing can push. Installed here, before the restore navs and before the
+	// session is published, so the injected new-document script covers the kiosk
+	// (and any restore) navigation. Non-fatal: a hook-install failure degrades
+	// clipboard-copy but never fails session creation (mirrors screencast-start).
+	// Nil-safe on a fake-launched (no-page) session — InstallCopyHook no-ops.
+	if m.cfg.ClipboardEffective() {
+		if err := s.InstallCopyHook(m.log); err != nil {
+			m.log.Warn("copy hook install failed",
+				slog.String("session_id", id), slog.String("err", err.Error()))
+		}
+	}
+
 	// Persistence (v3.0): when a Store is configured, assign the restore token
 	// (mint for a new session, or adopt the presented token) and restore any
 	// prior state BEFORE the session is registered — so no client can interact
@@ -423,6 +439,13 @@ func (m *Manager) Close(id string) {
 	// browser (Phase 6), so no download event is dispatched into a closing
 	// session. Nil-safe/idempotent: a session with no downloads wired is a no-op.
 	s.stopDownloads()
+
+	// Remove the COPY-01 copy hook (binding + injected script + bindingCalled pump
+	// goroutine) BEFORE killing the browser, so the copy-hook goroutine is reaped at
+	// teardown across all six triggers (INV-07 names it) and no binding call is
+	// dispatched into a closing session. Nil-safe/idempotent: never installed under
+	// shared isolation, so a no-op there.
+	s.stopCopyHook()
 
 	// Graceful teardown capture (v3.0, STATE-02): persist the final complete
 	// state BEFORE the browser is killed, gated on a liveness probe (a crash

@@ -90,6 +90,65 @@ func InsertText(page *rod.Page, text string) error {
 	return proto.InputInsertText{Text: text}.Call(page)
 }
 
+// Paste dispatches a dedicated Ctrl+V paste accelerator (PASTE-02) — deliberately
+// NOT the printable-key KeyDown path. KeyDown sets Text=key for a printable 'v'
+// (isPrintable), so routing 'v' through it inserts a literal character instead of
+// triggering the paste accelerator (folded red-team MAJOR-2). Paste instead sends:
+// Control keydown (engaging the Ctrl modifier), then a V keydown with
+// WindowsVirtualKeyCode=0x56, Code="KeyV", Modifiers=Ctrl and NO Text — so
+// Chromium fires the real paste against whatever the page clipboard was just
+// seeded with — then the matching V and Control keyups. The target site's own
+// paste handler fires with isTrusted:true and the correct clipboardData,
+// indistinguishable from a native paste. The page must have a focused editable
+// (the E2E clicks-to-focus first, folded MINOR-4). It never touches the WS.
+func Paste(page *rod.Page) error {
+	if page == nil {
+		return nil
+	}
+	const (
+		ctrlMod = 2  // CDP modifier bit for Ctrl (matches modifiers(): Ctrl=2)
+		vkV     = 86 // 0x56, Windows virtual key code for V
+		vkCtrl  = 17 // 0x11, VK_CONTROL
+	)
+	// Control down: engage the Ctrl modifier for the subsequent V.
+	if err := (proto.InputDispatchKeyEvent{
+		Type:                  proto.InputDispatchKeyEventTypeKeyDown,
+		Key:                   "Control",
+		Code:                  "ControlLeft",
+		WindowsVirtualKeyCode: vkCtrl,
+		Modifiers:             ctrlMod,
+	}).Call(page); err != nil {
+		return err
+	}
+	// V down WITH Ctrl held and NO Text -> the paste accelerator (not a 'v' char).
+	if err := (proto.InputDispatchKeyEvent{
+		Type:                  proto.InputDispatchKeyEventTypeKeyDown,
+		Key:                   "v",
+		Code:                  "KeyV",
+		WindowsVirtualKeyCode: vkV,
+		Modifiers:             ctrlMod,
+	}).Call(page); err != nil {
+		return err
+	}
+	// V up (Ctrl still held), then Control up.
+	if err := (proto.InputDispatchKeyEvent{
+		Type:                  proto.InputDispatchKeyEventTypeKeyUp,
+		Key:                   "v",
+		Code:                  "KeyV",
+		WindowsVirtualKeyCode: vkV,
+		Modifiers:             ctrlMod,
+	}).Call(page); err != nil {
+		return err
+	}
+	return (proto.InputDispatchKeyEvent{
+		Type:                  proto.InputDispatchKeyEventTypeKeyUp,
+		Key:                   "Control",
+		Code:                  "ControlLeft",
+		WindowsVirtualKeyCode: vkCtrl,
+		Modifiers:             0,
+	}).Call(page)
+}
+
 // isPrintable reports whether key represents a single printable character that
 // should be committed as Text on keyDown. Non-printable keys (Enter, Tab,
 // arrows, modifier-only keys, dead keys) return false.

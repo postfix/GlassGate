@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
-status: executing
-stopped_at: "CHECKPOINT 2026-07-09 — v5.0 Transparent Clipboard Sync KICKED OFF (new-milestone COMPLETE): research (mechanism empirically de-risked vs headless Chromium 149), REQUIREMENTS.md (12 reqs: CLIP/PASTE/COPY/NORM/INV-07/08), ROADMAP.md (phases 27–30), independent roadmap red-team FOLDED (verdict needs-rework → all 2 BLOCKER + 4 MAJOR + 4 MINOR folded; gate_result G-v5.0-roadmap-redteam). Co-driver APPROVED requirements + roadmap. PROJECT.md updated (v4.0 recorded shipped; v5.0 Current Milestone). Now ENTERING AUTONOMOUS phase execution (anvil-autonomous, all remaining phases 27→30)."
-last_updated: "2026-07-09T14:30:00.000Z"
-last_activity: "2026-07-09 - new-milestone v5.0: intake → research → requirements → roadmap + red-team fold → co-driver approval → PROJECT/STATE update. Entering autonomous execution of phases 27-30."
+status: closed
+stopped_at: "CHECKPOINT 2026-07-09 — v5.0 BUILD COMPLETE: all 4 phases (27 paste / 28 copy / 29 norm+echo / 30 isolation+security) qa-verified (gate_result G-28/G-29/G-30-verify: passed). P30: copy-hook goroutine named in the six-trigger leak matrix; cross-session copy isolation E2E; SPEC §20 no-regression; full suite -race -p 1 EXIT 0 (253s); both build legs green; pastejacking residual S30-1 recorded (30-SECURITY-REVIEW.md, MEDIUM accepted). ONLY THE MILESTONE CLOSE REMAINS — CO-DRIVER-GATED. Uncommitted."
+last_updated: "2026-07-09T21:40:00.000Z"
+last_activity: "2026-07-09 - autonomous v5.0: ALL 4 phases COMPLETE + qa-verified (G-28/G-29/G-30: passed). Full suite green, both legs. At the milestone-close gate (co-driver-gated)."
 progress:
   total_phases: 4
-  completed_phases: 0
+  completed_phases: 4
   total_plans: 8
-  completed_plans: 0
-  percent: 0
+  completed_plans: 8
+  percent: 100
 ---
 
 # Project State
@@ -31,19 +31,21 @@ Milestone: **v5.0 Transparent Clipboard Sync** — roadmapped + approved (phases
 Status: **Executing (autonomous).** new-milestone complete: research (mechanism empirically proven
 vs headless Chromium 149), REQUIREMENTS.md + ROADMAP.md written, independent roadmap red-team folded
 (needs-rework → all findings folded; `gate_result G-v5.0-roadmap-redteam`), co-driver approved.
-Last activity: 2026-07-09 — v5.0 kickoff done; entering the autonomous phase loop (27→30).
+Last activity: 2026-07-09 — ALL v5.0 phases (27/28/29/30) COMPLETE + qa-verified; full suite `-race -p 1` green. At the milestone-close gate.
 
-## ▶ Next Up
+## ▶ Next Up — v5.0 CLOSED; next milestone not started
 
-**Autonomous execution of v5.0 phases 27 → 30** (anvil-autonomous). Per phase: discuss→CONTEXT,
-plan→PLAN, execute (engineer) → SUMMARY, verify (qa) → VERIFICATION; typed summary back to the
-driver; re-read ROADMAP from disk between phases. Pause only on a design fork, a blocker/refusal,
-or the milestone-close gate.
+v5.0 Transparent Clipboard Sync is **SHIPPED + CLOSED** (all 4 phases qa-verified; security review +
+archaeologist docs refresh + MILESTONE-AUDIT done; `debt=0`). The next milestone is not yet started —
+awaiting a co-driver goal. Carry-forward: S30-1 pastejacking residual (→ future DLP milestone),
+O26-B (v4.1), and the v1–v4 SPEC §22 debt.
 
-**Phase 27 — Clipboard Channel + Local→Remote Paste (3 plans).** Contains the **CLIP-04 pre-build
-design-fork gate**: verify shared-mode incognito `BrowserContext`s have INDEPENDENT clipboard buffers
-BEFORE the seed path ships; a process-global result is a design fork → PAUSE for the co-driver
-(confine clipboard to `process` isolation / clear+re-seed per paste / partition).
+1. **Ask the co-driver: proceed with the v5.0 milestone close?** (security review + archaeologist docs + audit).
+2. **Security review** — Phase 30 already recorded the pastejacking residual S30-1 (`30-SECURITY-REVIEW.md`);
+   the close-level review ratifies it (threat-model → audit over the full v5.0 diff).
+3. **codebase-archaeologist** refreshes `docs/` + the `.planning/codebase/` map (doc-verifier gate) + `self-audit`.
+4. Architect runs **complete-milestone**: MILESTONE-AUDIT (re-read the system vs the v5.0 intent) +
+   measurability (`debt query`, `measure refusal-rate|kb`); update MILESTONES.md; present the close summary; PAUSE.
 
 **v5.0 phase map:** 27 Clipboard Channel + Local→Remote Paste (CLIP-01..04, PASTE-01/02) · 28
 Remote→Local Copy (COPY-01/02) · 29 Bidirectional Hardening: Normalization & Echo (NORM-01/02) · 30
@@ -55,6 +57,8 @@ Isolation Regression & Security Gate (INV-07/08).
 - **v3.0 Session Persistence via Isolated Contexts** — SHIPPED 2026-07-07 (phases 15–20).
 - **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — SHIPPED 2026-07-08 (phases 21–26). 1 accepted
   v4.1 debt (O26-B). See `MILESTONE-AUDIT.md`.
+- **v5.0 Transparent Clipboard Sync** — SHIPPED 2026-07-09 (phases 27–30). 1 accepted residual
+  (S30-1 pastejacking → future DLP milestone). See `MILESTONE-AUDIT.md`.
 
 ## v5.0 Decomposition Summary (2026-07-09)
 

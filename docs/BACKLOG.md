@@ -75,7 +75,7 @@ block + "New Features" list):**
    browser/hardware encode support varies.
 
 **Not investigated / explicitly out of scope for this backlog entry:**
-KasmVNC's clipboard/DLP features, multi-user/API surface, X11-specific
+KasmVNC's ~~clipboard~~ (transparent plain-text clipboard **shipped in v5.0**, 2026-07-09 — see `docs/ARCHITECTURE.md` invariant #14) / DLP features (content inspection/allow/block + audit — the pastejacking residual's mitigation home, still backlog), multi-user/API surface, X11-specific
 integration (KasmVNC wraps a real Xorg session; GlassGate wraps Chromium via
 CDP — the capture mechanisms are fundamentally different, so not everything
 transfers). This entry is scoped to the encoding/transport pipeline only,
@@ -244,3 +244,46 @@ cheap contexts in one process) — is the real cost to weigh; per-session resolu
 plumbing (client reports its desktop resolution → launch/size the session's
 process accordingly, resize → viewport/tile refresh) is the new build surface.
 Not scoped or measured yet — a design revisit for a future milestone, parked here.
+
+## First-open viewport resolution still wrong on the FIRST connect (partial fix landed)
+
+**Status:** partially fixed 2026-07-09; residual parked here for a proper fix.
+
+**Symptom (UAT 2026-07-09):** opening the client link the **first** time renders the page at the wrong
+resolution (cut off / partial layout). Opening the link a **second** time (or refresh / manual window
+resize) renders correctly. So the wrong-size state is specific to the **first connect to a fresh session**
+and self-corrects on a subsequent connect.
+
+**What landed (helped, did not fully fix):** the kiosk navigation is now DEFERRED until the client's first
+`resize` is applied, so the page should lay out at the real window size from the first paint
+(`internal/server/websocket.go`: per-connection `firstResize` signal from `readLoop` → `handleWS` nav
+goroutine; regression `TestKioskNavWaitsForClientViewport`). This made the deterministic "page loads at the
+client viewport" case pass, but the user still sees a wrong FIRST-open render in practice — so something
+else contributes on the cold path.
+
+**Leading hypotheses to investigate:**
+1. **Screencast started at the default viewport before the deferred nav.** `handleWS` starts the CDP
+   screencast (on `about:blank`, default 1366×768) BEFORE the nav is deferred; the first frames + the
+   canvas backing store may lock to the default dims, and the grow-only client canvas
+   (`web/client.js drawFrame`, resize only when a frame is *larger*) plus a screencast that stops emitting
+   once the page is static could leave a stale/default-sized frame until a second connect forces a fresh
+   full repaint. Consider: (re)apply the viewport/screencast sizing AFTER the first resize, or force a full
+   repaint/keyframe on the first post-resize frame for the WS/JPEG path (the tile path already
+   force-keyframes on resize, `internal/session/input.go`).
+2. **`setDeviceMetricsOverride` timing vs. the cold Chromium launch.** On a fresh session the browser is
+   cold; the first `resize` may apply before the renderer is fully ready, so the override doesn't "stick"
+   for the first layout. A second connect hits a warm page where the override is already in effect.
+3. **Client canvas init.** `web/client.js` sets `canvas.width/height` to the initial CSS viewport and only
+   grows; a first frame at the default (smaller) size is drawn stretched rather than triggering a correct
+   re-fit. Revisit the grow-only policy for the initial frame.
+
+**Reproduce:** open `http://127.0.0.1:<port>/` fresh (cold session) in a maximized window; observe the
+first render vs. after reopening the link / refresh / resize.
+
+**Workaround (works today):** refresh, resize the window, or reopen the link — any of these forces a
+correct-size reflow.
+
+**Fix approach (when picked up):** likely (1) above — after the first client resize, re-seed the screencast
+at the new dims and deliver a guaranteed full repaint so the cold first-connect frame is correct without a
+second connect. Add a real-browser regression that asserts the FIRST-connect delivered frame dims match the
+client viewport (not just the page's `window.innerWidth`).

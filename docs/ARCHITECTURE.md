@@ -150,6 +150,27 @@ CDP emits JPEG/PNG and pion is transport-only.
     the untrusted frame decode is dimension-capped (`maxFrameDim` 16384) before
     any pixel alloc. The client bounds-checks the whole tile manifest and rejects
     an out-of-bounds frame wholesale (UI-01: images only).
+14. **Transparent clipboard bridge (v5.0)**: an additive plain-text control-message pair
+    (`clipboard_paste` C→S, `clipboard_content` S→C) rides the single-writer WS — no protocol bump,
+    pure CDP/Go (both build legs). It is **effective only under `process` isolation** (clipboard.enabled
+    && isolation=="process"): under the default `shared` isolation the process-global clipboard buffer
+    would leak, so the bridge is **inert** there (no copy hook installed, `caps.clipboard=false`) — the
+    CLIP-04 fork resolution (Option 1). Paste: the client is the SOLE paste driver (gesture-only Ctrl+V →
+    `clipboard_paste` → server grants + seeds the page clipboard + dispatches a real dedicated Ctrl+V, so
+    the site's own `paste` fires `isTrusted`). Copy: a per-page capture-phase `copy`/`cut` hook +
+    `navigator.clipboard.writeText` interception forwards the selection to the client, which writes the
+    LOCAL clipboard via `writeText` only (UI-01: opaque string, no DOM). Wire normalization (LF / valid
+    UTF-8 / control-strip / 256 KiB rune-safe truncation) applies both directions at the session
+    chokepoints. The one real self-echo (the paste seed's `writeText`) is suppressed at its source by the
+    synchronous `__ggClipSeedGuard`; there is **no** value-equality dedup (would false-positive on a genuine
+    re-copy). Accepted residual: copy-out **pastejacking** — native-equivalent, `text/plain`-only,
+    size-capped, logged (direction+size, not content) = the seam the future DLP milestone attaches to.
+15. **JS dialogs are auto-answered** (`browser.HandleDialogs`): because the CDP Page domain is enabled
+    (for the screencast), Chromium hands `alert`/`confirm`/`prompt`/`beforeunload` dialogs to the client —
+    so GlassGate MUST answer them or an open dialog wedges the renderer (frozen stream + dead input; the
+    pixel client has no dialog UI). Per-session/page auto-answer: beforeunload+alert ACCEPT (never trap a
+    navigation / dismiss info), confirm+prompt DISMISS (never auto-approve an unseen decision). Wired for
+    both isolation modes at launch.
 
 ## Performance posture (measure-first)
 

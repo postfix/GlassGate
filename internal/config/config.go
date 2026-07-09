@@ -52,6 +52,7 @@ type Config struct {
 	WebRTC      WebRTCConfig      `yaml:"webrtc"`
 	Persistence PersistenceConfig `yaml:"persistence"`
 	Debug       DebugConfig       `yaml:"debug"`
+	Clipboard   ClipboardConfig   `yaml:"clipboard"`
 }
 
 // PersistenceConfig configures v3.0 session persistence (Phase 18). Persistence
@@ -203,6 +204,30 @@ type MetricsConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+// ClipboardConfig toggles the transparent clipboard bridge (v5.0, CLIP-03).
+// Enabled is the operator knob, default true. It is GATED by the isolation mode:
+// clipboard is EFFECTIVE only under browser.isolation="process" (dedicated
+// per-process clipboard buffers, proven ISOLATED by the CLIP-04 probe). Under the
+// default "shared" isolation the incognito BrowserContexts share ONE process-
+// global clipboard buffer (CLIP-04 gate result → design fork, resolved Option 1),
+// so seeding a paste there would leak across sessions (INV-07). See
+// Config.ClipboardEffective.
+type ClipboardConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+// ClipboardEffective reports whether the clipboard bridge is actually active
+// (the effective-clipboard rule, D-27-clip04-fork Option 1): the operator knob
+// is on AND the isolation mode gives independent per-session clipboard buffers.
+// Only "process" isolation qualifies; under the default "shared" isolation the
+// process-global clipboard buffer would leak a seed across sessions, so clipboard
+// is inert (caps.clipboard=false, no grant, no seed, no paste dispatch),
+// provably preserving INV-07. This is the single predicate the caps advertise,
+// the readLoop paste gate, and the startup notice all read.
+func (c Config) ClipboardEffective() bool {
+	return c.Clipboard.Enabled && c.Browser.Isolation == "process"
+}
+
 // DebugConfig gates the credential-bearing session-debug surface
 // (/debug/persistence + the /debug/ HTML panel, internal/server/routes.go):
 // a raw view of each session's persisted BrowserState (cookies +
@@ -341,6 +366,9 @@ func Defaults() Config {
 		Debug: DebugConfig{
 			Enabled: false,
 		},
+		Clipboard: ClipboardConfig{
+			Enabled: true,
+		},
 	}
 }
 
@@ -382,6 +410,7 @@ func Load(args []string) (Config, error) {
 
 	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
 	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
+	clipboardEnabled := fs.Bool("clipboard", true, "enable the transparent clipboard bridge (default on; EFFECTIVE only under browser.isolation=process — CLIP-03/CLIP-04)")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -453,6 +482,8 @@ func Load(args []string) (Config, error) {
 			cfg.Browser.Isolation = *isolation
 		case "debug":
 			cfg.Debug.Enabled = *debugEnabled
+		case "clipboard":
+			cfg.Clipboard.Enabled = *clipboardEnabled
 		}
 	})
 

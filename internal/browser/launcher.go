@@ -153,6 +153,13 @@ func Launch(cfg config.Config, profileDir, downloadDir string, log *slog.Logger)
 	// closes in Stop below (Close calls SetDownloadStop before that).
 	downloadMgr, downloadStop := wireDownloads(b, cfg, downloadDir, log)
 
+	// Auto-answer JS dialogs (alert/confirm/prompt/beforeunload) so a page dialog
+	// never wedges the headless renderer — GlassGate enables the Page domain for
+	// the screencast, so it MUST answer dialogs or they block the page + all input
+	// forever (the pixel client has no native dialog UI). Goroutine ends at page
+	// close (like wireDownloads).
+	HandleDialogs(page, log)
+
 	launched := &Launched{
 		Browser:      b,
 		Page:         page,

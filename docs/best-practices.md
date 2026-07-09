@@ -20,6 +20,7 @@ Explicitly, that's:
 | `streaming.format` | `jpeg` (default) | Zero-cost passthrough (CDP already emits JPEG); keeps the `CGO_ENABLED=0` build shippable. `webp` costs ~2.7× more encode CPU (41.5ms vs 16ms transcode) for 30-55% smaller frames — only worth it if you are bandwidth-constrained, not CPU-constrained. |
 | `streaming.quality` | `70` (default) | SSIM 1.0000 at this quality (effectively lossless vs the CDP source); higher quality buys negligible fidelity for real bytes. |
 | `browser.isolation` | `shared` (default) | Resource-efficient (one Chromium process, N incognito contexts); accepted crash-blast-radius trade documented in `docs/persistence-threat-model.md`, mitigated by session persistence if enabled. |
+| `clipboard.enabled` | `true` (default, v5.0) | Transparent copy/paste is on by default **but inert under `shared` isolation** (CLIP-04): the shared process-global clipboard buffer would leak across sessions, so the bridge stays off there (`caps.clipboard=false`). To actually get clipboard, set **`browser.isolation: process`** (dedicated per-session Chromium processes with isolated buffers). That is a deliberate resource/crash-blast-radius trade — pick it only if you need transparent clipboard. Native-equivalent pastejacking residual (text/plain-only, capped, logged) → future DLP milestone. |
 
 **Not config flags — shipped code fixes as of 2026-07-07, rebuild if you're on
 an older build:**

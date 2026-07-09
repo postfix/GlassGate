@@ -218,3 +218,48 @@ anvil-cc schema + witness drift (committed 08–25 envelopes predate the current
 `ledger witnesses` MISSING/UNWITNESSED per-phase worker gates across 21–26) — migrate faithfully OR fix
 validator grandfathering; do NOT run `state reconcile`. Phase-26 artifacts already conform. Plus the
 gofmt-version sweep (Go 1.26 re-aligns untouched files) and correcting O26-B's overstated impact wording.
+
+
+## v5.0 Transparent Clipboard Sync — SHIPPED 2026-07-09
+
+**Goal:** Transparent bidirectional plain-text clipboard so copy/paste through the gateway is
+indistinguishable from a native page — text copied inside the isolated page reaches the user's LOCAL OS
+clipboard, and local text pastes into the isolated page firing the site's OWN `paste` handler (`isTrusted`).
+Pure CDP / pure-Go → both build legs; no OS clipboard binary.
+
+**Phases (4, all qa-verified — 27–30):**
+
+27. Clipboard Channel + Local→Remote Paste — additive `clipboard_paste`/`clipboard_content` pair + 256 KiB
+    bound + `clipboard.enabled`/`caps.clipboard` flag; CLIP-04 buffer-isolation gate (resolved Option 1:
+    effective only under `process` isolation); client SOLE-paste-driver (suppress forwarded Ctrl+V);
+    server grant + seed + DEDICATED Ctrl+V so the site's own paste fires (`isTrusted`).
+28. Remote→Local Copy — per-page capture-phase `copy`/`cut` hook + `writeText`/`ClipboardItem` interception
+    (modern Copy buttons); client `writeText` to the local OS clipboard (retry-on-focus, UI-01 opaque-string).
+29. Bidirectional Hardening — wire normalization (canonical LF / valid-UTF-8 / control-strip / 256 KiB
+    rune-safe truncation-with-marker) both directions; self-echo kept suppressed at the JS `__ggClipSeedGuard`
+    source + a gesture-bypass one-shot client guard (NO value-equality dedup — would false-positive on re-copy).
+30. Isolation Regression & Security Gate — v1–v4 invariants re-verified under clipboard; copy-hook goroutine
+    named in the six-trigger leak matrix; cross-session copy isolation E2E; SPEC §20 no-regression;
+    pastejacking residual S30-1 recorded as accepted.
+
+**Requirements:** 12 v5.0 requirements (CLIP-01..04, PASTE-01/02, COPY-01/02, NORM-01/02, INV-07/08), 100% mapped + verified.
+
+**Verdict:** COMPLETE — transparent bidirectional plain-text clipboard ships, confined to process isolation,
+with every v1–v4 invariant preserved and re-verified. Both build legs green; full suite `-race -p 1` EXIT 0.
+
+**Structural finding (NORM-02):** an echo storm is impossible in the gesture-driven architecture
+(client→server paste is gesture-only; server→client copy is event-only; the two clipboards are distinct;
+no clipboard-change watcher). The one real self-echo (the paste seed) is suppressed at its JS source.
+
+**Security:** `pass_with_accepted_residual` (`30-SECURITY-REVIEW.md`) — one MEDIUM accepted (S30-1,
+copy-out pastejacking: native-equivalent, `text/plain`-only, CLIP-02-capped, logged direction+size = the
+DLP seam). No HIGH. DLP/content policy explicitly a future milestone.
+
+**Stack added:** none — the clipboard bridge is pure CDP/Go (go-rod `page.Expose` +
+`Page.addScriptToEvaluateOnNewDocument` + `Input.dispatchKeyEvent` + `navigator.clipboard`). The
+`CGO_ENABLED=0` leg runs the clipboard path unchanged.
+
+**Accepted debt carried forward:**
+1. **S30-1 (future DLP milestone)** — copy-out pastejacking residual; mitigation home = DLP/content-policy
+   milestone (changes the transparent contract). Logged direction+size is the attachment seam.
+2. v1.0–v4.0 SPEC §22 debt + O26-B (v4.1) unchanged — carried forward, no new regression.

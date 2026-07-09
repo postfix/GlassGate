@@ -197,6 +197,12 @@ func (s *Shared) NewSession(downloadDir string) (*Launched, error) {
 			slog.String("reason", reason))
 	}, origins.Record)
 
+	// Auto-answer JS dialogs (alert/confirm/prompt/beforeunload) on this session's
+	// page so a page dialog never wedges the headless renderer (see HandleDialogs).
+	// Per-page (per incognito context); goroutine ends when the page closes at
+	// context disposal.
+	HandleDialogs(page, s.log)
+
 	// Per-context download quarantine: behavior scoped to THIS incognito context
 	// (so session A's downloads never land in session B's dir), events routed to
 	// THIS session's Manager by main-frame ownership.

@@ -154,6 +154,17 @@ type Session struct {
 	downloadStop func()
 	downloadMu   sync.Mutex
 
+	// copyHookStop removes this session's COPY-01 copy/cut+writeText observation
+	// hook: the page.Expose binding, the injected new-document script, and go-rod's
+	// Runtime.bindingCalled pump goroutine. The Manager stores it via SetCopyHookStop
+	// at session create (only when clipboard is effective — process isolation) and
+	// invokes it via stopCopyHook before killing the browser so the copy-hook
+	// goroutine is reaped at teardown across all six triggers (INV-07 names it).
+	// copyHookMu guards the field against the SetCopyHookStop / teardown race. Nil
+	// until Create installs the hook (never, under shared isolation).
+	copyHookStop func() error
+	copyHookMu   sync.Mutex
+
 	// graceDeadline is the disconnect-grace expiry (Phase 7). Zero means the
 	// session is not in a grace window. Set by the WS disconnect path to
 	// now+DisconnectGrace; cleared on reconnect. The sweeper closes sessions
@@ -412,6 +423,32 @@ func (s *Session) stopDownloads() {
 	s.downloadMu.Unlock()
 	if stop != nil {
 		stop()
+	}
+}
+
+// SetCopyHookStop records the COPY-01 copy-hook teardown function so Manager.Close
+// can remove the binding + injected script + bindingCalled pump goroutine before
+// the browser is killed. The Manager calls it once at Create when clipboard is
+// effective (process isolation); passing nil clears it. Mutex-guarded against the
+// teardown that reads it. Mirrors SetDownloadStop.
+func (s *Session) SetCopyHookStop(stop func() error) {
+	s.copyHookMu.Lock()
+	s.copyHookStop = stop
+	s.copyHookMu.Unlock()
+}
+
+// stopCopyHook invokes and clears the recorded copy-hook teardown function. It is
+// nil-safe (no copy hook installed — always so under shared isolation) and
+// idempotent. Manager.Close calls it before killing the browser so the copy-hook
+// EachEvent(bindingCalled) goroutine is reaped and no binding call is dispatched
+// into a closing session (INV-07 leak matrix).
+func (s *Session) stopCopyHook() {
+	s.copyHookMu.Lock()
+	stop := s.copyHookStop
+	s.copyHookStop = nil
+	s.copyHookMu.Unlock()
+	if stop != nil {
+		_ = stop()
 	}
 }
 

@@ -80,6 +80,15 @@ func New(cfg config.Config, mgr *session.Manager, logger *slog.Logger) *Server {
 		logger.Warn("debug panel enabled: exposes RAW persisted cookies/localStorage — treat this URL as a bearer credential, do not share it",
 			slog.String("url", "http://"+cfg.Server.ListenAddr+"/debug/"+s.debugToken+"/"))
 	}
+	// One-time operator notice (CLIP-03 / D-27-clip04-fork Option 1): the operator
+	// turned clipboard on, but it is INERT unless isolation is "process". Under the
+	// default shared isolation the Chromium process has a single process-global
+	// clipboard buffer, so seeding a paste would leak across sessions (INV-07);
+	// clipboard is therefore advertised as unavailable and no paste is dispatched.
+	if cfg.Clipboard.Enabled && !cfg.ClipboardEffective() {
+		logger.Warn("clipboard enabled but INERT under this isolation mode: the process-global clipboard buffer would leak a seeded paste across sessions (INV-07), so clipboard is advertised as unavailable (caps.clipboard=false) and no paste is dispatched — enable it with browser.isolation: process",
+			slog.String("isolation", cfg.Browser.Isolation))
+	}
 	s.routes()
 	return s
 }
