@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acme Console — UAT SPA</title>
+<style>
+:root{--b:#2b6cb0;--g:#2f855a;--r:#c53030;--bg:#f7fafc;--card:#fff;--line:#e2e8f0;--mut:#718096}
+*{box-sizing:border-box} body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1a202c;background:var(--bg)}
+header{background:#1a202c;color:#fff;padding:14px 22px;display:flex;align-items:center;gap:22px}
+header .logo{font-weight:700;font-size:18px;letter-spacing:.5px}
+nav a{color:#cbd5e0;text-decoration:none;margin-right:16px;padding:6px 2px;border-bottom:2px solid transparent;cursor:pointer}
+nav a.active{color:#fff;border-bottom-color:var(--b)}
+main{max-width:760px;margin:26px auto;padding:0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 24px;margin-bottom:20px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 14px;color:var(--mut);font-weight:500}
+label{display:block;font-weight:600;margin:14px 0 5px;font-size:13px}
+input,textarea{width:100%;padding:9px 11px;border:1px solid #cbd5e0;border-radius:7px;font:inherit;background:#fff}
+input:focus,textarea:focus{outline:none;border-color:var(--b);box-shadow:0 0 0 3px rgba(43,108,176,.15)}
+input.invalid,textarea.invalid{border-color:var(--r)} input.valid{border-color:var(--g)}
+.err{color:var(--r);font-size:12px;margin-top:4px;min-height:14px}
+.hint{color:var(--mut);font-size:12px;margin-top:4px}
+button{margin-top:18px;background:var(--b);color:#fff;border:0;border-radius:7px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{background:#a0aec0;cursor:not-allowed}
+.bar{height:6px;border-radius:4px;background:#edf2f7;overflow:hidden;margin-top:6px}
+.bar>i{display:block;height:100%;width:0;transition:width .2s,background .2s}
+.banner{padding:12px 14px;border-radius:7px;margin-top:16px;font-weight:600}
+.banner.ok{background:#f0fff4;color:var(--g);border:1px solid #9ae6b4}
+.banner.bad{background:#fff5f5;color:var(--r);border:1px solid #feb2b2}
+table{width:100%;border-collapse:collapse;margin-top:8px} th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.4px}
+.res{padding:9px 11px;border:1px solid var(--line);border-radius:7px;margin-top:8px;display:flex;justify-content:space-between}
+.res small{color:var(--mut)} .spin{color:var(--mut);font-size:13px;margin-top:10px}
+</style></head>
+<body>
+<header><span class="logo">▲ ACME CONSOLE</span>
+<nav>
+<a data-route="register" class="active">Register</a>
+<a data-route="contact">Contact</a>
+<a data-route="search">Search</a>
+<a data-route="dashboard">Dashboard</a>
+</nav></header>
+<main id="app"></main>
+<script>
+const app=document.getElementById('app');
+const $=(s,r=document)=>r.querySelector(s);
+function nav(){document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.dataset.route===route));}
+let route='register';
+document.querySelectorAll('nav a').forEach(a=>a.addEventListener('click',()=>{route=a.dataset.route;render();}));
+
+const emailRe=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+async function postForm(url,data){const b=new URLSearchParams(data);const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});return r.json();}
+
+function render(){nav();
+ if(route==='register')return renderRegister();
+ if(route==='contact')return renderContact();
+ if(route==='search')return renderSearch();
+ if(route==='dashboard')return renderDashboard();
+}
+
+function fieldErr(id,msg){const e=$('#e_'+id);const inp=$('#'+id);e.textContent=msg||'';inp.classList.toggle('invalid',!!msg);inp.classList.toggle('valid',!msg&&inp.value.length>0);}
+
+function renderRegister(){app.innerHTML=`
+ <div class="card"><h1>Create your account</h1><h2>Live client-side validation + AJAX submit</h2>
+ <form id="f">
+  <label>Username</label><input id="username" autocomplete="off"><div class="err" id="e_username"></div>
+  <label>Email</label><input id="email" autocomplete="off"><div class="err" id="e_email"></div>
+  <label>Password</label><input id="password" type="password"><div class="bar"><i id="pbar"></i></div><div class="hint" id="phint">At least 8 characters.</div><div class="err" id="e_password"></div>
+  <label>Confirm password</label><input id="confirm" type="password"><div class="err" id="e_confirm"></div>
+  <button id="sub" type="submit" disabled>Create account</button>
+ </form><div id="out"></div></div>`;
+ const f=$('#f');
+ function validate(){let ok=true;
+  const u=$('#username').value.trim();fieldErr('username',u.length&&u.length<3?'Too short (min 3).':'');if(u.length<3)ok=false;
+  const em=$('#email').value.trim();fieldErr('email',em.length&&!emailRe.test(em)?'Invalid email.':'');if(!emailRe.test(em))ok=false;
+  const p=$('#password').value;const strength=Math.min(100,(p.length>=8?40:p.length*4)+(/[A-Z]/.test(p)?20:0)+(/[0-9]/.test(p)?20:0)+(/[^A-Za-z0-9]/.test(p)?20:0));
+  const bar=$('#pbar');bar.style.width=strength+'%';bar.style.background=strength<40?'#c53030':strength<70?'#d69e2e':'#2f855a';
+  $('#phint').textContent=p.length<8?'At least 8 characters.':strength<70?'OK — add a number or symbol for a stronger password.':'Strong password.';
+  fieldErr('password',p.length&&p.length<8?'Too short (min 8).':'');if(p.length<8)ok=false;
+  const c=$('#confirm').value;fieldErr('confirm',c.length&&c!==p?'Passwords do not match.':'');if(c!==p||!c)ok=false;
+  $('#sub').disabled=!ok;return ok;}
+ ['username','email','password','confirm'].forEach(id=>$('#'+id).addEventListener('input',validate));
+ f.addEventListener('submit',async ev=>{ev.preventDefault();const out=$('#out');out.innerHTML='<div class="spin">Submitting…</div>';
+  const res=await postForm('/api/register',{username:$('#username').value.trim(),email:$('#email').value.trim(),password:$('#password').value});
+  if(res.ok){out.innerHTML='<div class="banner ok">'+res.message+'</div>';}
+  else{out.innerHTML='<div class="banner bad">Please fix the errors below.</div>';for(const k in res.errors)fieldErr(k,res.errors[k]);}});
+}
+
+function renderContact(){app.innerHTML=`
+ <div class="card"><h1>Contact support</h1><h2>Char counter + AJAX ticket creation</h2>
+ <form id="f">
+  <label>Your name</label><input id="name"><div class="err" id="e_name"></div>
+  <label>Message</label><textarea id="message" rows="4"></textarea><div class="hint"><span id="cc">0</span>/10 min characters</div><div class="err" id="e_message"></div>
+  <button id="sub" type="submit">Send message</button>
+ </form><div id="out"></div></div>`;
+ $('#message').addEventListener('input',e=>{const n=e.target.value.trim().length;$('#cc').textContent=n;fieldErr('message',n>0&&n<10?'Too short (min 10).':'');});
+ $('#f').addEventListener('submit',async ev=>{ev.preventDefault();const out=$('#out');out.innerHTML='<div class="spin">Sending…</div>';
+  const res=await postForm('/api/contact',{name:$('#name').value.trim(),message:$('#message').value.trim()});
+  if(res.ok)out.innerHTML='<div class="banner ok">Thanks! Ticket '+res.ticket+' created.</div>';
+  else{out.innerHTML='';for(const k in res.errors)fieldErr(k,res.errors[k]);}});
+}
+
+let searchT;
+function renderSearch(){app.innerHTML=`
+ <div class="card"><h1>Search catalog</h1><h2>Debounced AJAX search with live results</h2>
+ <label>Query</label><input id="q" placeholder="Try 'keyboard' or 'audio'…" autocomplete="off">
+ <div id="results"></div></div>`;
+ const run=async()=>{const res=await fetch('/api/search?q='+encodeURIComponent($('#q').value.trim()));const j=await res.json();
+  $('#results').innerHTML='<div class="hint">'+j.count+' result(s)</div>'+j.results.map(x=>'<div class="res"><span>'+x.name+'</span><small>'+x.cat+'</small></div>').join('');};
+ $('#q').addEventListener('input',()=>{clearTimeout(searchT);$('#results').innerHTML='<div class="spin">Searching…</div>';searchT=setTimeout(run,250);});
+ run();
+}
+
+function renderDashboard(){app.innerHTML=`
+ <div class="card"><h1>Live dashboard</h1><h2>AJAX-loaded stats + refresh</h2>
+ <div id="stats"><div class="spin">Loading…</div></div>
+ <button id="refresh">Refresh</button></div>`;
+ const load=async()=>{$('#stats').innerHTML='<div class="spin">Loading…</div>';const r=await fetch('/api/stats');const j=await r.json();
+  $('#stats').innerHTML='<table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>'+j.rows.map(x=>'<tr><td>'+x.metric+'</td><td>'+x.value+'</td></tr>').join('')+'</tbody></table><div class="hint">As of '+j.asOf+'</div>';};
+ $('#refresh').addEventListener('click',load);load();
+}
+render();
+</script></body></html>

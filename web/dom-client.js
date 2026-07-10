@@ -79,6 +79,7 @@
     canvas.style.opacity = "0";
     canvas.style.background = "transparent";
     canvas.style.pointerEvents = "auto"; // capture all pointer input
+    canvas.tabIndex = -1; // focusable so the overlay can HOLD keyboard focus
   }
 
   // loadScript loads a script and resolves via cb on load.
@@ -108,6 +109,54 @@
     }
     window.__ggDomRoot = root;
 
+    // Keep keyboard focus on the top-document overlay, NOT inside the
+    // reconstruction iframe. rrweb replays the SERVER's focus by calling
+    // input.focus() INSIDE the iframe — but (a) keydown events fired inside an
+    // iframe do NOT bubble to the top document's keyboard forwarder, and (b) a
+    // parent-window focusin listener never fires for focus moving INTO the iframe.
+    // So mark the reconstruction iframe `inert` the moment rrweb creates it: inert
+    // makes the whole nested browsing context non-focusable (rrweb's .focus()
+    // becomes a no-op) while STILL allowing rrweb to mutate it programmatically
+    // from the parent realm (inert blocks focus/interaction, not DOM writes).
+    // Keyboard focus then stays on the overlay and every keystroke forwards to the
+    // server (Phase-31 UAT fix). Cosmetic tradeoff: the mirrored field shows no
+    // focus ring — the SERVER field is the one really focused; the client mirror
+    // is display-only.
+    var vp = document.getElementById("viewport");
+    if (vp) vp.focus({ preventScroll: true });
+    // Keep the reconstruction from swallowing keyboard input. rrweb replays the
+    // SERVER's focus INTO the mirror iframe, and keydown/keyup fired inside that
+    // iframe never reach client.js's top-document forwarder (events don't cross the
+    // frame boundary). Using same-origin (allow-same-origin) access to the mirror
+    // doc, forward those keys to the server — re-dispatch on the TOP document so
+    // the existing client.js listener sends key_down/key_up — and preventDefault so
+    // nothing types into the inert mirror. Handlers are defined ONCE so
+    // addEventListener de-dups per document; guardMirrorFocus is re-called after
+    // EVERY applied event because rrweb RECREATES the mirror document on each full
+    // re-snapshot (which would otherwise orphan the listeners — the Phase-31 UAT
+    // bug: only the first keystroke forwarded, the rest typed into a dead mirror).
+    function onMirrorKey(e) {
+      e.preventDefault();
+      document.dispatchEvent(new KeyboardEvent(e.type, {
+        key: e.key, code: e.code, ctrlKey: e.ctrlKey, altKey: e.altKey,
+        shiftKey: e.shiftKey, metaKey: e.metaKey, bubbles: true,
+      }));
+    }
+    function onMirrorFocusIn() {
+      setTimeout(function () { if (vp) vp.focus({ preventScroll: true }); }, 0);
+    }
+    function guardMirrorFocus() {
+      var ifr = root.querySelector("iframe");
+      if (!ifr || !ifr.contentDocument) return false;
+      var idoc = ifr.contentDocument;
+      idoc.addEventListener("keydown", onMirrorKey, true);
+      idoc.addEventListener("keyup", onMirrorKey, true);
+      idoc.addEventListener("focusin", onMirrorFocusIn, true);
+      return true;
+    }
+    window.__ggGuardMirrorFocus = guardMirrorFocus;
+    var guardTimer = setInterval(function () { if (guardMirrorFocus()) clearInterval(guardTimer); }, 80);
+
     loadScript("/static/vendor/rrweb/replay.min.js", function () {
       // Empty live-mode Replayer; events (snapshot first) feed via addEvent.
       // liveMode uses rrweb's default sandbox="allow-same-origin" iframe (no
@@ -121,6 +170,7 @@
       try {
         replayer.on("fullsnapshot-rebuilded", function () {
           if (stats.rebuiltAtMs === 0) stats.rebuiltAtMs = performance.now();
+          guardMirrorFocus(); // re-attach the focus guard if rrweb rebuilt the doc
         });
       } catch (e) {
         /* older/newer emitter shape; non-fatal */
@@ -154,6 +204,7 @@
     try {
       replayer.addEvent(event);
       stats.lastEventAppliedAtMs = performance.now();
+      if (window.__ggGuardMirrorFocus) window.__ggGuardMirrorFocus();
     } catch (e) {
       stats.addEventErrors += 1;
     }
