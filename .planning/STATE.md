@@ -1,9 +1,9 @@
 ---
 gsd_state_version: 1.0
 status: active
-stopped_at: "CHECKPOINT 2026-07-10 — v6.1 Phase 34 (DOM-Transport UX/Perf Baseline & Gate, MEAS-03) COMPLETE + architect-verified `passed`; UNCOMMITTED (co-driver drives commits). anvil-execute-phase 34: Wave-1 parallel (34-01 article fixture + 5 proxied assets; 34-02 gated /proxy waterfall counters + test), Wave-2 (34-03 harness surfacing), independent code-review PASS (prod /proxy byte-identical when Metrics off; egress bounds unmoved), both build legs + non-browser tests + pixel smoke green. Wave-3 architect serial domgate run (-trials 5) → committed-ready 34-results/ (json+summary+5 screenshots) + 34-BASELINE.md; O-v6.1-baseline-gate DISCHARGED (G-34-baseline-gate). Mid-flight fix: measureReconnect runs at production-default 30s grace (harness grace=0 tore the session down on the reload WS drop → FALSE reconnect fail, not a product regression) → re-ran, reconnect PASS. Folded findings: connection reuse ALREADY saturated (nil-Transport shares http.DefaultTransport pool); reconnect-redundant=0 (client Cache-Control). NEXT (co-driver-gated): commit Phase 34, then discuss/plan Phase 35 (Asset Proxy Speed)."
-last_updated: "2026-07-10T20:30:00.000Z"
-last_activity: "2026-07-10 — anvil-execute-phase 34: baseline built + committed-ready; architect-verified passed; ROADMAP/REQUIREMENTS/STATE updated; uncommitted."
+stopped_at: "CHECKPOINT 2026-07-10 — v6.1 Phase 35 (Asset Proxy Speed, ASSET-03/04/05) CONTEXT GATHERED (anvil-discuss-phase 35) + COMMITTED this session (co-driver-directed). Interactive discuss resolved 5 gray areas (all to recommended defaults): D-35-2 GLOBAL LRU asset cache keyed URL+hash(exact Cookie header) — public/no-cookie assets share one key (cross-session warm-cache win, baseline §6), cookie-bearing key per exact set (no cross-user leak), bypass on Set-Cookie/private|no-store/Vary, ETag revalidation, LRU byte-cap; D-35-3 no/empty Content-Type = sniff-and-restrict (DetectContentType→allowed passive type or 415, replaces today's relay-empty-CT); D-35-4 per-origin cookie cache TTL ~2-3s invalidate on nav/seen-Set-Cookie (amortize per-asset page.Cookies() CDP round-trip); D-35-5/G-35-asset05-fork SW-vs-rewrite REJECT for v6.1 (widens control-plane surface→deferred INV-10), optimize in-place rewrite; D-35-6 deterministic cookie-bearing local fixture proves no-leak/freshness. Also D-35-1 shared keep-alive client + per-hop CheckRedirect SSRF re-check (closes redirect gap, discharges O-v6.1-ssrf-per-hop) — pooling win ALREADY banked (baseline §3), value=SSRF closure; D-35-7 perf/domgate cross-session warm-cache probe + cookie-CDP-call counter. Records ledger-clean. phase_type=implementation, hard_bar/security_relevant/design_fork=true. Phase 34 was ALREADY committed 1107fa6 (prior STATE 'uncommitted' note was stale — corrected). NEXT (co-driver-gated): anvil-plan-phase 35."
+last_updated: "2026-07-10T21:15:00.000Z"
+last_activity: "2026-07-10 — anvil-discuss-phase 35: 35-CONTEXT.md + 35-DISCUSSION-LOG.md authored (5 gray areas, records ledger-clean) + committed this session; confirmed Phase 34 already committed 1107fa6."
 progress:
   total_phases: 5
   completed_phases: 1
@@ -46,26 +46,34 @@ compression, Service-Worker pre-registered REJECT, local-fixture regression.
 hardening (INV-09/INV-10/HYBRID) stays deferred debt (D6.0-1/D6.0-2). All planning artifacts uncommitted
 (co-driver drives commits). The v6.0 DOM tier remains on branch `anvil/phase-31-dom-transport-feasibility-gate`.
 
-## ▶ Next Up — Phase 34 DONE → discuss/plan Phase 35
+## ▶ Next Up — Phase 35 CONTEXT gathered → plan Phase 35
 
-**Phase 34 COMPLETE** (`anvil-execute-phase 34`, architect-verified `passed`). Deliverables on disk (UNCOMMITTED):
-- `phases/34-.../34-BASELINE.md` — committed-ready loopback-valid baseline; `34-results/` (domgate-results.json,
-  domgate-summary.txt, 5 mirror screenshots); `34-SUMMARY.md` + `34-VERIFICATION.md`.
-- Deterministic byte/count signals variance-gate PASS (cv=0%): article snapshot 33.2KB / 5 `/proxy` upstream / 0
-  redundant; heavy-app snapshot 306.8KB; wire-ratios (dom big-win low-motion; ~5.5× tile on heavy churn).
-  Reconnect PASS. Clipboard-absent "before" recorded. Live bbc/wikipedia labeled qualitative.
-- **Optimization targets (34-BASELINE §6):** (1) snapshot bytes → LOAD/Phase-36 compression; (2) `/proxy`
-  per-subresource overhead + server-cache → ASSET/Phase-35 (connection reuse shown ALREADY saturated via
-  http.DefaultTransport; reconnect-redundant=0 via client Cache-Control → lever re-scoped).
-- Source (uncommitted): `internal/server/{proxy.go,proxy_metrics.go,proxy_metrics_test.go}`,
-  `perf/domgate/{fixtures.go,report.go,measure.go,measure_extra.go,main.go}`, `perf/domgate/corpus/article.html`
-  + `corpus/assets/*`. Non-blocking residuals R34-1/2/3 in `34-SUMMARY.md`.
+**Phase 35 (Asset Proxy Speed, ASSET-03/04/05) CONTEXT GATHERED** (`anvil-discuss-phase 35`, interactive).
+Deliverables on disk (UNCOMMITTED): `phases/35-asset-proxy-speed/35-CONTEXT.md` + `35-DISCUSSION-LOG.md`
+(records ledger-clean; `design_fork:true` witnessed by `G-35-asset05-fork`).
 
-**First step on resume is co-driver-gated:** commit Phase 34, then `anvil-discuss-phase 35` / `anvil-plan-phase 35`
-(Asset Proxy Speed). **Open design forks for discuss-phase 35/37 (NOT 34):** ASSET-05 Service-Worker fork
-(pre-registered REJECT) + CLIP-05 programmatic-selection spike.
+**Decisions locked (all to recommended defaults):**
+- **D-35-1** shared keep-alive `http.Client` on `*Server` + `CheckRedirect` re-applying scheme + `HostIsBlocked`
+  per hop (closes the redirect-SSRF gap, discharges `O-v6.1-ssrf-per-hop`). Pooling win ALREADY banked
+  (baseline §3 — nil-Transport shares `DefaultTransport` pool) → value = SSRF closure + no per-request alloc.
+- **D-35-2** GLOBAL LRU asset cache on `*Server`, key = URL + hash(exact Cookie header): public/no-cookie
+  assets share one key (cross-session warm-cache win, baseline §6), cookie-bearing key per exact set (no
+  cross-user leak); bypass on `Set-Cookie`/`Cache-Control private|no-store`/`Vary`; ETag revalidation; LRU byte-cap.
+- **D-35-3** empty upstream Content-Type = **sniff-and-restrict** (`DetectContentType` on ≤512 B prefix →
+  allowed passive image/font type or 415) — replaces today's relay-empty-CT.
+- **D-35-4** per-origin cookie-header cache TTL ~2-3 s, invalidate on nav + seen `Set-Cookie` (amortize the
+  per-asset `page.Cookies()` CDP round-trip).
+- **D-35-5 / G-35-asset05-fork** ASSET-05 SW-vs-rewrite = **REJECT for v6.1** (control-plane-origin SW widens
+  client surface → deferred INV-10); optimize the in-place URL rewrite.
+- **D-35-6** cookie correctness proven vs a **deterministic cookie-bearing local fixture** (no-leak/bypass/freshness).
+- **D-35-7** `perf/domgate` gains a cross-session warm-cache probe + a cookie-CDP-call counter; scored
+  baseline→after on deterministic loopback-valid counts (NOT latency).
 
-**Ordering (O-v6.1-baseline-gate — DISCHARGED):** baseline landed; Phases 35/36 now score baseline→after.
+**Committed this session (co-driver-directed):** Phase 35 CONTEXT (`35-CONTEXT.md` + `35-DISCUSSION-LOG.md`)
+plus this STATE update. Phase 34 was found **already committed** at `1107fa6` (the prior "uncommitted" note
+was stale — corrected). **NEXT (co-driver-gated):** `anvil-plan-phase 35`.
+
+**Ordering (O-v6.1-baseline-gate — DISCHARGED):** baseline landed; Phases 35/36 score baseline→after.
 Phase 37 (clipboard) independent of 35/36; Phase 38 (robustness + ADDITIVE-ONLY re-verify) closes, soft dep on 37.
 
 ## Shipped Milestones
