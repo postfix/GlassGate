@@ -1,0 +1,1949 @@
+{
+  "startedAt": "2026-07-10T13:09:07Z",
+  "finishedAt": "2026-07-10T13:23:51Z",
+  "config": {
+    "bbc": true,
+    "chromium": "/usr/bin/chromium",
+    "isolation": "shared",
+    "maxSessions": 3,
+    "stormSec": 30,
+    "trials": 5,
+    "warmupSec": 2,
+    "windowSec": 6
+  },
+  "classes": [
+    {
+      "class": "static-doc",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/static-doc.html",
+      "initialSnapshotBytes": 60844,
+      "firstPaintMs": 253,
+      "firstPaintConnectMs": 75.59999999776483,
+      "rebuildConnectMs": 104,
+      "firstPaintCreateMs": 454,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 10,
+      "goProcCpuMs": 30,
+      "serverBrowserRssKb": 754376,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 1,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "static-doc",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/static-doc.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 352,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 541,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 0,
+      "goProcCpuMs": 30,
+      "serverBrowserRssKb": 753072,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "dashboard",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/dashboard.html",
+      "initialSnapshotBytes": 2946,
+      "firstPaintMs": 201,
+      "firstPaintConnectMs": 32.400000002235174,
+      "rebuildConnectMs": 47.400000002235174,
+      "firstPaintCreateMs": 411,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4,
+      "recordsPerSec": 1,
+      "appliedPerSec": 1,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 40,
+      "goProcCpuMs": 30,
+      "serverBrowserRssKb": 746388,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 2,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 6268,
+      "wireBytesDelivered": 6217,
+      "wireBytesPerSec": 1044.6666666666667,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "dashboard",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/dashboard.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 350,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 539,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 100,
+      "goProcCpuMs": 150,
+      "serverBrowserRssKb": 753220,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 112044,
+      "wireBytesDelivered": 112044,
+      "wireBytesPerSec": 18674,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "infinite-scroll",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/infinite-scroll.html",
+      "initialSnapshotBytes": 8420,
+      "firstPaintMs": 201,
+      "firstPaintConnectMs": 41.399999998509884,
+      "rebuildConnectMs": 58.099999997764826,
+      "firstPaintCreateMs": 418,
+      "windowSec": 6,
+      "pageMutationsPerSec": 50,
+      "recordsPerSec": 2.5,
+      "appliedPerSec": 2.5,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 180,
+      "goProcCpuMs": 50,
+      "serverBrowserRssKb": 766760,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 2,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 251325,
+      "wireBytesDelivered": 250074,
+      "wireBytesPerSec": 41887.5,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "infinite-scroll",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/infinite-scroll.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 353,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 577,
+      "windowSec": 6,
+      "pageMutationsPerSec": 50,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 280,
+      "goProcCpuMs": 270,
+      "serverBrowserRssKb": 769156,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 205176,
+      "wireBytesDelivered": 205176,
+      "wireBytesPerSec": 34196,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "heavy-app",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/heavy-app.html",
+      "initialSnapshotBytes": 306789,
+      "firstPaintMs": 217,
+      "firstPaintConnectMs": 92.69999999925494,
+      "rebuildConnectMs": 151,
+      "firstPaintCreateMs": 427,
+      "windowSec": 6,
+      "pageMutationsPerSec": 120,
+      "recordsPerSec": 2,
+      "appliedPerSec": 2,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 1,
+      "serverBrowserCpuMs": 210,
+      "goProcCpuMs": 60,
+      "serverBrowserRssKb": 795608,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 2,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 456605,
+      "wireBytesDelivered": 456554,
+      "wireBytesPerSec": 76100.83333333333,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "heavy-app",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/heavy-app.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 355,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 579,
+      "windowSec": 6,
+      "pageMutationsPerSec": 120,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 120,
+      "goProcCpuMs": 40,
+      "serverBrowserRssKb": 776988,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 83231,
+      "wireBytesDelivered": 83231,
+      "wireBytesPerSec": 13871.833333333334,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "storm",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/storm.html",
+      "initialSnapshotBytes": 25294,
+      "firstPaintMs": 209,
+      "firstPaintConnectMs": 36.5,
+      "rebuildConnectMs": 60.400000002235174,
+      "firstPaintCreateMs": 419,
+      "windowSec": 6,
+      "pageMutationsPerSec": 12033.333333333334,
+      "recordsPerSec": 60.333333333333336,
+      "appliedPerSec": 60.333333333333336,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 3700,
+      "goProcCpuMs": 800,
+      "serverBrowserRssKb": 817704,
+      "clientHeapBytes": 12700000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 2,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 8076679,
+      "wireBytesDelivered": 8076627,
+      "wireBytesPerSec": 1346113.1666666667,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "storm",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/storm.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 353,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 558,
+      "windowSec": 6,
+      "pageMutationsPerSec": 12066.666666666666,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 6870,
+      "goProcCpuMs": 3090,
+      "serverBrowserRssKb": 805236,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 5279266,
+      "wireBytesDelivered": 5279266,
+      "wireBytesPerSec": 879877.6666666666,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "canvas",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/canvas.html",
+      "initialSnapshotBytes": 1230,
+      "firstPaintMs": 209,
+      "firstPaintConnectMs": 24.300000000745058,
+      "rebuildConnectMs": 47.400000002235174,
+      "firstPaintCreateMs": 420,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 550,
+      "goProcCpuMs": 30,
+      "serverBrowserRssKb": 760836,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 1,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "canvas",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/canvas.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 346,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 565,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 4800,
+      "goProcCpuMs": 2580,
+      "serverBrowserRssKb": 780212,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 1921882,
+      "wireBytesDelivered": 1921882,
+      "wireBytesPerSec": 320313.6666666667,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "video",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/video.html",
+      "initialSnapshotBytes": 1465,
+      "firstPaintMs": 204,
+      "firstPaintConnectMs": 128.19999999925494,
+      "rebuildConnectMs": -19.800000000745058,
+      "firstPaintCreateMs": 446,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 300,
+      "goProcCpuMs": 20,
+      "serverBrowserRssKb": 753340,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 1,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "video",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/video.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 351,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 578,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 2210,
+      "goProcCpuMs": 1110,
+      "serverBrowserRssKb": 763872,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 126724,
+      "wireBytesDelivered": 126724,
+      "wireBytesPerSec": 21120.666666666668,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "anti-instrument",
+      "transport": "dom",
+      "url": "http://127.0.0.1:43055/anti-instrument.html",
+      "initialSnapshotBytes": 1627,
+      "firstPaintMs": 206,
+      "firstPaintConnectMs": 27,
+      "rebuildConnectMs": 48.600000001490116,
+      "firstPaintCreateMs": 409,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4,
+      "recordsPerSec": 4,
+      "appliedPerSec": 4,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 110,
+      "goProcCpuMs": 40,
+      "serverBrowserRssKb": 754500,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 2,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 13586,
+      "wireBytesDelivered": 13535,
+      "wireBytesPerSec": 2264.3333333333335,
+      "notes": [
+        "dom: no /proxy waterfall stats (no absolute subresources routed through /proxy this session)"
+      ]
+    },
+    {
+      "class": "anti-instrument",
+      "transport": "tile",
+      "url": "http://127.0.0.1:43055/anti-instrument.html",
+      "initialSnapshotBytes": 0,
+      "firstPaintMs": 357,
+      "firstPaintConnectMs": 0,
+      "rebuildConnectMs": 0,
+      "firstPaintCreateMs": 610,
+      "windowSec": 6,
+      "pageMutationsPerSec": 4,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 0,
+      "serverBrowserCpuMs": 440,
+      "goProcCpuMs": 550,
+      "serverBrowserRssKb": 765888,
+      "clientHeapBytes": 10000000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 0,
+      "proxyRequests": 0,
+      "proxyUpstreamFetches": 0,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 0,
+      "proxyConnReused": 0,
+      "proxyTlsHandshakes": 0,
+      "proxyBytesRelayed": 0,
+      "wireBytesProduced": 243778,
+      "wireBytesDelivered": 243778,
+      "wireBytesPerSec": 40629.666666666664,
+      "notes": [
+        "pixel baseline: recs/s + longtask are DOM-only; wireBytes = server BytesSentTotal delta; initSnap n/a"
+      ]
+    },
+    {
+      "class": "wikipedia-live",
+      "transport": "dom",
+      "url": "https://en.wikipedia.org/wiki/Cat",
+      "initialSnapshotBytes": 3589684,
+      "firstPaintMs": 1746,
+      "firstPaintConnectMs": 1689.300000000745,
+      "rebuildConnectMs": 1823.6000000014901,
+      "firstPaintCreateMs": 1979,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 2,
+      "serverBrowserCpuMs": 10,
+      "goProcCpuMs": 30,
+      "serverBrowserRssKb": 929656,
+      "clientHeapBytes": 23100000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 1,
+      "proxyRequests": 59,
+      "proxyUpstreamFetches": 59,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 2,
+      "proxyConnReused": 57,
+      "proxyTlsHandshakes": 6,
+      "proxyBytesRelayed": 877220,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "LIVE/qualitative: network-dependent, NOT variance-bound"
+      ]
+    },
+    {
+      "class": "bbc-live",
+      "transport": "dom",
+      "url": "https://www.bbc.com",
+      "initialSnapshotBytes": 761148,
+      "firstPaintMs": 3197,
+      "firstPaintConnectMs": 2903.300000000745,
+      "rebuildConnectMs": 3062,
+      "firstPaintCreateMs": 3401,
+      "windowSec": 6,
+      "pageMutationsPerSec": 0,
+      "recordsPerSec": 0,
+      "appliedPerSec": 0,
+      "serverLongTaskMs": 0,
+      "serverLongTasks": 8,
+      "serverBrowserCpuMs": 540,
+      "goProcCpuMs": 30,
+      "serverBrowserRssKb": 973372,
+      "clientHeapBytes": 11200000,
+      "addEventErrors": 0,
+      "driftDrops": 0,
+      "snapshots": 1,
+      "proxyRequests": 71,
+      "proxyUpstreamFetches": 71,
+      "proxyRedundantFetches": 0,
+      "proxyConnDials": 4,
+      "proxyConnReused": 67,
+      "proxyTlsHandshakes": 8,
+      "proxyBytesRelayed": 2636498,
+      "wireBytesProduced": 0,
+      "wireBytesDelivered": 0,
+      "wireBytesPerSec": 0,
+      "notes": [
+        "LIVE/qualitative: network-dependent, NOT variance-bound"
+      ]
+    }
+  ],
+  "interactions": [
+    {
+      "transport": "dom",
+      "clickRoundTripMs": 102,
+      "clickEchoCorrect": true,
+      "typeReturnMs": 308,
+      "typeEchoCorrect": true,
+      "typedText": "echo: hello",
+      "mirroredText": "echo: hello"
+    },
+    {
+      "transport": "tile",
+      "clickRoundTripMs": 103,
+      "clickEchoCorrect": true,
+      "typeReturnMs": 206,
+      "typeEchoCorrect": true,
+      "typedText": "echo: hello",
+      "mirroredText": "echo: hello",
+      "notes": [
+        "pixel: click verified via SERVER DOM (no client mirror to inspect)",
+        "pixel: echo verified via SERVER DOM"
+      ]
+    }
+  ],
+  "ime": {
+    "sent": "你好世界",
+    "mirrored": "echo: 你好世界",
+    "correct": true,
+    "commitReturnMs": 112,
+    "notes": [
+      "client-side IME composition forwarding NOT implemented in the POC client; insert_text drives the return-path probe (Phase-32 client work)"
+    ]
+  },
+  "storms": [
+    {
+      "transport": "dom",
+      "durationSec": 30,
+      "samples": [
+        {
+          "tSec": 0.001415933,
+          "produced": 123,
+          "applied": 123,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 808792,
+          "snapshots": 1
+        },
+        {
+          "tSec": 1.002846047,
+          "produced": 183,
+          "applied": 183,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 811704,
+          "snapshots": 1
+        },
+        {
+          "tSec": 2.002125842,
+          "produced": 243,
+          "applied": 243,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 811644,
+          "snapshots": 1
+        },
+        {
+          "tSec": 3.001889648,
+          "produced": 301,
+          "applied": 301,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 812164,
+          "snapshots": 2
+        },
+        {
+          "tSec": 4.0022683,
+          "produced": 361,
+          "applied": 361,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 811856,
+          "snapshots": 2
+        },
+        {
+          "tSec": 5.002126428,
+          "produced": 421,
+          "applied": 421,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 811880,
+          "snapshots": 2
+        },
+        {
+          "tSec": 6.00132414,
+          "produced": 481,
+          "applied": 481,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 811772,
+          "snapshots": 2
+        },
+        {
+          "tSec": 7.00153789,
+          "produced": 541,
+          "applied": 541,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 812120,
+          "snapshots": 2
+        },
+        {
+          "tSec": 8.002187877,
+          "produced": 602,
+          "applied": 602,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 812800,
+          "snapshots": 3
+        },
+        {
+          "tSec": 9.001908318,
+          "produced": 662,
+          "applied": 662,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813228,
+          "snapshots": 3
+        },
+        {
+          "tSec": 10.002004795,
+          "produced": 722,
+          "applied": 722,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813104,
+          "snapshots": 3
+        },
+        {
+          "tSec": 11.002163331,
+          "produced": 782,
+          "applied": 782,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 812936,
+          "snapshots": 3
+        },
+        {
+          "tSec": 12.002077898,
+          "produced": 842,
+          "applied": 842,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813036,
+          "snapshots": 3
+        },
+        {
+          "tSec": 13.001036579,
+          "produced": 903,
+          "applied": 903,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813016,
+          "snapshots": 4
+        },
+        {
+          "tSec": 14.00148487,
+          "produced": 963,
+          "applied": 963,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813172,
+          "snapshots": 4
+        },
+        {
+          "tSec": 15.001964093,
+          "produced": 1023,
+          "applied": 1023,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813324,
+          "snapshots": 4
+        },
+        {
+          "tSec": 16.001993123,
+          "produced": 1083,
+          "applied": 1083,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813600,
+          "snapshots": 4
+        },
+        {
+          "tSec": 17.002049408,
+          "produced": 1143,
+          "applied": 1143,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813804,
+          "snapshots": 4
+        },
+        {
+          "tSec": 18.001337577,
+          "produced": 1201,
+          "applied": 1201,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 813828,
+          "snapshots": 5
+        },
+        {
+          "tSec": 19.001884347,
+          "produced": 1261,
+          "applied": 1261,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814528,
+          "snapshots": 5
+        },
+        {
+          "tSec": 20.001759819,
+          "produced": 1321,
+          "applied": 1321,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814740,
+          "snapshots": 5
+        },
+        {
+          "tSec": 21.007431876,
+          "produced": 1382,
+          "applied": 1382,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814784,
+          "snapshots": 5
+        },
+        {
+          "tSec": 22.008210802,
+          "produced": 1441,
+          "applied": 1441,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814568,
+          "snapshots": 5
+        },
+        {
+          "tSec": 23.001490544,
+          "produced": 1502,
+          "applied": 1502,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814636,
+          "snapshots": 6
+        },
+        {
+          "tSec": 24.001930729,
+          "produced": 1562,
+          "applied": 1562,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814832,
+          "snapshots": 6
+        },
+        {
+          "tSec": 25.007348241,
+          "produced": 1622,
+          "applied": 1622,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814976,
+          "snapshots": 6
+        },
+        {
+          "tSec": 26.001808346,
+          "produced": 1682,
+          "applied": 1682,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 814648,
+          "snapshots": 6
+        },
+        {
+          "tSec": 27.001468643,
+          "produced": 1742,
+          "applied": 1742,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 815292,
+          "snapshots": 6
+        },
+        {
+          "tSec": 28.006602813,
+          "produced": 1803,
+          "applied": 1803,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 815444,
+          "snapshots": 7
+        },
+        {
+          "tSec": 29.006125945,
+          "produced": 1863,
+          "applied": 1863,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 815172,
+          "snapshots": 7
+        },
+        {
+          "tSec": 30.007265662,
+          "produced": 1923,
+          "applied": 1923,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 815476,
+          "snapshots": 7
+        }
+      ],
+      "producedRatePerSec": 59.988302822843885,
+      "deliveredRatePerSec": 59.988302822843885,
+      "backlogSlopePerSec": 0,
+      "finalBacklog": 0,
+      "serverLongTaskMs": 0,
+      "verdict": "steady"
+    },
+    {
+      "transport": "tile",
+      "durationSec": 30,
+      "samples": [
+        {
+          "tSec": 0.001364852,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 796476,
+          "snapshots": 0
+        },
+        {
+          "tSec": 1.001284786,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 797224,
+          "snapshots": 0
+        },
+        {
+          "tSec": 2.002572562,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 804336,
+          "snapshots": 0
+        },
+        {
+          "tSec": 3.001551132,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 803352,
+          "snapshots": 0
+        },
+        {
+          "tSec": 4.001446855,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 804384,
+          "snapshots": 0
+        },
+        {
+          "tSec": 5.001953291,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 797416,
+          "snapshots": 0
+        },
+        {
+          "tSec": 6.001559155,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801036,
+          "snapshots": 0
+        },
+        {
+          "tSec": 7.001779829,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800736,
+          "snapshots": 0
+        },
+        {
+          "tSec": 8.001434354,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801768,
+          "snapshots": 0
+        },
+        {
+          "tSec": 9.002715554,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801784,
+          "snapshots": 0
+        },
+        {
+          "tSec": 10.002116306,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801792,
+          "snapshots": 0
+        },
+        {
+          "tSec": 11.002092947,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 804676,
+          "snapshots": 0
+        },
+        {
+          "tSec": 12.001646825,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801388,
+          "snapshots": 0
+        },
+        {
+          "tSec": 13.002145618,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801580,
+          "snapshots": 0
+        },
+        {
+          "tSec": 14.001867579,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801660,
+          "snapshots": 0
+        },
+        {
+          "tSec": 15.003359873,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801592,
+          "snapshots": 0
+        },
+        {
+          "tSec": 16.002922659,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 804936,
+          "snapshots": 0
+        },
+        {
+          "tSec": 17.001920827,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801568,
+          "snapshots": 0
+        },
+        {
+          "tSec": 18.003324502,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 798296,
+          "snapshots": 0
+        },
+        {
+          "tSec": 19.002416175,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801260,
+          "snapshots": 0
+        },
+        {
+          "tSec": 20.001866682,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802000,
+          "snapshots": 0
+        },
+        {
+          "tSec": 21.003258931,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801960,
+          "snapshots": 0
+        },
+        {
+          "tSec": 22.002089805,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801952,
+          "snapshots": 0
+        },
+        {
+          "tSec": 23.001718139,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 801948,
+          "snapshots": 0
+        },
+        {
+          "tSec": 24.002425609,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 805584,
+          "snapshots": 0
+        },
+        {
+          "tSec": 25.002554566,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802000,
+          "snapshots": 0
+        },
+        {
+          "tSec": 26.001076786,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 799664,
+          "snapshots": 0
+        },
+        {
+          "tSec": 27.001543353,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 800840,
+          "snapshots": 0
+        },
+        {
+          "tSec": 28.004123472,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802784,
+          "snapshots": 0
+        },
+        {
+          "tSec": 29.001952126,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802800,
+          "snapshots": 0
+        },
+        {
+          "tSec": 30.00209695,
+          "produced": 0,
+          "applied": 0,
+          "backlog": 0,
+          "longTaskMs": 0,
+          "rssKb": 802740,
+          "snapshots": 0
+        }
+      ],
+      "producedRatePerSec": 0,
+      "deliveredRatePerSec": 0,
+      "backlogSlopePerSec": 0,
+      "finalBacklog": 0,
+      "serverLongTaskMs": 0,
+      "verdict": "n/a (pixel: latest-wins frames are self-correcting; no ordered mutation log)"
+    }
+  ],
+  "memory": [
+    {
+      "transport": "dom",
+      "rssByN": {
+        "1": 778100,
+        "2": 975804,
+        "3": 1163972
+      },
+      "clientHeapByN": {
+        "1": 10000000,
+        "2": 20000000,
+        "3": 30000000
+      },
+      "perSessionKb": 192936
+    },
+    {
+      "transport": "tile",
+      "rssByN": {
+        "1": 778988,
+        "2": 958100,
+        "3": 1131852
+      },
+      "clientHeapByN": {
+        "1": 10000000,
+        "2": 20000000,
+        "3": 30000000
+      },
+      "perSessionKb": 176432
+    }
+  ],
+  "robustness": [
+    {
+      "page": "anti-instrument.html",
+      "appliedMutations": 30,
+      "serverMutations": 28,
+      "snapshots": 2,
+      "addEventErrors": 0,
+      "verdict": "captured",
+      "notes": [
+        "REL-01 periodic re-snapshot fired (self-heal available)"
+      ]
+    },
+    {
+      "page": "heavy-app.html",
+      "appliedMutations": 16,
+      "serverMutations": 3240,
+      "snapshots": 2,
+      "addEventErrors": 0,
+      "verdict": "captured",
+      "notes": [
+        "REL-01 periodic re-snapshot fired (self-heal available)"
+      ]
+    }
+  ],
+  "baseline": [
+    {
+      "class": "static-doc",
+      "dom": {
+        "firstPaintConnectMs": {
+          "p50": 46.900000002235174,
+          "p95": 98.67999999970196,
+          "min": 41.600000001490116,
+          "max": 111.5,
+          "cvPct": 45.531253966364034,
+          "n": 5,
+          "varianceOk": false
+        },
+        "serverBrowserCpuMs": {
+          "p50": 10,
+          "p95": 10,
+          "min": 10,
+          "max": 10,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "wireBytesProduced": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 60844,
+          "p95": 60844,
+          "min": 60844,
+          "max": 60844,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      },
+      "tile": {
+        "firstPaintConnectMs": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 10,
+          "p95": 10,
+          "min": 10,
+          "max": 10,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "wireBytesProduced": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      }
+    },
+    {
+      "class": "dashboard",
+      "dom": {
+        "firstPaintConnectMs": {
+          "p50": 27.899999998509884,
+          "p95": 32.16000000014901,
+          "min": 26,
+          "max": 32.30000000074506,
+          "cvPct": 8.96914667392832,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 40,
+          "p95": 57.99999999999999,
+          "min": 20,
+          "max": 60,
+          "cvPct": 31.586902765289523,
+          "n": 5,
+          "varianceOk": false
+        },
+        "wireBytesProduced": {
+          "p50": 6270,
+          "p95": 6270.8,
+          "min": 6267,
+          "max": 6271,
+          "cvPct": 0.02669197723828603,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 2946,
+          "p95": 2946,
+          "min": 2946,
+          "max": 2946,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      },
+      "tile": {
+        "firstPaintConnectMs": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 90,
+          "p95": 100,
+          "min": 80,
+          "max": 100,
+          "cvPct": 8.134037797334654,
+          "n": 5,
+          "varianceOk": true
+        },
+        "wireBytesProduced": {
+          "p50": 110532,
+          "p95": 111218.6,
+          "min": 109919,
+          "max": 111273,
+          "cvPct": 0.42477802241284585,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      }
+    },
+    {
+      "class": "article",
+      "dom": {
+        "firstPaintConnectMs": {
+          "p50": 54.899999998509884,
+          "p95": 95.70000000223516,
+          "min": 54.5,
+          "max": 104.70000000298023,
+          "cvPct": 29.826980497934073,
+          "n": 5,
+          "varianceOk": false
+        },
+        "serverBrowserCpuMs": {
+          "p50": 10,
+          "p95": 10,
+          "min": 0,
+          "max": 10,
+          "cvPct": 81.6496580927726,
+          "n": 5,
+          "varianceOk": false
+        },
+        "wireBytesProduced": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 33209,
+          "p95": 33209,
+          "min": 33209,
+          "max": 33209,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 5,
+          "p95": 5,
+          "min": 5,
+          "max": 5,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      },
+      "tile": {
+        "firstPaintConnectMs": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 0,
+          "p95": 7.999999999999998,
+          "min": 0,
+          "max": 10,
+          "cvPct": 200,
+          "n": 5,
+          "varianceOk": false
+        },
+        "wireBytesProduced": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      }
+    },
+    {
+      "class": "infinite-scroll",
+      "dom": {
+        "firstPaintConnectMs": {
+          "p50": 41.69999999925494,
+          "p95": 45.24000000134111,
+          "min": 38.30000000074506,
+          "max": 46.100000001490116,
+          "cvPct": 5.950426891423354,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 170,
+          "p95": 180,
+          "min": 170,
+          "max": 180,
+          "cvPct": 2.815505451474917,
+          "n": 5,
+          "varianceOk": true
+        },
+        "wireBytesProduced": {
+          "p50": 251325,
+          "p95": 251325,
+          "min": 251325,
+          "max": 251325,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 8420,
+          "p95": 8420,
+          "min": 8420,
+          "max": 8420,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      },
+      "tile": {
+        "firstPaintConnectMs": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 280,
+          "p95": 280,
+          "min": 270,
+          "max": 280,
+          "cvPct": 1.4388489208633093,
+          "n": 5,
+          "varianceOk": true
+        },
+        "wireBytesProduced": {
+          "p50": 198270,
+          "p95": 200602.2,
+          "min": 195738,
+          "max": 200733,
+          "cvPct": 0.8771605090062038,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      }
+    },
+    {
+      "class": "heavy-app",
+      "dom": {
+        "firstPaintConnectMs": {
+          "p50": 94.30000000074506,
+          "p95": 142.22000000104308,
+          "min": 86.59999999776483,
+          "max": 153.10000000149012,
+          "cvPct": 22.994275148035708,
+          "n": 5,
+          "varianceOk": false
+        },
+        "serverBrowserCpuMs": {
+          "p50": 230,
+          "p95": 290,
+          "min": 210,
+          "max": 300,
+          "cvPct": 12.592042209620669,
+          "n": 5,
+          "varianceOk": false
+        },
+        "wireBytesProduced": {
+          "p50": 456621,
+          "p95": 456628.8,
+          "min": 456563,
+          "max": 456629,
+          "cvPct": 0.0054100763648210455,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 306802,
+          "p95": 306805.60000000003,
+          "min": 306797,
+          "max": 306806,
+          "cvPct": 0.0009886344214250949,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      },
+      "tile": {
+        "firstPaintConnectMs": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "serverBrowserCpuMs": {
+          "p50": 100,
+          "p95": 110,
+          "min": 100,
+          "max": 110,
+          "cvPct": 4.710557197659957,
+          "n": 5,
+          "varianceOk": true
+        },
+        "wireBytesProduced": {
+          "p50": 83409,
+          "p95": 84460.2,
+          "min": 83207,
+          "max": 84468,
+          "cvPct": 0.6656174344298263,
+          "n": 5,
+          "varianceOk": true
+        },
+        "initialSnapshotBytes": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyUpstreamFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        },
+        "proxyRedundantFetches": {
+          "p50": 0,
+          "p95": 0,
+          "min": 0,
+          "max": 0,
+          "cvPct": 0,
+          "n": 5,
+          "varianceOk": true
+        }
+      }
+    }
+  ],
+  "reconnects": [
+    {
+      "transport": "dom",
+      "outcome": "pass",
+      "blank": false,
+      "reSnapshots": 1,
+      "reconnectRedundantFetches": 0,
+      "addEventErrors": 0,
+      "notes": [
+        "grace=30s production default (real reconnect scenario); harness steady-state default 0 would tear the session down on the reload WS drop",
+        "preReloadSnapshots=1 postReconnectSnapshots=1 (reload resets client __ggDomStats)"
+      ]
+    },
+    {
+      "transport": "tile",
+      "outcome": "pass",
+      "blank": false,
+      "reSnapshots": 0,
+      "reconnectRedundantFetches": 0,
+      "addEventErrors": 0,
+      "notes": [
+        "grace=30s production default (real reconnect scenario); harness steady-state default 0 would tear the session down on the reload WS drop",
+        "preReloadSnapshots=0 postReconnectSnapshots=0 (reload resets client __ggDomStats)",
+        "tile: reSnapshots/addEventErrors are dom-only; outcome = frame re-delivered after reconnect"
+      ]
+    }
+  ],
+  "clipboardBefore": {
+    "copyOutWorks": false,
+    "pasteInWorks": false,
+    "method": "structural",
+    "notes": [
+      "structural: caps.clipboard=false (client __ggClipboard.enabled=false) in dom/shared mode",
+      "structural: __ggDomClient exposes no copy/paste/writeText method",
+      "behavioral: navigator.clipboard.readText() unavailable/permission-blocked in headless; structural assertion stands"
+    ]
+  }
+}

@@ -3,7 +3,9 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 )
 
 // fixtureServer serves the local corpus over an ephemeral loopback port. The
@@ -19,7 +21,27 @@ func startFixtureServer(dir string) (*fixtureServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	ts := httptest.NewServer(http.FileServer(http.Dir(abs)))
+	fs := http.FileServer(http.Dir(abs))
+	// article.html carries the literal placeholder %ASSET_BASE%, substituted at
+	// request time with this server's own absolute loopback authority so the
+	// referenced subresources are ABSOLUTE http URLs — the only kind the DOM
+	// producer rewrites to /proxy (internal/dom.rewriteAssetURLs). Every other
+	// path is served verbatim by the FileServer.
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimPrefix(r.URL.Path, "/") == "article.html" {
+			raw, err := os.ReadFile(filepath.Join(abs, "article.html"))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			out := strings.ReplaceAll(string(raw), "%ASSET_BASE%", "http://"+r.Host)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(out))
+			return
+		}
+		fs.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(handler)
 	return &fixtureServer{ts: ts}, nil
 }
 

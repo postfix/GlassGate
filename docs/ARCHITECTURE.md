@@ -187,6 +187,45 @@ quality-at-matched-bytes, PSNR 56.75 dB, ~8 ms/frame jitter — `docs/benches.md
 Tile capture is near-lossless (PNG / ~q95 JPEG) so the ≤256-colour lossless-PNG
 path keeps text crisp. See also `docs/best-practices.md`.
 
+## Experimental DOM Transport (v6.0 — feasibility POC, branch-only)
+
+> **Status: CONCLUDED AS A FEASIBILITY POC (2026-07-10), `HYBRID-ONLY`. Branch-only — NOT on `main`.**
+> This tier exists on `anvil/phase-31-dom-transport-feasibility-gate` and is **not merged**; the default,
+> shipped product streams pixels (ws-binary / tile / WebRTC). It is operator-opt-in via `--transport dom`.
+
+Instead of streaming rendered pixels, the DOM transport serializes the server-rendered DOM into inert,
+script-free HTML/CSS and streams incremental mutations to the thin client, which reconstructs a live-looking
+DOM in a **sandboxed iframe** (no `allow-scripts` — target-site JS never runs client-side; invariant UI-02).
+It is **additive** and coexists with the pixel paths on the existing single-writer WS + `caps` negotiation:
+
+- **Producer** (`internal/dom`): injects pinned `@rrweb/record` (2.1.0) into the server page via
+  `EvalOnNewDocument` + `page.Expose` (the v5.0 clipboard-hook mechanism), TOP-frame only, and forwards
+  `FullSnapshot` + `IncrementalSnapshot` events onto the session mailbox.
+- **Negotiation / wire**: `caps.Dom` advertisement + a `case "dom"` fork in `handleWS` (in place of the CDP
+  screencast) + `dom_snapshot` (initial, binary) / `dom_mutation` (incremental, JSON) messages; every pixel
+  transport path is byte-for-byte unchanged.
+- **Client** (`web/dom-client.js`): rebuilds via rrweb `rebuildIntoSandboxedIframe` + live-mode `addEvent`;
+  input reuses the unchanged mouse/keyboard/wheel path (raw-coord server hit-test) with capture-phase
+  suppression of all native interaction inside the reconstruction (INPUT-02); client-side IME composition
+  capture (`compositionend` → `insert_text`).
+- **Asset proxy** (`GET /proxy/{session_id}?u=<abs-url>`): reconstructed-DOM subresource URLs are rewritten
+  server-side to this per-session route, so the client fetches images/fonts/CSS **through** GlassGate (never
+  the target origin). Browser-mediated inside the `hijack.go` SSRF guard + a bare-Go `HostIsBlocked` +
+  scheme-allow-list + size-cap fallback + a passive-media MIME allow-list on the way back.
+- **Reliability** (REL-01): a periodic full re-snapshot self-heals silent mailbox drops (the tile WIRE-05
+  discipline), validated against a CDP `DOMSnapshot` drift oracle. The gate proved this **sufficient** — no
+  dedicated ordered channel needed (rrweb coalesces mutations to ~1 event/frame; the mailbox never overflows).
+
+**Feasibility verdict (`31-DECISION.md`, pre-registered-rubric-scored):** a measured **win** for low-motion
+document / text / dashboard / form content (crisp selectable text, find-in-page, tiny bandwidth, correct
+sub-300 ms interaction incl. CJK/IME); works-but-heavy for articles / infinite-scroll; **structural walls**
+at `<canvas>`/WebGL / `<video>` / heavy-churn frameworks that mandate pixel-fallback.
+
+**Deferred (accepted debt, prerequisite to any `main` merge — `MILESTONE-AUDIT.md` D6.0-1/D6.0-2):** the
+automatic pixel-fallback for DOM-unfaithful content + `caps` coexistence, the full v1–v5 invariant
+re-verification with the DOM tier present, and the reconstruction-attack-surface security review (the tier's
+isolation is a weaker boundary than opaque pixels — re-injected markup vs frames — enumerated, not yet closed).
+
 ## Stack
 
 Go 1.26 · `go-rod/rod v0.116.2` · `coder/websocket v1.8.15` · `pion/webrtc/v4 v4.2.16`

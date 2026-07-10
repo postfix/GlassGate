@@ -10,13 +10,15 @@
 // warm-up trim.
 //
 // Run from the repo root:
-//   go run ./perf/domgate -out .planning/phases/31-dom-transport-feasibility-gate/31-results
+//
+//	go run ./perf/domgate -out .planning/phases/31-dom-transport-feasibility-gate/31-results
 package main
 
 import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,6 +39,8 @@ func main() {
 	stormSec := flag.Float64("storm", 30.0, "P2 storm measurement seconds")
 	maxSessions := flag.Int("sessions", 3, "max concurrent sessions for the memory×N probe")
 	wikipedia := flag.Bool("wikipedia", true, "also attempt a live public baseline (Wikipedia) for acceptance evidence")
+	trials := flag.Int("trials", 5, "N trials per baseline class × transport for p50/p95 variance (MEAS-03)")
+	bbc := flag.Bool("bbc", true, "also run a live qualitative bbc.com arm (network-dependent, excluded from the baseline/variance gate)")
 	flag.Parse()
 
 	if _, err := os.Stat(*chromium); err != nil {
@@ -86,18 +90,19 @@ func main() {
 		Config: map[string]any{
 			"chromium": *chromium, "warmupSec": *warmupSec, "windowSec": *windowSec,
 			"stormSec": *stormSec, "maxSessions": *maxSessions, "isolation": "shared",
+			"trials": *trials, "bbc": *bbc,
 		},
 	}
 
 	// The corpus (win→loss + the two adversarial pages + interaction/IME).
 	classes := []struct{ name, file string }{
-		{"static-doc", "static-doc.html"},       // baseline WIN
-		{"dashboard", "dashboard.html"},          // low-motion WIN/neutral
+		{"static-doc", "static-doc.html"},           // baseline WIN
+		{"dashboard", "dashboard.html"},             // low-motion WIN/neutral
 		{"infinite-scroll", "infinite-scroll.html"}, // moderate
-		{"heavy-app", "heavy-app.html"},          // very-heavy framework (adversarial #2)
-		{"storm", "storm.html"},                  // mutation storm LOSS (P1)
-		{"canvas", "canvas.html"},                // structural wall
-		{"video", "video.html"},                  // structural wall
+		{"heavy-app", "heavy-app.html"},             // very-heavy framework (adversarial #2)
+		{"storm", "storm.html"},                     // mutation storm LOSS (P1)
+		{"canvas", "canvas.html"},                   // structural wall
+		{"video", "video.html"},                     // structural wall
 		{"anti-instrument", "anti-instrument.html"}, // adversarial #1
 	}
 
@@ -113,6 +118,31 @@ func main() {
 				shot(br, *chromium, url, filepath.Join(*outDir, "mirror-"+c.name+".png"))
 			}
 		}
+	}
+
+	// Phase-34 MEAS-03 baseline: N-trial p50/p95 variance for the GO/HYBRID
+	// classes only, dom vs tile. Deterministic byte/count signals are
+	// exact-by-construction (Min==Max → VarianceOK); latency/CPU carry the real
+	// CV. The single-shot full-corpus Classes sweep above is kept UNCHANGED.
+	baselineClasses := []struct{ name, file string }{
+		{"static-doc", "static-doc.html"},
+		{"dashboard", "dashboard.html"},
+		{"article", "article.html"},
+		{"infinite-scroll", "infinite-scroll.html"},
+		{"heavy-app", "heavy-app.html"},
+	}
+	for _, bc := range baselineClasses {
+		url := fx.url(bc.file)
+		bl := BaselineClass{Class: bc.name}
+		var domRuns, tileRuns []ClassResult
+		for t := range *trials {
+			fmt.Printf("== baseline %-16s trial %d/%d ==\n", bc.name, t+1, *trials)
+			domRuns = append(domRuns, measureClass(*chromium, br, bc.name, url, "dom", warmup, window))
+			tileRuns = append(tileRuns, measureClass(*chromium, br, bc.name, url, "tile", warmup, window))
+		}
+		bl.Dom = aggregateSignals(domRuns)
+		bl.Tile = aggregateSignals(tileRuns)
+		report.Baseline = append(report.Baseline, bl)
 	}
 
 	// Interaction (INPUT-01 round-trip + latency + echo) on the interactive fixture.
@@ -156,6 +186,21 @@ func main() {
 			p, rr.Verdict, rr.AppliedMutations, rr.Snapshots, rr.AddEventErrors, rr.Notes)
 	}
 
+	// Reconnect re-render outcome (F-32, D-34-4) on the article fixture, dom + tile.
+	for _, transport := range []string{"dom", "tile"} {
+		fmt.Printf("== reconnect %-4s (article) ==\n", transport)
+		rc := measureReconnect(*chromium, br, fx.url("article.html"), transport)
+		report.Reconnects = append(report.Reconnects, rc)
+		fmt.Printf("   outcome=%s blank=%v reSnapshots=%d reconnectRedundant=%d addEventErrors=%d %v\n",
+			rc.Outcome, rc.Blank, rc.ReSnapshots, rc.ReconnectRedundantFetches, rc.AddEventErrors, rc.Notes)
+	}
+
+	// Clipboard-absent "before" (D-34-4) on the article fixture (dom).
+	report.ClipboardBefore = measureClipboardAbsent(*chromium, br, fx.url("article.html"))
+	fmt.Printf("== clipboard-before: copyOut=%v pasteIn=%v method=%s %v\n",
+		report.ClipboardBefore.CopyOutWorks, report.ClipboardBefore.PasteInWorks,
+		report.ClipboardBefore.Method, report.ClipboardBefore.Notes)
+
 	// Live public baseline (network-dependent) for the acceptance evidence.
 	if *wikipedia {
 		fmt.Printf("== live baseline: Wikipedia (dom) ==\n")
@@ -163,6 +208,16 @@ func main() {
 		report.Classes = append(report.Classes, wr)
 		printClass(wr)
 		shot(br, *chromium, "https://en.wikipedia.org/wiki/Cat", filepath.Join(*outDir, "mirror-wikipedia.png"))
+	}
+
+	// Live qualitative baseline: bbc.com (dom) — network-dependent, NOT
+	// variance-bound (labeled by measureClass, excluded from Report.Baseline).
+	if *bbc {
+		fmt.Printf("== live qualitative: bbc.com (dom) ==\n")
+		bbcRes := measureClass(*chromium, br, "bbc-live", "https://www.bbc.com", "dom", warmup, window)
+		report.Classes = append(report.Classes, bbcRes)
+		printClass(bbcRes)
+		shot(br, *chromium, "https://www.bbc.com", filepath.Join(*outDir, "mirror-bbc.png"))
 	}
 
 	report.FinishedAt = time.Now().UTC().Format(time.RFC3339)
@@ -226,4 +281,77 @@ func sortedKeys(m map[int]uint64) []int {
 	}
 	sort.Ints(ks)
 	return ks
+}
+
+// percentiles summarizes a per-trial signal: p50/p95 (linear interpolation),
+// min/max, CVPct (100·stddev/mean), and VarianceOK (CVPct<10 OR integer-exact
+// Min==Max). N==0 → zero value.
+func percentiles(xs []float64) Percentile {
+	p := Percentile{N: len(xs)}
+	if len(xs) == 0 {
+		return p
+	}
+	s := append([]float64(nil), xs...)
+	sort.Float64s(s)
+	p.Min, p.Max = s[0], s[len(s)-1]
+	p.P50 = pctl(s, 0.50)
+	p.P95 = pctl(s, 0.95)
+	var sum float64
+	for _, v := range s {
+		sum += v
+	}
+	mean := sum / float64(len(s))
+	var ss float64
+	for _, v := range s {
+		d := v - mean
+		ss += d * d
+	}
+	std := math.Sqrt(ss / float64(len(s)))
+	if mean != 0 {
+		p.CVPct = 100 * std / mean
+	}
+	p.VarianceOK = p.CVPct < 10 || p.Min == p.Max
+	return p
+}
+
+// pctl returns the q-quantile (0..1) of a sorted slice by linear interpolation.
+func pctl(sorted []float64, q float64) float64 {
+	n := len(sorted)
+	if n == 0 {
+		return 0
+	}
+	if n == 1 {
+		return sorted[0]
+	}
+	idx := q * float64(n-1)
+	lo := int(math.Floor(idx))
+	hi := int(math.Ceil(idx))
+	if lo == hi {
+		return sorted[lo]
+	}
+	return sorted[lo]*(float64(hi)-idx) + sorted[hi]*(idx-float64(lo))
+}
+
+// aggregateSignals reduces N per-trial ClassResults to a SignalStats, skipping
+// error trials. Byte/count signals are exact-by-construction; latency/CPU carry
+// the real CV.
+func aggregateSignals(runs []ClassResult) SignalStats {
+	pick := func(f func(ClassResult) float64) Percentile {
+		xs := make([]float64, 0, len(runs))
+		for _, r := range runs {
+			if r.Error != "" {
+				continue
+			}
+			xs = append(xs, f(r))
+		}
+		return percentiles(xs)
+	}
+	return SignalStats{
+		FirstPaintConnectMs:   pick(func(r ClassResult) float64 { return r.FirstPaintConnectMs }),
+		ServerBrowserCPUMs:    pick(func(r ClassResult) float64 { return r.ServerBrowserCPUMs }),
+		WireBytesProduced:     pick(func(r ClassResult) float64 { return float64(r.WireBytesProduced) }),
+		InitialSnapshotBytes:  pick(func(r ClassResult) float64 { return float64(r.InitialSnapshotBytes) }),
+		ProxyUpstreamFetches:  pick(func(r ClassResult) float64 { return float64(r.ProxyUpstreamFetches) }),
+		ProxyRedundantFetches: pick(func(r ClassResult) float64 { return float64(r.ProxyRedundantFetches) }),
+	}
 }

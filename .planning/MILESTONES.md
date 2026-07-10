@@ -263,3 +263,76 @@ DLP seam). No HIGH. DLP/content policy explicitly a future milestone.
 1. **S30-1 (future DLP milestone)** — copy-out pastejacking residual; mitigation home = DLP/content-policy
    milestone (changes the transparent contract). Logged direction+size is the attachment seam.
 2. v1.0–v4.0 SPEC §22 debt + O26-B (v4.1) unchanged — carried forward, no new regression.
+
+## v6.0 Semantic DOM Transport (Feasibility POC) — CONCLUDED AS POC 2026-07-10
+
+**Goal:** A gate-first *feasibility POC* — can a JS-heavy, interactive SPA be transparently reconstructed on
+the thin client by serializing the server-rendered DOM (rrweb-anchored) and streaming mutations, instead of
+pushing pixels? Answer with measurement; ADDITIVE-ONLY (pixel path stays the default, main, unchanged line);
+fidelity-first, isolation-hardening deferred; honestly conclude GO / NO-GO / HYBRID-ONLY.
+
+**Disposition:** **CONCLUDED AS FEASIBILITY POC (early close, co-driver decision 2026-07-10).** The core
+deliverable — the feasibility gate — is complete and answered the question. The contingent Phase 33 (hybrid
+pixel-fallback + coexistence + full invariant re-verification + milestone security review) is **deferred as
+explicit, accepted, tracked debt to a future DOM-hardening milestone** — NOT shipped. This is an honest
+conclusion of a gate-first POC, not a full-transport ship.
+
+**Phases (3 planned — 31–33; 2 built, 1 deferred):**
+
+31. DOM-Transport Feasibility Spike & Gate — COMPLETE. Minimal end-to-end slice (rrweb-record injection →
+    single-writer WS → sandboxed-iframe rebuild → `/proxy` asset route) measured on a named public SPA corpus
+    against a **pre-registered, git-timestamped rubric**. Verdict `D-31-gate = HYBRID-ONLY`; REL-02 fork
+    resolved `REL-01-sufficient` at the gate (60 s storm reached steady state, drift 0). Pixel path proven
+    unregressed in-gate (GATE-01a). Branch-isolated.
+32. DOM Producer, Asset Proxy & Reliable Delivery — COMPLETE (`G-32-verify: pass_with_debt`, architect
+    integration-verification). Productionized the GO/HYBRID classes: cookie/MIME/SSRF-bounded `/proxy`
+    (ASSET-02), watertight capture-phase INPUT-02 suppression, client-side IME composition capture, REL-01
+    content-hash self-heal + CDP `DOMSnapshot` drift oracle, slimDOM. Live-hardened vs the real `ssbp
+    --transport dom` binary: F-32-reconnect (reload→blank) + F-32-iframe-flood (cross-origin ad-iframe
+    recorder flood 1206→1) FIXED; F-32-leak correctly WITHDRAWN as a tooling-churn misdiagnosis.
+33. Hybrid Fallback, Coexistence & Invariant Re-verification — **DEFERRED (accepted debt D6.0-1).** The
+    NEW DOM content-type detector → automatic pixel-fallback for canvas/WebGL/`<video>`/cross-origin-iframe/
+    closed-shadow-DOM; `caps`-negotiated coexistence; full v1–v5 invariant re-verification with the DOM tier
+    present (INV-09); the milestone security review of the enumerated reconstruction attack surface (INV-10).
+    **Prerequisite gate before the DOM tier could ever merge to `main`.**
+
+**Requirements:** 20 v6.0 requirements (GATE-01/01a/02/02a/03, DOM-01..04, ASSET-01/02, INPUT-01/02,
+REL-01/02, HYBRID-01/02, INV-09/10). Keystone GATE + GO/HYBRID-class DOM/ASSET/INPUT/REL groups **MET**
+(Phases 31–32); HYBRID + INV groups **DEFERRED** (Phase 33). See `REQUIREMENTS.md` traceability +
+`MILESTONE-AUDIT.md`.
+
+**Verdict:** CONCLUDED AS POC (`MILESTONE-AUDIT.md`, verdict `concluded_as_poc`) — the transparent-SPA
+feasibility question is answered with committed measurement (**HYBRID-ONLY**): DOM transport is a measured
+win for low-motion document/text/dashboard/form content (crisp selectable text, find-in-page, tiny bandwidth,
+correct sub-300 ms interaction incl. CJK/IME), works-but-heavy for articles/infinite-scroll, and hits
+structural walls at canvas/WebGL/video/heavy-churn (→ mandatory pixel-fallback, deferred). Both build legs
+green; pixel path unregressed (`TestTileBrowserPixelCorrectVsWSBinary` PASS).
+
+**Branch / merge posture:** the DOM tier lives on `anvil/phase-31-dom-transport-feasibility-gate` and is
+**NOT merged to `main`** (ADDITIVE-ONLY). `main` carries the intact, unregressed v1–v5 pixel product. Merge
+is gated on the deferred Phase 33 (D6.0-1) + the security review (D6.0-2).
+
+**Security:** DEFERRED as accepted debt (D6.0-2) per the locked FIDELITY-FIRST directive. The reconstruction
+attack surface (CSS-exfil, auto-fetch beacons, handler attrs, `javascript:`/`data:` URLs, `<meta refresh>`,
+`<form action>`, SVG active content, mXSS, `/proxy` egress) is **enumerated** (`31-SUMMARY.md` + INV-10); the
+one mandatory day-one measure — the sandboxed-iframe no-`allow-scripts` rebuild (UI-02) — is built and holds.
+No independent milestone-close security audit was run; it is the deferred DOM-hardening milestone's charter.
+
+**Stack added:** none new to Go — the DOM tier is pure-Go/CDP (go-rod `EvalOnNewDocument`+`page.Expose`
+injection, the existing single-writer WS + `caps` negotiation, stdlib `net/http` `/proxy`) + a pinned client
+`@rrweb/record`/`@rrweb/replay` 2.1.0 bundle. Both build legs (cgo + `CGO_ENABLED=0`) compile and run the DOM
+path.
+
+**Accepted debt carried forward:**
+1. **D6.0-1 (Phase 33)** — DOM hybrid pixel-fallback + coexistence + full invariant re-verification (INV-09);
+   prerequisite before any merge of the DOM tier to `main`. Folds D32-1 (intrinsically heavy HYBRID article
+   initial-snapshot → mitigated by coexistence, not a snapshot trick).
+2. **D6.0-2 (DOM security review — INV-10)** — enumerated reconstruction attack surface + sanitization / CSP
+   / `/proxy`-origin allow-listing; the deferred fidelity-first close (companion to the v5.0 S30-1 DLP home).
+3. **D6.0-3 (D32-2)** — client IME composition-forwarding synthetic-event browser UAT (code-verified today).
+4. **D6.0-4 (D32-4)** — `cmd/ssbp/main.go` doesn't close live sessions on exit (orphans browsers under the
+   non-default `--isolation process`; benign under default `shared`). One-line latent fix.
+5. **D6.0-5 (D32-5)** — Service-Worker `/proxy` subresource interception as a candidate for server-side
+   `rewriteAssetURLs`; fold into the hardening asset pass (does not solve JS-churn fidelity).
+6. v1.0–v5.0 debt unchanged — O26-B (v4.1 chunked-manifest), S30-1 (v5.0 pastejacking → DLP), and the v1–v5
+   SPEC §22 carry-forward. No new regression (DOM tier is additive + branch-only).

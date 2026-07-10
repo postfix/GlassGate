@@ -1,10 +1,12 @@
 package server
 
 import (
+	"crypto/tls"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
@@ -90,6 +92,18 @@ func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad url", http.StatusBadRequest)
 		return
 	}
+	// MEAS-03: measurement-only /proxy waterfall counters, gated on
+	// cfg.Metrics.Enabled (prod default false) so the egress path below is
+	// byte-for-byte unchanged in production. ps stays nil (and is never touched)
+	// when metrics are off.
+	var ps *proxyStats
+	if s.cfg.Metrics.Enabled {
+		ps = proxyStatsGetOrCreate(sid)
+		ps.Requests.Add(1)
+		if ps.markURL(target.String()) {
+			ps.RedundantFetches.Add(1)
+		}
+	}
 	// Scheme allow-list (mirror the hijack guard's policy the browser-mediated
 	// path would inherit).
 	allowed := s.cfg.Security.AllowedSchemes
@@ -151,6 +165,22 @@ func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	client := &http.Client{Timeout: proxyFetchTimeout}
+	if s.cfg.Metrics.Enabled {
+		trace := &httptrace.ClientTrace{
+			GotConn: func(i httptrace.GotConnInfo) {
+				if i.Reused {
+					ps.ConnReused.Add(1)
+				} else {
+					ps.ConnDials.Add(1)
+				}
+			},
+			TLSHandshakeDone: func(cs tls.ConnectionState, err error) {
+				ps.TLSHandshakes.Add(1)
+			},
+		}
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+		ps.UpstreamFetches.Add(1)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		http.Error(w, "fetch failed", http.StatusBadGateway)
@@ -177,7 +207,11 @@ func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 	// scroll/re-snapshot harness from re-fetching the same asset every rebuild).
 	w.Header().Set("Cache-Control", "private, max-age=60")
 	w.WriteHeader(resp.StatusCode)
-	if _, err := io.Copy(w, io.LimitReader(resp.Body, proxyMaxBytes)); err != nil {
+	n, err := io.Copy(w, io.LimitReader(resp.Body, proxyMaxBytes))
+	if err != nil {
 		s.log.Debug("dom proxy copy truncated/failed", slog.String("session_id", sid), slog.String("err", err.Error()))
+	}
+	if s.cfg.Metrics.Enabled {
+		ps.BytesRelayed.Add(uint64(n))
 	}
 }

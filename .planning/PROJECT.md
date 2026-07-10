@@ -36,38 +36,54 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v6.0 Semantic DOM Transport (Feasibility POC)
+## Current Milestone: v6.1 DOM Transport — Speed, Robustness & Clipboard
 
-**Goal:** Investigate + build a **proof-of-concept DOM-reconstruction transport.** The server-side
-Chromium still renders/runs the JS-heavy site; instead of streaming pixels, a serializer captures the
-fully-computed DOM as inert semantic HTML/CSS and streams incremental mutations to the thin client,
-which rebuilds a live-looking (script-free) DOM. Input still forwards to the server; the server's real
-browser reacts; mutations stream back. **Central question: can this be done transparently for heavy,
-interactive SPAs?**
+**Goal:** Make the v6.0 branch-only DOM transport actually usable for the GO/HYBRID content classes it won —
+fast subresource (banner/ad/image/font) loading, smooth progressive DOM loading + first-paint, working
+bidirectional clipboard in DOM mode, and robust streaming under reconnect / heavy sites. Driven by observed
+pain running the real `ssbp --transport dom` binary (co-driver, 2026-07-10).
 
-**Target features (POC):**
-- Server-side DOM serialization + incremental mutation streaming (rrweb-anchored: rrweb-snapshot +
-  MutationObserver), riding the existing WS + input-forwarding seams.
-- Thin-client DOM rebuild — rrweb runs client-side as OUR trusted reconstruction code; target-site JS
-  never executes client-side.
-- A **NEW negotiated transport tier** measured head-to-head against the pixel paths (fidelity,
-  bandwidth, interaction-latency, and what breaks on real SPAs).
-- A hard **feasibility gate** before committing to a full build — the milestone may honestly conclude
-  **GO / NO-GO / HYBRID-ONLY** rather than strand a half-built transport.
+**Target features:**
+- **Asset-proxy speed** — shared keep-alive transport, a bounded server-side cache with conditional
+  revalidation, amortized per-asset cookie fetch, and (decided at plan-time) optional Service-Worker
+  interception. (Current `/proxy` opens a fresh client per asset + a per-asset cookie CDP round-trip + no cache.)
+- **DOM loading UX** — compressed initial snapshot, a loading state (no blank-then-pop), progressive first-paint.
+- **Clipboard in DOM mode** — copy real selectable text out of the mirror to the local clipboard + paste local
+  text into the server's real page (reusing the v5.0 `isTrusted` mechanism). (Currently suppressed + unwired.)
+- **Stream robustness** — reconnect + heavy-site stability + drift self-heal/recovery, regression-locked.
+- **Measure-first** — a committed DOM-transport UX/perf baseline; every speed claim measured baseline→after.
 
-**HARD CONSTRAINT (co-driver, 2026-07-09) — existing work stays the main path.** The pixel-streaming
-line (ws-binary / tile / WebRTC, the entire v1–v5 architecture) remains the **default, main, untouched**
-path. The DOM transport is **strictly additive / opt-in / experimental** — no removal, no regression, no
-default-switch — until the feasibility gate proves it works. This is the project's locked
-coexisting-transport discipline (v2.0 WebRTC, v4.0 tile), applied strictly.
+**Scope (locked, co-driver 2026-07-10):** UX-focused + **BRANCH-EXPERIMENTAL** — ADDITIVE-ONLY (every pixel
+path unchanged), the DOM tier stays opt-in on branch `anvil/phase-31-dom-transport-feasibility-gate` and is
+**NOT merged to `main`**. The merge-gate hardening (INV-09 full invariant re-verify, INV-10 reconstruction-
+attack-surface security review, HYBRID pixel-fallback) stays **deferred debt (D6.0-1/D6.0-2)**, out of scope;
+the existing isolation posture (INPUT-02 / ASSET-02 / UI-02) is preserved, not weakened.
 
-**Framing decision (co-driver, 2026-07-09) — fidelity-first, isolation secondary.** The POC prioritizes
-answering the transparent-SPA-fidelity question. Sanitization / isolation hardening of the reconstruction
-attack surface is a **deliberately deferred follow-up**: DOM reconstruction is a weaker boundary than
-pixels (re-injected markup vs opaque frames); the POC acknowledges + enumerates that gap rather than
-closing it. This diverges from GlassGate's shipped pixel-only isolation identity, accepted for the POC.
+**Status:** Kicking off 2026-07-10 — requirements defined (`REQUIREMENTS.md`, 14 reqs); roadmap (phases
+34–38) drafted + under independent red-team; pending co-driver approval.
 
-**Status:** Kicking off 2026-07-09 — research-first. See `REQUIREMENTS.md` + `ROADMAP.md` (to follow).
+## Concluded Milestone (POC, branch-only): v6.0 Semantic DOM Transport (Feasibility POC) — CONCLUDED 2026-07-10
+
+**Disposition:** CONCLUDED AS A FEASIBILITY POC (early close, co-driver decision 2026-07-10). The gate-first
+question — *can heavy interactive SPAs be reconstructed transparently by streaming the server-rendered DOM
+instead of pixels?* — is **answered with committed, pre-registered-rubric-scored measurement: HYBRID-ONLY.**
+
+**What it proved (Phases 31–32):** DOM transport is a measured win for low-motion document / text / dashboard
+/ form content (crisp selectable text, find-in-page, tiny steady-state bandwidth, correct sub-300 ms
+interaction incl. CJK/IME), works-but-heavy for articles / infinite-scroll, and hits structural walls at
+canvas/WebGL/video/heavy-churn (→ mandatory pixel-fallback). The DOM tier was built + productionized for the
+GO/HYBRID classes (rrweb-record injection, `caps.Dom` / `--transport dom` fork, `dom_snapshot`/`dom_mutation`
+wire, sandboxed-iframe client rebuild, cookie/MIME/SSRF-bounded `/proxy`, watertight INPUT-02 suppression,
+client-side IME capture, REL-01 self-heal + CDP drift oracle), then live-hardened against the real
+`ssbp --transport dom` binary (reconnect-blank + cross-origin-iframe-flood defects fixed).
+
+**Deferred (accepted, tracked debt):** Phase 33 — DOM hybrid pixel-fallback + coexistence + full v1–v5
+invariant re-verification (INV-09) + the reconstruction-attack-surface milestone security review (INV-10) —
+is the **prerequisite gate before the DOM tier could merge to `main`** (D6.0-1 / D6.0-2; `MILESTONE-AUDIT.md`).
+
+**Posture:** ADDITIVE-ONLY held — the DOM tier lives on branch `anvil/phase-31-dom-transport-feasibility-gate`
+and is **NOT merged to `main`**; the shipped v1–v5 pixel product on `main` is intact and unregressed. Full
+record: `MILESTONES.md` + `MILESTONE-AUDIT.md`.
 
 ## Last Shipped Milestone: v5.0 Transparent Clipboard Sync (2026-07-09)
 
@@ -185,13 +201,20 @@ shared), LF/UTF-8/bounded normalization + one-shot echo guard, and the v1–v4 i
 build legs, `-race`, six-trigger leak matrix, SPEC §20). 1 accepted residual (S30-1 pastejacking → future
 DLP milestone).
 
+The **v6.0 Semantic DOM Transport (Feasibility POC)** milestone **concluded HYBRID-ONLY** (2026-07-10, early
+POC close): the keystone feasibility gate (GATE) + the GO/HYBRID-class DOM/ASSET/INPUT/REL requirements were
+built + verified (Phases 31–32; DOM tier branch-only, additive, NOT merged to `main`); the contingent HYBRID
+(pixel-fallback + coexistence) + INV (invariant re-verify + security review) requirements are **deferred as
+accepted, tracked debt** (Phase 33 → D6.0-1/D6.0-2). DOM transport is a measured win for low-motion
+document/text/dashboard/form content and hits structural walls at canvas/WebGL/video/heavy-churn. See
+`MILESTONE-AUDIT.md` + `MILESTONES.md`.
+
 ### Active
 
-**v6.0 Semantic DOM Transport (Feasibility POC)** — a research-first feasibility POC of a
-DOM-reconstruction transport (server serializes the computed DOM to inert HTML/CSS + streams mutations,
-rrweb-anchored; thin client rebuilds; input still server-forwarded) as a **new negotiated tier that
-coexists with — and never replaces or regresses — the pixel paths**. Fidelity-first, isolation-hardening
-deferred. Requirements + phases to follow (kicking off 2026-07-09). See `REQUIREMENTS.md`.
+**v6.1 DOM Transport — Speed, Robustness & Clipboard** (see Current Milestone above) — making the v6.0
+branch-only DOM tier usable: asset-load speed, loading UX / first-paint, bidirectional clipboard in DOM mode,
+stream robustness. Requirements: MEAS / ASSET / LOAD / CLIP / REL / INV (14), see `REQUIREMENTS.md`. The v6.0
+DOM-tier merge-gate hardening (Phase 33 → D6.0-1/D6.0-2) stays deferred debt, out of v6.1 scope.
 
 ### Out of Scope (POC)
 
@@ -238,6 +261,9 @@ deferred. Requirements + phases to follow (kicking off 2026-07-09). See `REQUIRE
 | **v6.0** DOM-reconstruction transport POC is ADDITIVE-ONLY; pixel paths stay the default main line | Co-driver: do not remove/regress the proven v1–v5 pixel transport before the DOM approach is proven; coexisting-transport discipline (v2/v4) | POC (v6.0) |
 | **v6.0** Fidelity-first, isolation-hardening deferred (co-driver) | De-risk the hard transparent-SPA-fidelity question first; the reconstruction attack surface is weaker than pixels and its hardening is a scoped follow-up | POC (v6.0) |
 | **v6.0** rrweb-anchored serialize/rebuild + mutation stream; a hard feasibility gate before full build | Canonical OSS engine for DOM↔JSON + MutationObserver streaming; gate-before-build avoids stranding a half-built transport (Phase-11 discipline) | POC (v6.0) |
+| **v6.1** DOM tier hardened for USABILITY, staying branch-experimental (not merged to `main`) | Co-driver: make the POC-proven DOM tier actually usable (speed / loading UX / clipboard / robustness) before spending the merge-gate hardening; ADDITIVE-ONLY preserved | Planned (v6.1) |
+| **v6.1** Measure-first for every speed claim (a committed DOM UX/perf baseline precedes the speed build) | "Faster/smoother" must be a measured baseline→after result (Phase-8/11/21 discipline), not an assertion | Planned (v6.1) |
+| **v6.1** Merge-gate hardening (INV-09 re-verify, INV-10 security review, HYBRID pixel-fallback) stays deferred debt | Usability wins ship first; the full invariant re-verify + attack-surface review remain the prerequisite before any `main` merge (D6.0-1/D6.0-2) | Deferred (v6.1) |
 
 ## Context
 
@@ -269,4 +295,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-09 — v5.0 SHIPPED + CLOSED (committed `2d4138f`). v6.0 Semantic DOM Transport (Feasibility POC) kicking off — research-first; ADDITIVE-ONLY (pixel path stays the default main line); fidelity-first / isolation-hardening deferred. v1.0–v5.0 SHIPPED.*
+*Last updated: 2026-07-10 — v6.0 Semantic DOM Transport CONCLUDED AS FEASIBILITY POC (HYBRID-ONLY; branch-only, not merged to `main`; Phase 33 merge-gate hardening deferred as debt D6.0-1/D6.0-2). **v6.1 DOM Transport — Speed, Robustness & Clipboard** kicking off: requirements defined, roadmap (phases 34–38) under red-team, pending approval. v1.0–v5.0 SHIPPED to `main`.*

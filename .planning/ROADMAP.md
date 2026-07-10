@@ -20,7 +20,8 @@ status: active
 - ✅ **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (shipped 2026-07-07)
 - ✅ **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — Phases 21–26 (shipped 2026-07-08)
 - ✅ **v5.0 Transparent Clipboard Sync** — Phases 27–30 (shipped 2026-07-09)
-- 🚧 **v6.0 Semantic DOM Transport (Feasibility POC)** — Phases 31–33 (planned; gate-first, ADDITIVE-ONLY)
+- ✅ **v6.0 Semantic DOM Transport (Feasibility POC)** — Phases 31–33 (CONCLUDED AS POC 2026-07-10; gate → HYBRID-ONLY; Phase 33 deferred as accepted debt D6.0-1; ADDITIVE-ONLY, branch-only, not merged to `main`)
+- 🚧 **v6.1 DOM Transport — Speed, Robustness & Clipboard** — Phases 34–38 (planned; UX-focused, ADDITIVE-ONLY, branch-experimental; independent red-team folded)
 
 ## Phases
 
@@ -56,9 +57,14 @@ status: active
 - [x] **Phase 28: Remote→Local Copy** (v5.0) - per-session in-page copy/cut hook (`addScriptToEvaluateOnNewDocument` + `page.Expose`) reads the selection, pushes via the single-writer pump; client `writeText` to the local OS clipboard (retry-on-focus, UI-01 opaque-string)
 - [x] **Phase 29: Bidirectional Hardening — Normalization & Echo** (v5.0) - LF / UTF-8-rune-safe / control-char normalization + size-cap rune-safe truncation, both directions; self-echo kept suppressed at the JS seed-guard source + a gesture-bypass one-shot client guard (no value-equality dedup — would false-positive on re-copy); a copy = exactly one round-trip, no echo storm
 - [x] **Phase 30: Isolation Regression & Security Gate** (v5.0) - v1–v4 invariants re-verified under clipboard (single-writer `-race`, SSRF, DL-quarantine, session-isolation + cross-session leak test, UI-01, persistence; both legs); SPEC §20 no-regression; copy-hook goroutine named in the six-trigger leak matrix; security review records the accepted pastejacking residual (native-equivalent, text/plain, capped, logged = DLP seam)
-- [ ] **Phase 31: DOM-Transport Feasibility Spike & Gate** (v6.0) - minimal end-to-end vertical slice (inject `@rrweb/record` 2.1.0 via `EvalOnNewDocument`+`Expose` → forward FullSnapshot+Incremental events over the single-writer WS → client live-rebuild in a **sandboxed iframe** → bare `/proxy` asset route) built ONLY to measure; run on the named public SPA corpus (baseline/news/infinite-scroll/productivity/canvas/video/maps/dashboard/IME): initial-snapshot weight + first-paint vs pixel, steady-state bytes + server-CPU vs tile/pixel, mutation-storm crossover, mirror drift over the lossy mailbox + periodic re-snapshot; **committed GO / NO-GO / HYBRID-ONLY decision per content class** — a hard gate that parameterizes or cancels Phases 32-33 (GATE-01/02/03 + minimal DOM-01/03/04, ASSET-01, INPUT-01/02, REL-01). NO-GO closes the milestone here.
-- [ ] **Phase 32: DOM Producer, Asset Proxy & Reliable Delivery** (v6.0, CONTINGENT on P31 GO/HYBRID) - productionize the additive `internal/dom` producer + `caps.Dom`/`"dom"` transport + `dom_snapshot`/`dom_mutation` wire + client `dom-client.js` sandboxed-iframe rebuild; per-session `/proxy` route browser-mediated inside the hijack SSRF guard (bare-Go fallback applies `HostIsBlocked`); reliable-enough delivery via periodic re-snapshot self-heal (REL-01), escalating to a dedicated ordered `Session.SendDOM()` channel only if the gate proved it needed (REL-02); input reused unchanged with raw-coord/server-hit-test + watertight capture-phase native-interaction suppression (DOM-01/02/03/04, ASSET-01/02, INPUT-01/02, REL-01/02).
-- [ ] **Phase 33: Hybrid Fallback, Coexistence & Invariant Re-verification** (v6.0, CONTINGENT on P31 GO/HYBRID) - automatic pixel-fallback for DOM-unfaithful content (canvas/WebGL, `<video>`/DRM, cross-origin iframes, closed shadow DOM) reusing the v4.0 adaptive-detector pattern; DOM tier coexists as an opt-in `caps`-negotiated tier with `ws-binary` staying the unchanged default; re-verify every v1–v5 invariant with the DOM tier present (single-writer `-race`, SSRF incl. `/proxy`, DL-quarantine, session isolation, six-trigger teardown incl. the rrweb injection + `bindingCalled` pump, both build legs, no SPEC §20 regression) + document the enumerated-and-deferred reconstruction attack surface (UI-02) in the milestone security review (HYBRID-01/02, INV-09/10).
+- [x] **Phase 31: DOM-Transport Feasibility Spike & Gate** (v6.0, 2026-07-10) - COMPLETE — feasibility gate scored against a pre-registered, git-timestamped rubric → **`D-31-gate` = HYBRID-ONLY** (GO: static-doc/dashboard/low-motion forms; HYBRID: articles/infinite-scroll; NO-GO→pixel-fallback: heavy-churn/storm/canvas/video); REL-02 fork resolved `REL-01-sufficient` at the gate (60 s storm steady, drift 0); pixel path unregressed in-gate (GATE-01a). Branch-isolated. (GATE-01/01a/02/02a/03 + minimal DOM/ASSET/INPUT/REL)
+- [x] **Phase 32: DOM Producer, Asset Proxy & Reliable Delivery** (v6.0, 2026-07-10) - COMPLETE (`G-32-verify: pass_with_debt`) — productionized the GO/HYBRID classes: cookie/MIME/SSRF-bounded `/proxy` (ASSET-02), watertight capture-phase INPUT-02 suppression, client-side IME composition capture, REL-01 content-hash self-heal + CDP `DOMSnapshot` drift oracle, slimDOM; live-hardened vs the real `ssbp --transport dom` binary (F-32-reconnect + F-32-iframe-flood FIXED; F-32-leak withdrawn as tooling-churn misdiagnosis). (DOM-01..04, ASSET-01/02, INPUT-01/02, REL-01/02)
+- [ ] **Phase 33: Hybrid Fallback, Coexistence & Invariant Re-verification** (v6.0) — **DEFERRED (accepted debt D6.0-1; v6.0 closed early as POC 2026-07-10).** Automatic pixel-fallback for DOM-unfaithful content (canvas/WebGL, `<video>`/DRM, cross-origin iframes, closed shadow DOM) via a NEW DOM content-type detector reusing ONLY the v4.0 `videoModeController` hysteresis (not its pixel motion signal — MAJOR-5); DOM tier `caps`-negotiated coexistence with `ws-binary` staying the unchanged default; full v1–v5 invariant re-verification with the DOM tier present (single-writer `-race`, SSRF incl. `/proxy`, six-trigger teardown incl. rrweb injection + `bindingCalled` pump, both legs, SPEC §20; INV-09); milestone security review of the enumerated-and-deferred reconstruction attack surface (INV-10). **Prerequisite gate before the DOM tier could merge to `main`.** (HYBRID-01/02, INV-09/10)
+- [x] **Phase 34: DOM-Transport UX/Perf Baseline & Gate** (v6.1, 2026-07-10) - COMPLETE (architect-verified `passed`; `O-v6.1-baseline-gate` discharged via `G-34-baseline-gate`) — committed loopback-valid baseline (`34-BASELINE.md` + `34-results/`, -trials 5): per-class first-paint / snapshot-bytes + wire-ratio / subresource waterfall / steady bytes+CPU / reconnect outcome; deterministic byte/count signals variance-gate PASS (cv=0%); labeled qualitative bbc/wikipedia arms; clipboard-absent Phase-37 "before"; optimization targets recorded (snapshot-bytes→36; `/proxy` per-subresource overhead + server-cache→35, connection-reuse shown ALREADY-saturated). MEASURE-ONLY, prod `/proxy` byte-identical, ADDITIVE-ONLY. UNCOMMITTED. (MEAS-03)
+- [ ] **Phase 35: Asset Proxy Speed** (v6.1) - shared keep-alive `http.Client`/`Transport` with **per-hop redirect SSRF re-check** (`CheckRedirect` → scheme + `HostIsBlocked`); a bounded server-side asset cache keyed on the **exact Cookie header** (no cross-user leak; bypass on Set-Cookie/private/Vary; ETag revalidation; LRU cap); amortized cookie fetch with explicit invalidation; measured by connection-reuse/redundant-fetch counts; ASSET-05 SW-vs-rewrite fork resolved (**pre-registered REJECT for v6.1**) (ASSET-03/04/05).
+- [ ] **Phase 36: DOM Loading UX & First-Paint** (v6.1) - compress ONLY the `dom_snapshot` payload in the DOM producer (`enc` field + `caps.domDeflate`; **NO envelope/WS compression** — shared pixel pump); a loading state + reveal-on-first-non-blank; progressive first-paint; measured first-paint/reveal improvement + wire-byte ratio (LOAD-01/02/03).
+- [ ] **Phase 37: Clipboard in DOM Mode** (v6.1) - **spike-first**: copy-out via programmatic selection (`caretRangeFromPoint`+`Range`+`writeText`, NOT native — overlay/`inert`/suppress block it; works under either isolation); paste-in reusing the v5.0 `isTrusted` mechanism, E2E under `--isolation process` (ClipboardEffective gate); normalization + guardrails; DOM paste-in inert under default `shared` isolation (CLIP-05/06/07).
+- [ ] **Phase 38: Stream Robustness & ADDITIVE-ONLY Re-verification** (v6.1, closes) - reconnect/heavy-site regression on a LOCAL fixture (bbc.com manual smoke only); heavy-churn stability + tuned REL-01 drift self-heal/recovery; INV-11 ADDITIVE-ONLY re-verify (pixel smoke + both legs + preserved INPUT-02 / ASSET-02-incl-per-hop-redirect+cache-leak / UI-02); **soft dep on Phase 37** (REL depends only on 35/36) (REL-03/04/05, INV-11).
 
 ## Phase Details
 
@@ -450,6 +456,116 @@ Research: `.planning/research/v6.0/` (STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMA
 
 </details>
 
+### 🚧 v6.1 DOM Transport — Speed, Robustness & Clipboard (Phases 34–38) — PLANNED
+
+**Milestone goal:** Make the v6.0 branch-only DOM transport actually usable for the GO/HYBRID content classes
+it won — fast subresource loading, smooth progressive DOM loading/first-paint, working bidirectional clipboard
+in DOM mode, robust streaming — driven by observed pain running the real `ssbp --transport dom` binary.
+UX-focused + **branch-experimental** (NOT merged to `main`; the merge-gate hardening INV-09/INV-10/HYBRID stays
+deferred debt D6.0-1/D6.0-2). ADDITIVE-ONLY; measure-first (LOOPBACK-VALID counters/ratios, not latency);
+fidelity-first (isolation preserved, not weakened); both build legs green. **An independent roadmap red-team
+(`G-v6.1-roadmap-redteam`, approve-with-folds, 11 findings) is folded into the success criteria below.**
+
+#### Phase 34: DOM-Transport UX/Perf Baseline & Gate
+**Goal**: A committed loopback-valid baseline of the DOM-over-WS experience so every later speed/smoothness
+claim is measured, with recorded targets for the biggest levers before building.
+**Depends on**: v6.0 (Phase 32).
+**Requirements**: MEAS-03
+**Success Criteria** (what must be TRUE):
+  1. `perf/domgate` (extended) captures, per GO/HYBRID class (static-doc, dashboard, wikipedia-article,
+     infinite-scroll + a local heavy fixture): glass-to-first-paint; initial-snapshot bytes + wire-byte ratio;
+     subresource waterfall (count / bytes / **redundant-fetch count** / **connection-reuse + TLS-handshake
+     count**); steady-state bytes + server CPU; reload/reconnect re-render outcome. p50/p95, <10% warmed
+     variance on the deterministic signals. Committed.
+  2. A live `bbc.com` latency run is captured **separately and labeled network-dependent/qualitative** (NOT a
+     variance-bound metric); the clipboard-absent state is recorded as the Phase-37 "before".
+  3. A recorded optimization target for the two biggest deterministic levers (redundant-fetch/assets-settled,
+     first-paint) — this is optimization, not a feasibility GO/NO-GO.
+**Plans**: 1
+
+#### Phase 35: Asset Proxy Speed
+**Goal**: Fast subresource loading via connection reuse + a correct, safe cache + amortized cookie fetch —
+measured against Phase 34, with the `/proxy` SSRF/egress boundary preserved AND its redirect gap closed.
+**Depends on**: Phase 34.
+**Requirements**: ASSET-03, ASSET-04, ASSET-05
+**Success Criteria** (what must be TRUE):
+  1. `/proxy` uses one shared keep-alive `http.Client`/`Transport` (HTTP/2, tuned conns); its `CheckRedirect`
+     re-applies the scheme allow-list + `security.HostIsBlocked` on **every** hop (closing the current
+     initial-target-only SSRF gap), and a missing/empty upstream Content-Type is handled conservatively.
+     Measured connection-reuse / fewer TLS handshakes vs baseline; timeout/size caps intact.
+  2. A bounded server-side asset cache keyed on **URL + a hash of the exact Cookie header** (never origin-only)
+     eliminates redundant re-fetches (measured count), bypasses on `Set-Cookie`/`Cache-Control: private|no-store`
+     /`Vary`, revalidates via ETag/Last-Modified, LRU-caps; the per-asset `page.Cookies()` CDP round-trip is
+     amortized with explicit invalidation (short per-origin TTL + invalidate on nav / seen `Set-Cookie`). No
+     cross-user leak and no cross-site cookie leak (both re-checked); cookie correctness proven vs a
+     **cookie-bearing local fixture**.
+  3. The ASSET-05 Service-Worker-vs-rewrite fork is resolved as a typed decision — **pre-registered outcome =
+     REJECT for v6.1** (a control-plane-origin SW widens the client surface → deferred INV-10); the in-place
+     rewrite is optimized instead. Either way `/proxy` egress stays SSRF/scheme/MIME/size-bounded.
+**Plans**: 2–3
+
+#### Phase 36: DOM Loading UX & First-Paint
+**Goal**: Make the load feel fast + smooth — payload-only snapshot compression, a loading state, reveal on
+first real paint, progressive fill — measured first-paint improvement, no reconnect regression, pixel bytes
+untouched.
+**Depends on**: Phase 34 (baseline); benefits from Phase 35.
+**Requirements**: LOAD-01, LOAD-02, LOAD-03
+**Success Criteria** (what must be TRUE):
+  1. The initial `dom_snapshot` is compressed **only at the DOM-producer payload layer** (before
+     `SendFrameEnvelope`), signaled by a `domSnapshotMeta.enc` field + an additive `caps.domDeflate` flag; the
+     client decompresses; **envelope-layer + WS `permessage-deflate` compression are NOT used** (they would
+     change the shared pixel-frame wire bytes → INV-11). Measured wire-byte ratio + server-CPU delta on the
+     heavy corpus; both build legs; an old client (no `domDeflate`) still works.
+  2. The client shows a loading state connect→first-paint and reveals the mirror only on the first non-blank
+     snapshot (blank-then-pop gone); F-32-reconnect / F-32-iframe-flood fixes intact (regression check).
+  3. Measured **first-paint/reveal** improvement vs the Phase-34 baseline (LOAD-03 owns first-paint;
+     assets-settled is ASSET-04's metric — re-baselined after Phase 35 where reported here); progressive fill
+     without reflow jank.
+**Plans**: 2
+
+#### Phase 37: Clipboard in DOM Mode
+**Goal**: Bidirectional clipboard in DOM mode — copy real selectable text out of the mirror + paste local text
+into the server's real page — honoring the v5.0 isolation/normalization guardrails. Spike-first (the naive
+resolution is physically blocked).
+**Depends on**: Phase 32 (DOM tier). Independent of 35/36.
+**Requirements**: CLIP-05, CLIP-06, CLIP-07
+**Success Criteria** (what must be TRUE):
+  1. **Copy-out**: the user selects text in the mirror and it reaches the LOCAL OS clipboard via
+     **programmatic selection** — parent JS (allow-same-origin) using `caretRangeFromPoint` + `Range` +
+     `getSelection()` inside the inert mirror doc, driven by overlay pointer gestures, + a Ctrl/Cmd-C
+     interception calling `navigator.clipboard.writeText`. NOT native selection (the overlay + `inert` +
+     capture-suppress block it); the overlay-relaxation path is rejected (regresses INPUT-02). Works under
+     EITHER isolation. Proven E2E. A spike plan precedes the build.
+  2. **Paste-in**: local clipboard text pastes into the server's REAL page firing the site's own `isTrusted`
+     paste (v5.0 seed + dedicated Ctrl+V), wired into `dom-client.js`. E2E proof runs under **`--isolation
+     process`** (the `ClipboardEffective = clipboard.enabled && isolation=="process"` gate; the domgate
+     default `shared` drops paste); its interaction with D6.0-4 (process-mode orphan-on-exit) is noted.
+  3. Guardrails: DOM paste-in is **inert by design under default `shared` isolation**; copy-out (client-side)
+     does not touch the server clipboard buffer; LF/UTF-8/256 KiB normalization both ways; no self-echo;
+     `caps`-advertised (non-clipboard client no-ops); reconstruction stays inert (UI-02).
+**Plans**: 3 (spike + 2 build)
+
+#### Phase 38: Stream Robustness & ADDITIVE-ONLY Re-verification (closes v6.1)
+**Goal**: Harden + regression-lock DOM stream robustness and re-verify the ADDITIVE-ONLY + preserve-isolation
+guardrail — closing the milestone.
+**Depends on**: Phases 35, 36 (hard); Phase 37 (**soft** — the clipboard↔INPUT-02 re-verify only if 37 landed;
+REL-03/04/05 + the pixel/build-leg re-verify depend only on 35/36, so a clipboard stall never blocks the close).
+**Requirements**: REL-03, REL-04, REL-05, INV-11
+**Success Criteria** (what must be TRUE):
+  1. An **automated regression against a LOCAL heavy fixture** (in `perf/domgate/corpus`, requireChromium,
+     `-p 1`-safe) reproduces + locks the F-32-reconnect + F-32-iframe-flood conditions (prompt re-render, no
+     blank/flicker/browser-accumulation); a live `bbc.com` run stays a **manual smoke only** (non-deterministic
+     → never an automated-suite dependency).
+  2. Heavy/churny stability: bounded client heap/CPU + no flicker under sustained mutation (on the
+     REL-02-proven cap-16 drop-oldest control mailbox); a mutation storm degrades gracefully (no crash/wedge);
+     REL-01 re-snapshot cadence tuned (adversarial re-snapshot volume bounded); measured `drift=0` sustained on GO/HYBRID.
+  3. INV-11 ADDITIVE-ONLY re-verify: pixel smoke (`ws-binary` + `tile`, incl. real-Chromium
+     `TestTileBrowserPixelCorrectVsWSBinary`) green; both build legs green; the DOM safety posture preserved on
+     the new paths — INPUT-02 (incl. the CLIP-05 selection change), ASSET-02 (incl. the shared-client per-hop
+     redirect re-check + cross-user cache-leak prevention), UI-02 (incl. LOAD-01 decompression + CLIP glue).
+     Explicit note: the full v1–v5 INV-09 re-verify remains the deferred merge-gate (D6.0-1), NOT done here.
+**Plans**: 1–2
+
 ## Progress
 
 **Execution Order:** 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17 → 18 → 19 → 20 → 21 → 22 → 23 → 24 → 25 → 26 → 27 → 28 → 29 → 30 → 31 → [32 → 33 contingent on the Phase-31 gate]
@@ -489,6 +605,11 @@ Research: `.planning/research/v6.0/` (STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMA
 | 31. DOM-Transport Feasibility Spike & Gate | v6.0 | gate | Complete — HYBRID-ONLY | 2026-07-10 |
 | 32. DOM Producer, Asset Proxy & Reliable Delivery | v6.0 | 1/1 | Complete — pass_with_debt | 2026-07-10 |
 | 33. Hybrid Fallback, Coexistence & Invariant Re-verification | v6.0 | 0/- | Planned (contingent on P31) | - |
+| 34. DOM-Transport UX/Perf Baseline & Gate | v6.1 | 1/1 | Complete — passed | 2026-07-10 |
+| 35. Asset Proxy Speed | v6.1 | 0/2–3 | Planned | - |
+| 36. DOM Loading UX & First-Paint | v6.1 | 0/2 | Planned | - |
+| 37. Clipboard in DOM Mode | v6.1 | 0/3 | Planned | - |
+| 38. Stream Robustness & ADDITIVE-ONLY Re-verification | v6.1 | 0/1–2 | Planned | - |
 
 ## Future Optimizations (for discussion — not scheduled)
 
@@ -679,4 +800,27 @@ gate_result:
   evidence_refs:
     - .planning/research/v6.0/ROADMAP-REDTEAM.md
     - agent://V6RoadmapRedTeam
+```
+
+```yaml
+gate_result:
+  record_author: architect
+  accountable_owner: architect
+  id: G-v6.1-roadmap-redteam
+  kind: design_gate
+  gates_subject: roadmap-v6.1
+  evaluator: independent-roadmap-red-team (task subagent V61RoadmapRedTeam)
+  verdict: approve-with-folds
+  status: accepted
+  method:
+    - "independent adversarial pre-mortem of the phases 34-38 draft, code-grounded against proxy.go/dom.go/dom-client.js/websocket.go"
+    - "11 findings (9 MAJOR + 1 MINOR + 1 INFO) ALL folded into REQUIREMENTS + ROADMAP before co-driver approval"
+    - "F1/F11 clipboard: programmatic selection (caretRangeFromPoint) not native (overlay+inert+suppress block it), spike-first; paste-in needs --isolation process -> CLIP-05/06/07 + Phase 37"
+    - "F2/F3 cache cross-user leak + cookie freshness: key on exact Cookie header, bypass Set-Cookie/private/Vary, explicit invalidation, cookie-bearing fixture -> ASSET-04"
+    - "F4 redirect-SSRF: shared client CheckRedirect re-checks scheme+HostIsBlocked per hop -> ASSET-03/INV-11"
+    - "F5/F6 measurability: loopback-valid counters/ratios not latency; split assets-settled(35)/first-paint(36) -> MEAS-03/ASSET-03/LOAD"
+    - "F7 REL-03 automated regression on a LOCAL fixture (bbc.com manual smoke); F8 SW pre-register REJECT (deferred INV-10); F9 payload-only compression; F10 Phase-38 soft dep on 37"
+  evidence_refs:
+    - agent://V61RoadmapRedTeam
+    - local://v6.1-roadmap-draft.md
 ```

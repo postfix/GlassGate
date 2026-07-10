@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -17,6 +18,11 @@ type Report struct {
 	Storms       []StormResult       `json:"storms"`
 	Memory       []MemoryResult      `json:"memory"`
 	Robustness   []RobustnessResult  `json:"robustness"`
+
+	// Phase-34 MEAS-03 baseline surface (measure-only; see 34-PLAN 34-03).
+	Baseline        []BaselineClass       `json:"baseline,omitempty"`        // N-trial p50/p95 variance per GO/HYBRID class
+	Reconnects      []ReconnectResult     `json:"reconnects,omitempty"`      // F-32 reconnect re-render outcome (dom + tile)
+	ClipboardBefore ClipboardBeforeResult `json:"clipboardBefore,omitempty"` // Phase-37 "before": copy/paste absent in dom/shared
 }
 
 // ClassResult is the steady-state metric set for one content class × transport.
@@ -29,19 +35,32 @@ type ClassResult struct {
 	// localhost-valid (CPU/latency/sizes)
 	InitialSnapshotBytes uint64  `json:"initialSnapshotBytes"` // dom: first snapshot payload; pixel: 0 (see notes)
 	FirstPaintMs         float64 `json:"firstPaintMs"`         // wallclock tab-open → first visible render
+	FirstPaintConnectMs  float64 `json:"firstPaintConnectMs"`  // dom: WS-connect → first non-blank snapshot (LOAD-03 headline)
+	RebuildConnectMs     float64 `json:"rebuildConnectMs"`     // dom: WS-connect → rrweb reveal (rebuilt)
+	FirstPaintCreateMs   float64 `json:"firstPaintCreateMs"`   // session-create → first render (server-render-inclusive)
 	WindowSec            float64 `json:"windowSec"`
-	PageMutationsPerSec  float64 `json:"pageMutationsPerSec"`  // fixture DOM ops/sec (ground truth)
-	RecordsPerSec        float64 `json:"recordsPerSec"`        // rrweb events enqueued/sec (dom)
-	AppliedPerSec        float64 `json:"appliedPerSec"`        // rrweb events applied on client/sec (dom)
-	ServerLongTaskMs     float64 `json:"serverLongTaskMs"`     // dom P1: server-main-thread longtask in window
+	PageMutationsPerSec  float64 `json:"pageMutationsPerSec"` // fixture DOM ops/sec (ground truth)
+	RecordsPerSec        float64 `json:"recordsPerSec"`       // rrweb events enqueued/sec (dom)
+	AppliedPerSec        float64 `json:"appliedPerSec"`       // rrweb events applied on client/sec (dom)
+	ServerLongTaskMs     float64 `json:"serverLongTaskMs"`    // dom P1: server-main-thread longtask in window
 	ServerLongTasks      uint64  `json:"serverLongTasks"`
-	ServerBrowserCPUMs   float64 `json:"serverBrowserCpuMs"`   // server chromium tree CPU in window
-	GoProcCPUMs          float64 `json:"goProcCpuMs"`          // harness Go process CPU in window
-	ServerBrowserRSSKB   uint64  `json:"serverBrowserRssKb"`   // end-of-window server chromium RSS
-	ClientHeapBytes      uint64  `json:"clientHeapBytes"`      // dom: client usedJSHeapSize
-	AddEventErrors       uint64  `json:"addEventErrors"`       // dom: rrweb applyMutation throws (#1414 drift)
-	DriftDrops           int64   `json:"driftDrops"`           // dom: records enqueued − applied (mailbox drops)
-	Snapshots            uint64  `json:"snapshots"`            // dom: full snapshots applied (initial + REL-01)
+	ServerBrowserCPUMs   float64 `json:"serverBrowserCpuMs"` // server chromium tree CPU in window
+	GoProcCPUMs          float64 `json:"goProcCpuMs"`        // harness Go process CPU in window
+	ServerBrowserRSSKB   uint64  `json:"serverBrowserRssKb"` // end-of-window server chromium RSS
+	ClientHeapBytes      uint64  `json:"clientHeapBytes"`    // dom: client usedJSHeapSize
+	AddEventErrors       uint64  `json:"addEventErrors"`     // dom: rrweb applyMutation throws (#1414 drift)
+	DriftDrops           int64   `json:"driftDrops"`         // dom: records enqueued − applied (mailbox drops)
+	Snapshots            uint64  `json:"snapshots"`          // dom: full snapshots applied (initial + REL-01)
+
+	// subresource /proxy waterfall (dom only; MEAS-03 D-34-2). Per-session deltas
+	// over the full session (load-phase metric), nil-safe (0 if no /proxy usage).
+	ProxyRequests         uint64 `json:"proxyRequests"`
+	ProxyUpstreamFetches  uint64 `json:"proxyUpstreamFetches"`
+	ProxyRedundantFetches uint64 `json:"proxyRedundantFetches"`
+	ProxyConnDials        uint64 `json:"proxyConnDials"`
+	ProxyConnReused       uint64 `json:"proxyConnReused"`
+	ProxyTLSHandshakes    uint64 `json:"proxyTlsHandshakes"`
+	ProxyBytesRelayed     uint64 `json:"proxyBytesRelayed"`
 
 	// network-dependent (raw wire bytes; honest only over a real link)
 	WireBytesProduced  uint64  `json:"wireBytesProduced"`  // dom: snap+mut produced; pixel: BytesSentTotal delta
@@ -49,6 +68,77 @@ type ClassResult struct {
 	WireBytesPerSec    float64 `json:"wireBytesPerSec"`    // produced bytes/sec
 
 	Notes []string `json:"notes,omitempty"`
+}
+
+// Percentile is the N-trial variance summary for one deterministic signal
+// (MEAS-03). CVPct = 100·stddev/mean; VarianceOK = CVPct < 10 OR the signal is
+// integer-exact across trials (Min==Max, byte/count signals).
+type Percentile struct {
+	P50        float64 `json:"p50"`
+	P95        float64 `json:"p95"`
+	Min        float64 `json:"min"`
+	Max        float64 `json:"max"`
+	CVPct      float64 `json:"cvPct"`
+	N          int     `json:"n"`
+	VarianceOK bool    `json:"varianceOk"`
+}
+
+// SignalStats aggregates the deterministic per-trial signals for one transport.
+type SignalStats struct {
+	FirstPaintConnectMs   Percentile `json:"firstPaintConnectMs"`
+	ServerBrowserCPUMs    Percentile `json:"serverBrowserCpuMs"`
+	WireBytesProduced     Percentile `json:"wireBytesProduced"`
+	InitialSnapshotBytes  Percentile `json:"initialSnapshotBytes"`
+	ProxyUpstreamFetches  Percentile `json:"proxyUpstreamFetches"`
+	ProxyRedundantFetches Percentile `json:"proxyRedundantFetches"`
+}
+
+// BaselineClass pairs the dom vs tile N-trial variance for one GO/HYBRID class.
+type BaselineClass struct {
+	Class string      `json:"class"`
+	Dom   SignalStats `json:"dom"`
+	Tile  SignalStats `json:"tile"`
+}
+
+// ReconnectResult is the F-32 reconnect re-render verdict for one transport
+// (D-34-4): after a client reload, does the mirror re-render non-blank?
+type ReconnectResult struct {
+	Transport                 string   `json:"transport"`
+	Outcome                   string   `json:"outcome"` // "pass" | "fail"
+	Blank                     bool     `json:"blank"`
+	ReSnapshots               uint64   `json:"reSnapshots"`               // dom: snapshots applied after reconnect
+	ReconnectRedundantFetches uint64   `json:"reconnectRedundantFetches"` // /proxy redundant re-fetches on reconnect (ASSET/Phase-35 lever)
+	AddEventErrors            uint64   `json:"addEventErrors"`
+	Notes                     []string `json:"notes,omitempty"`
+}
+
+// ClipboardBeforeResult is the honest Phase-37 "before": in dom/shared mode the
+// mirror is a sandboxed rebuild with no clipboard bridge (D-34-4).
+type ClipboardBeforeResult struct {
+	CopyOutWorks bool     `json:"copyOutWorks"`
+	PasteInWorks bool     `json:"pasteInWorks"`
+	Method       string   `json:"method"` // "structural" | "behavioral"
+	Notes        []string `json:"notes,omitempty"`
+}
+
+// wireByteRatios pairs Baseline dom-vs-tile entries per class: steady =
+// dom steady wire bytes / tile steady wire bytes; snapshot = dom initial-snapshot
+// bytes / tile steady wire bytes (tile has no snapshot; its cost is the stream).
+// 0 when the tile denominator is 0 (surfaced in summary + the baseline doc).
+func (r *Report) wireByteRatios() map[string]float64 {
+	div := func(a, b float64) float64 {
+		if b == 0 {
+			return 0
+		}
+		return a / b
+	}
+	ratios := make(map[string]float64, len(r.Baseline)*2)
+	for _, bc := range r.Baseline {
+		tileSteady := bc.Tile.WireBytesProduced.P50
+		ratios[bc.Class+" steady dom/tile"] = div(bc.Dom.WireBytesProduced.P50, tileSteady)
+		ratios[bc.Class+" snapshot dom/tile"] = div(bc.Dom.InitialSnapshotBytes.P50, tileSteady)
+	}
+	return ratios
 }
 
 // InteractionResult is the INPUT-01 round-trip + echo probe on interactive.html.
@@ -99,11 +189,11 @@ type StormResult struct {
 
 // MemoryResult is the memory×N probe under shared isolation (P6).
 type MemoryResult struct {
-	Transport     string          `json:"transport"`
-	RSSByN        map[int]uint64  `json:"rssByN"`        // sessions → server chromium RSS kB
-	ClientHeapByN map[int]uint64  `json:"clientHeapByN"` // sessions → summed client heap bytes
-	PerSessionKB  float64         `json:"perSessionKb"`  // (rss@N − rss@1)/(N−1)
-	Notes         []string        `json:"notes,omitempty"`
+	Transport     string         `json:"transport"`
+	RSSByN        map[int]uint64 `json:"rssByN"`        // sessions → server chromium RSS kB
+	ClientHeapByN map[int]uint64 `json:"clientHeapByN"` // sessions → summed client heap bytes
+	PerSessionKB  float64        `json:"perSessionKb"`  // (rss@N − rss@1)/(N−1)
+	Notes         []string       `json:"notes,omitempty"`
 }
 
 // RobustnessResult is the rrweb-capture verdict on an adversarial/heavy page.
@@ -165,5 +255,61 @@ func (r *Report) summary() string {
 		fmt.Fprintf(&b, "%-22s verdict=%s applied=%d serverMut=%d snapshots=%d errors=%d %v\n",
 			rr.Page, rr.Verdict, rr.AppliedMutations, rr.ServerMutations, rr.Snapshots, rr.AddEventErrors, rr.Notes)
 	}
+	fmt.Fprintf(&b, "\n== BASELINE (N-trial p50/p95 variance, GO/HYBRID classes) ==\n")
+	ps := func(name string, p Percentile) {
+		fmt.Fprintf(&b, "    %-22s p50=%9.1f p95=%9.1f cv=%5.1f%% varOK=%-5v (min=%.1f max=%.1f n=%d)\n",
+			name, p.P50, p.P95, p.CVPct, p.VarianceOK, p.Min, p.Max, p.N)
+	}
+	sig := func(label string, s SignalStats) {
+		fmt.Fprintf(&b, "  %s\n", label)
+		ps("firstPaintConnectMs", s.FirstPaintConnectMs)
+		ps("serverBrowserCpuMs", s.ServerBrowserCPUMs)
+		ps("wireBytesProduced", s.WireBytesProduced)
+		ps("initialSnapshotBytes", s.InitialSnapshotBytes)
+		ps("proxyUpstreamFetches", s.ProxyUpstreamFetches)
+		ps("proxyRedundantFetches", s.ProxyRedundantFetches)
+	}
+	for _, bc := range r.Baseline {
+		fmt.Fprintf(&b, "%s\n", bc.Class)
+		sig("dom", bc.Dom)
+		sig("tile", bc.Tile)
+	}
+
+	fmt.Fprintf(&b, "\n== WIRE-BYTE RATIOS (dom vs tile, from baseline p50) ==\n")
+	ratios := r.wireByteRatios()
+	rkeys := make([]string, 0, len(ratios))
+	for k := range ratios {
+		rkeys = append(rkeys, k)
+	}
+	sort.Strings(rkeys)
+	for _, k := range rkeys {
+		fmt.Fprintf(&b, "    %-32s %.3f\n", k, ratios[k])
+	}
+
+	fmt.Fprintf(&b, "\n== SUBRESOURCE WATERFALL (/proxy, dom classes) ==\n")
+	fmt.Fprintf(&b, "%-16s %8s %8s %9s %6s %6s %5s %10s\n",
+		"class", "requests", "upstream", "redundant", "dials", "reused", "tls", "bytesRelay")
+	for _, c := range r.Classes {
+		if c.Transport != "dom" || c.Error != "" {
+			continue
+		}
+		if c.ProxyRequests == 0 && c.ProxyUpstreamFetches == 0 && c.ProxyBytesRelayed == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%-16s %8d %8d %9d %6d %6d %5d %10d\n",
+			c.Class, c.ProxyRequests, c.ProxyUpstreamFetches, c.ProxyRedundantFetches,
+			c.ProxyConnDials, c.ProxyConnReused, c.ProxyTLSHandshakes, c.ProxyBytesRelayed)
+	}
+
+	fmt.Fprintf(&b, "\n== RECONNECT (F-32 re-render outcome) ==\n")
+	for _, rc := range r.Reconnects {
+		fmt.Fprintf(&b, "%-4s outcome=%s blank=%v reSnapshots=%d reconnectRedundant=%d addEventErrors=%d %v\n",
+			rc.Transport, rc.Outcome, rc.Blank, rc.ReSnapshots, rc.ReconnectRedundantFetches, rc.AddEventErrors, rc.Notes)
+	}
+
+	fmt.Fprintf(&b, "\n== CLIPBOARD-BEFORE (dom/shared; Phase-37 baseline) ==\n")
+	fmt.Fprintf(&b, "copyOutWorks=%v pasteInWorks=%v method=%s %v\n",
+		r.ClipboardBefore.CopyOutWorks, r.ClipboardBefore.PasteInWorks, r.ClipboardBefore.Method, r.ClipboardBefore.Notes)
+
 	return b.String()
 }

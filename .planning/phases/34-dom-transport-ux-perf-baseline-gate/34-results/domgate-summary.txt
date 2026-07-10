@@ -1,0 +1,144 @@
+GlassGate Phase-31 DOM-transport gate measurements
+started=2026-07-10T13:09:07Z finished=2026-07-10T13:23:51Z
+config=map[bbc:true chromium:/usr/bin/chromium isolation:shared maxSessions:3 stormSec:30 trials:5 warmupSec:2 windowSec:6]
+
+== STEADY-STATE (per class × transport) ==
+class            xport  initSnapB  paintMs   recs/s   wireB/s   longtsk   srvCPU    rssKB  drift
+static-doc       dom       60844      253        0         0         0       10   754376      0
+static-doc       tile          0      352        0         0         0        0   753072      0
+dashboard        dom        2946      201        1      1045         0       40   746388      0
+dashboard        tile          0      350        0     18674         0      100   753220      0
+infinite-scroll  dom        8420      201        2     41888         0      180   766760      0
+infinite-scroll  tile          0      353        0     34196         0      280   769156      0
+heavy-app        dom      306789      217        2     76101         0      210   795608      0
+heavy-app        tile          0      355        0     13872         0      120   776988      0
+storm            dom       25294      209       60   1346113         0     3700   817704      0
+storm            tile          0      353        0    879878         0     6870   805236      0
+canvas           dom        1230      209        0         0         0      550   760836      0
+canvas           tile          0      346        0    320314         0     4800   780212      0
+video            dom        1465      204        0         0         0      300   753340      0
+video            tile          0      351        0     21121         0     2210   763872      0
+anti-instrument  dom        1627      206        4      2264         0      110   754500      0
+anti-instrument  tile          0      357        0     40630         0      440   765888      0
+wikipedia-live   dom     3589684     1746        0         0         0       10   929656      0
+bbc-live         dom      761148     3197        0         0         0      540   973372      0
+
+== INTERACTION ==
+dom  click rt=102ms echo=true | type rt=308ms typed="echo: hello" mirrored="echo: hello" correct=true []
+tile click rt=103ms echo=true | type rt=206ms typed="echo: hello" mirrored="echo: hello" correct=true [pixel: click verified via SERVER DOM (no client mirror to inspect) pixel: echo verified via SERVER DOM]
+
+== IME (CJK return-path, dom) ==
+sent="你好世界" mirrored="echo: 你好世界" correct=true rt=112ms [client-side IME composition forwarding NOT implemented in the POC client; insert_text drives the return-path probe (Phase-32 client work)]
+
+== STORM (P2 ordered-delivery) ==
+dom  verdict=steady producedRate=60/s deliveredRate=60/s backlogSlope=0.00/s finalBacklog=0 longtask=0ms
+tile verdict=n/a (pixel: latest-wins frames are self-correcting; no ordered mutation log) producedRate=0/s deliveredRate=0/s backlogSlope=0.00/s finalBacklog=0 longtask=0ms
+
+== MEMORY ×N (shared isolation) ==
+dom  rss@1=778100kB rss@2=975804kB rss@3=1163972kB perSession=192936kB
+tile rss@1=778988kB rss@2=958100kB rss@3=1131852kB perSession=176432kB
+
+== ROBUSTNESS (adversarial/heavy, dom) ==
+anti-instrument.html   verdict=captured applied=30 serverMut=28 snapshots=2 errors=0 [REL-01 periodic re-snapshot fired (self-heal available)]
+heavy-app.html         verdict=captured applied=16 serverMut=3240 snapshots=2 errors=0 [REL-01 periodic re-snapshot fired (self-heal available)]
+
+== BASELINE (N-trial p50/p95 variance, GO/HYBRID classes) ==
+static-doc
+  dom
+    firstPaintConnectMs    p50=     46.9 p95=     98.7 cv= 45.5% varOK=false (min=41.6 max=111.5 n=5)
+    serverBrowserCpuMs     p50=     10.0 p95=     10.0 cv=  0.0% varOK=true  (min=10.0 max=10.0 n=5)
+    wireBytesProduced      p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    initialSnapshotBytes   p50=  60844.0 p95=  60844.0 cv=  0.0% varOK=true  (min=60844.0 max=60844.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+  tile
+    firstPaintConnectMs    p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    serverBrowserCpuMs     p50=     10.0 p95=     10.0 cv=  0.0% varOK=true  (min=10.0 max=10.0 n=5)
+    wireBytesProduced      p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    initialSnapshotBytes   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+dashboard
+  dom
+    firstPaintConnectMs    p50=     27.9 p95=     32.2 cv=  9.0% varOK=true  (min=26.0 max=32.3 n=5)
+    serverBrowserCpuMs     p50=     40.0 p95=     58.0 cv= 31.6% varOK=false (min=20.0 max=60.0 n=5)
+    wireBytesProduced      p50=   6270.0 p95=   6270.8 cv=  0.0% varOK=true  (min=6267.0 max=6271.0 n=5)
+    initialSnapshotBytes   p50=   2946.0 p95=   2946.0 cv=  0.0% varOK=true  (min=2946.0 max=2946.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+  tile
+    firstPaintConnectMs    p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    serverBrowserCpuMs     p50=     90.0 p95=    100.0 cv=  8.1% varOK=true  (min=80.0 max=100.0 n=5)
+    wireBytesProduced      p50= 110532.0 p95= 111218.6 cv=  0.4% varOK=true  (min=109919.0 max=111273.0 n=5)
+    initialSnapshotBytes   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+article
+  dom
+    firstPaintConnectMs    p50=     54.9 p95=     95.7 cv= 29.8% varOK=false (min=54.5 max=104.7 n=5)
+    serverBrowserCpuMs     p50=     10.0 p95=     10.0 cv= 81.6% varOK=false (min=0.0 max=10.0 n=5)
+    wireBytesProduced      p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    initialSnapshotBytes   p50=  33209.0 p95=  33209.0 cv=  0.0% varOK=true  (min=33209.0 max=33209.0 n=5)
+    proxyUpstreamFetches   p50=      5.0 p95=      5.0 cv=  0.0% varOK=true  (min=5.0 max=5.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+  tile
+    firstPaintConnectMs    p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    serverBrowserCpuMs     p50=      0.0 p95=      8.0 cv=200.0% varOK=false (min=0.0 max=10.0 n=5)
+    wireBytesProduced      p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    initialSnapshotBytes   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+infinite-scroll
+  dom
+    firstPaintConnectMs    p50=     41.7 p95=     45.2 cv=  6.0% varOK=true  (min=38.3 max=46.1 n=5)
+    serverBrowserCpuMs     p50=    170.0 p95=    180.0 cv=  2.8% varOK=true  (min=170.0 max=180.0 n=5)
+    wireBytesProduced      p50= 251325.0 p95= 251325.0 cv=  0.0% varOK=true  (min=251325.0 max=251325.0 n=5)
+    initialSnapshotBytes   p50=   8420.0 p95=   8420.0 cv=  0.0% varOK=true  (min=8420.0 max=8420.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+  tile
+    firstPaintConnectMs    p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    serverBrowserCpuMs     p50=    280.0 p95=    280.0 cv=  1.4% varOK=true  (min=270.0 max=280.0 n=5)
+    wireBytesProduced      p50= 198270.0 p95= 200602.2 cv=  0.9% varOK=true  (min=195738.0 max=200733.0 n=5)
+    initialSnapshotBytes   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+heavy-app
+  dom
+    firstPaintConnectMs    p50=     94.3 p95=    142.2 cv= 23.0% varOK=false (min=86.6 max=153.1 n=5)
+    serverBrowserCpuMs     p50=    230.0 p95=    290.0 cv= 12.6% varOK=false (min=210.0 max=300.0 n=5)
+    wireBytesProduced      p50= 456621.0 p95= 456628.8 cv=  0.0% varOK=true  (min=456563.0 max=456629.0 n=5)
+    initialSnapshotBytes   p50= 306802.0 p95= 306805.6 cv=  0.0% varOK=true  (min=306797.0 max=306806.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+  tile
+    firstPaintConnectMs    p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    serverBrowserCpuMs     p50=    100.0 p95=    110.0 cv=  4.7% varOK=true  (min=100.0 max=110.0 n=5)
+    wireBytesProduced      p50=  83409.0 p95=  84460.2 cv=  0.7% varOK=true  (min=83207.0 max=84468.0 n=5)
+    initialSnapshotBytes   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyUpstreamFetches   p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+    proxyRedundantFetches  p50=      0.0 p95=      0.0 cv=  0.0% varOK=true  (min=0.0 max=0.0 n=5)
+
+== WIRE-BYTE RATIOS (dom vs tile, from baseline p50) ==
+    article snapshot dom/tile        0.000
+    article steady dom/tile          0.000
+    dashboard snapshot dom/tile      0.027
+    dashboard steady dom/tile        0.057
+    heavy-app snapshot dom/tile      3.678
+    heavy-app steady dom/tile        5.474
+    infinite-scroll snapshot dom/tile 0.042
+    infinite-scroll steady dom/tile  1.268
+    static-doc snapshot dom/tile     0.000
+    static-doc steady dom/tile       0.000
+
+== SUBRESOURCE WATERFALL (/proxy, dom classes) ==
+class            requests upstream redundant  dials reused   tls bytesRelay
+wikipedia-live         59       59         0      2     57     6     877220
+bbc-live               71       71         0      4     67     8    2636498
+
+== RECONNECT (F-32 re-render outcome) ==
+dom  outcome=pass blank=false reSnapshots=1 reconnectRedundant=0 addEventErrors=0 [grace=30s production default (real reconnect scenario); harness steady-state default 0 would tear the session down on the reload WS drop preReloadSnapshots=1 postReconnectSnapshots=1 (reload resets client __ggDomStats)]
+tile outcome=pass blank=false reSnapshots=0 reconnectRedundant=0 addEventErrors=0 [grace=30s production default (real reconnect scenario); harness steady-state default 0 would tear the session down on the reload WS drop preReloadSnapshots=0 postReconnectSnapshots=0 (reload resets client __ggDomStats) tile: reSnapshots/addEventErrors are dom-only; outcome = frame re-delivered after reconnect]
+
+== CLIPBOARD-BEFORE (dom/shared; Phase-37 baseline) ==
+copyOutWorks=false pasteInWorks=false method=structural [structural: caps.clipboard=false (client __ggClipboard.enabled=false) in dom/shared mode structural: __ggDomClient exposes no copy/paste/writeText method behavioral: navigator.clipboard.readText() unavailable/permission-blocked in headless; structural assertion stands]

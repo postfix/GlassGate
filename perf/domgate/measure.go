@@ -45,11 +45,23 @@ type serverRig struct {
 }
 
 func startRig(chromium, transport, startURL string) (*serverRig, error) {
+	return startRigGrace(chromium, transport, startURL, 0)
+}
+
+// startRigGrace is startRig with an explicit disconnect-grace override. The
+// steady-state probes use grace 0 (harnessConfig's default: a disconnected
+// session is reaped immediately so server browsers never accumulate across the
+// many sequential runs). measureReconnect needs a real grace WINDOW — websocket.go
+// closes the session synchronously on WS drop when grace == 0 (legacy branch), so
+// the reload could never reconnect — and passes the production default (30s) to
+// exercise the true F-32 reconnect path the real ssbp binary uses.
+func startRigGrace(chromium, transport, startURL string, grace time.Duration) (*serverRig, error) {
 	rootDir, err := os.MkdirTemp("", "domgate-*")
 	if err != nil {
 		return nil, err
 	}
 	cfg := harnessConfig(chromium, transport, startURL, rootDir)
+	cfg.Sessions.DisconnectGrace = config.Duration(grace)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	mgr := session.New(cfg, logger)
 	srv := server.New(cfg, mgr, logger)
@@ -120,15 +132,15 @@ func evalJSON(page *rod.Page, js string, out any) error {
 
 // domStats mirrors web/dom-client.js window.__ggDomStats.
 type domStats struct {
-	ConnectAtMs       float64 `json:"connectAtMs"`
-	FirstSnapshotAtMs float64 `json:"firstSnapshotAtMs"`
-	RebuiltAtMs       float64 `json:"rebuiltAtMs"`
-	SnapshotsApplied  uint64  `json:"snapshotsApplied"`
-	MutationsApplied  uint64  `json:"mutationsApplied"`
-	MutationsBuffered uint64  `json:"mutationsBuffered"`
-	BytesSnapshot     uint64  `json:"bytesSnapshot"`
-	BytesMutation     uint64  `json:"bytesMutation"`
-	AddEventErrors    uint64  `json:"addEventErrors"`
+	ConnectAtMs        float64 `json:"connectAtMs"`
+	FirstSnapshotAtMs  float64 `json:"firstSnapshotAtMs"`
+	RebuiltAtMs        float64 `json:"rebuiltAtMs"`
+	SnapshotsApplied   uint64  `json:"snapshotsApplied"`
+	MutationsApplied   uint64  `json:"mutationsApplied"`
+	MutationsBuffered  uint64  `json:"mutationsBuffered"`
+	BytesSnapshot      uint64  `json:"bytesSnapshot"`
+	BytesMutation      uint64  `json:"bytesMutation"`
+	AddEventErrors     uint64  `json:"addEventErrors"`
 	LastEventAppliedMs float64 `json:"lastEventAppliedAtMs"`
 }
 
