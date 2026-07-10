@@ -1,9 +1,9 @@
 ---
 gsd_state_version: 1.0
 status: active
-stopped_at: "CHECKPOINT 2026-07-09 — v6.0 KICKOFF COMPLETE; plan ready + red-team-folded; awaiting co-driver approval → autonomous. Committed: v5.0 ship (2d4138f), v6.0 kickoff (a4aab8f), research (abe1c9f). Research: 4 researchers → SUMMARY (HYBRID-ONLY directional verdict; rrweb live-mirror confirmed). REQUIREMENTS.md (gate-first: GATE/DOM/ASSET/INPUT/REL/HYBRID/INV) + ROADMAP.md (phases 31-33) authored; independent red-team `approve-with-folds` (2 BLOCKER + 5 MAJOR + 3 MINOR — ALL folded; G-v6.0-roadmap-redteam). ADDITIVE-ONLY + fidelity-first + gate-before-build hold. NEXT: co-driver approves plan → anvil-autonomous drives Phase 31 (the DOM feasibility gate) → PAUSE at GO/NO-GO/HYBRID."
-last_updated: "2026-07-09T23:45:00.000Z"
-last_activity: "2026-07-09 - v6.0 plan ready: research + REQUIREMENTS + ROADMAP authored, independent red-team folded (approve-with-folds). Awaiting co-driver approval, then autonomous Phase-31 gate."
+stopped_at: "CHECKPOINT 2026-07-10 — v6.0 Phase 32 (DOM productionization) COMPLETE + verified (pass_with_debt, 32-VERIFICATION, gate_result G-32-verify). DOM tier productionized for the GO/HYBRID classes: cookie-bearing MIME/SSRF-bounded /proxy (ASSET-02), watertight INPUT-02 capture-phase suppression, client-side IME composition capture, REL-01 content-hash self-heal + CDP DOMSnapshot drift oracle, slimDOM trim. Wave-2 caught+fixed a blank-mirror regression (time-based re-snapshot floor dropped the real post-nav snapshot → content-hash dedup; locked by a regression test). Both build legs green; pixel path unregressed (real-Chromium TestTileBrowserPixelCorrectVsWSBinary PASS); DOM end-to-end confirmed via perf/domgate. Branch anvil/phase-31-dom-transport-feasibility-gate; main untouched; UNCOMMITTED (co-driver drives commits). Phase 31 gate=HYBRID-ONLY (done). NEXT: co-driver commits P32 + decides Phase 33 (pixel-fallback detector + coexistence + full INV re-verify). Assurance: architect integration-verification, NOT independent qa; qa re-run available."
+last_updated: "2026-07-10T15:50:00.000Z"
+last_activity: "2026-07-10 — Phase 32 built (3 parallel slices) + architect-verified pass_with_debt; regression caught+fixed; presenting commit/Phase-33 decision."
 progress:
   total_phases: 3
   completed_phases: 0
@@ -28,28 +28,56 @@ mutations (rrweb-anchored), instead of pushing pixels? Kicking off; research-fir
 
 ## Current Position
 
-Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — kickoff COMPLETE; awaiting co-driver plan
-approval, then autonomous execution.
-Status: **Plan ready.** PROJECT/STATE updated; research done (4 parallel researchers → SUMMARY, HYBRID-ONLY
-directional verdict); REQUIREMENTS.md (GATE/DOM/ASSET/INPUT/REL/HYBRID/INV, gate-first) + ROADMAP.md
-(phases 31-33) authored; the independent roadmap red-team returned `approve-with-folds` (2 BLOCKER + 5
-MAJOR + 3 MINOR — ALL folded; `gate_result G-v6.0-roadmap-redteam`).
-Last activity: 2026-07-09 — reqs + roadmap authored + red-team folded; plan presented for co-driver approval
-as the handoff into autonomous phase execution.
+Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — **Phase 32 (DOM productionization) COMPLETE**
+(pass_with_debt). Phase 31 gate = HYBRID-ONLY (done). Phase 33 is the last remaining contingent phase.
+Status: **DOM tier productionized for the GO/HYBRID classes.** Built in 3 parallel slices + architect
+integration-verification: cookie-bearing MIME/SSRF-bounded `/proxy` (ASSET-02), watertight capture-phase
+INPUT-02 suppression, client-side IME composition capture, REL-01 content-hash self-heal + CDP DOMSnapshot
+drift oracle, slimDOM trim. Wave-2 caught + fixed a blank-mirror regression (a time-based re-snapshot floor
+dropped the real post-navigation snapshot → replaced with content-hash dedup; locked by a regression test).
+Both build legs green; pixel path unregressed (real-Chromium `TestTileBrowserPixelCorrectVsWSBinary` PASS);
+DOM end-to-end confirmed via `perf/domgate` (reconstruction + `/proxy` + input echo + IME return-path).
+Artifacts: 32-CONTEXT/PLAN/SUMMARY/VERIFICATION (`gate_result G-32-verify: pass_with_debt`). Branch
+`anvil/phase-31-dom-transport-feasibility-gate`; `main` untouched; **UNCOMMITTED** (co-driver drives commits).
+Assurance caveat: architect integration-verification, NOT an independent qa pass — a qa re-run is available.
+Last activity: 2026-07-10 — Phase 32 built + verified (pass_with_debt); presenting the commit/Phase-33 decision.
 
-## ▶ Next Up — co-driver plan approval → autonomous execution
+**Live-server debugging THIS session (real `ssbp` binary vs bbc.com) — one CORRECTED, one FIXED:**
+- **F-32-leak WITHDRAWN (misdiagnosis).** The reported ~661-Chromium / ~70 GB "leak" was REFUTED by a bounded
+  controlled repro: `ssbp` in the default `shared` isolation runs ONE Chromium for all sessions (3 → 1 pid)
+  and reaps it cleanly on SIGTERM. The mass chromium was the author's OWN tooling churn (3 domgate runs +
+  integration tests + browser automation), not a GlassGate defect. Latent D32-4 (non-blocking): `main.go`
+  doesn't close live sessions on exit → would orphan browsers under the non-default `process` isolation.
+- **F-32-reconnect FIXED.** A client reload went blank (`status: ready`). Root: reconnect re-ran `dom.Start`
+  (re-Expose raced + lost the snapshot), the kiosk re-navigated on reconnect (reloaded → captured a blank
+  transitional snapshot), and the client never re-drained `pending`. Fix: the DOM producer now outlives a
+  disconnect + a reconnect forces a fresh snapshot through the WARM binding (`dom.Resync`); the DOM transport
+  navigates only on the first connect; the client drains `pending` on Replayer build. Verified live
+  (screenshots): example.com AND bbc.com reload → re-render every time (bbc.com 447,825 B on 5 consecutive
+  reloads), no browser accumulation.
 
-1. **Co-driver approves the plan** (REQUIREMENTS + ROADMAP). On approval, `anvil-autonomous` drives.
-2. **Phase 31 — DOM-Transport Feasibility Spike & Gate (the keystone).** Autonomous: discuss→CONTEXT →
-   plan→PLAN → engineer executes the throwaway, **branch-isolated** end-to-end slice + a **pre-registered
-   GO/NO-GO/HYBRID rubric** + the SPA-corpus measurement (incl. pixel-path no-regression in-gate) →
-   **committed typed GO/NO-GO/HYBRID-ONLY DECISION**. PAUSE at the gate result — it decides whether 32-33 run.
-3. **Phases 32-33** — CONTINGENT on a GO/HYBRID gate (32 = productionize the DOM producer + `/proxy` +
-   reliable delivery; 33 = pixel-fallback via a new content-type detector + coexistence + full invariant
-   re-verification). A **NO-GO closes the milestone honestly at the gate** (spike reverted, nothing stranded).
+## ▶ Next Up — co-driver: commit Phase 32 + decide Phase 33
 
-**Pause points (anvil-autonomous contract):** the Phase-31 GO/NO-GO/HYBRID gate, any genuine design fork,
-blockers/refusals, and the milestone-close gate.
+Phase 32 is complete + verified (uncommitted). The only remaining v6.0 work is Phase 33 (the last contingent phase):
+1. **Commit Phase 32** (co-driver drives commits) — 7 modified files + 3 new (the `32-` phase dir,
+   `internal/dom/dom_rel_test.go`, `internal/server/proxy_test.go`) on the DOM branch; `main` stays untouched.
+2. **Phase 33 — Hybrid Fallback, Coexistence & Invariant Re-verification** — a NEW DOM content-type detector →
+   automatic pixel-fallback for the NO-GO structural walls (canvas/WebGL, `<video>`, cross-origin iframes,
+   closed shadow DOM) reusing the v4.0 `videoModeController` hysteresis; DOM tier auto-`caps`-negotiated
+   coexistence with `ws-binary` staying default; full v1–v5 invariant re-verify with the DOM tier present
+   (single-writer `-race`, SSRF incl. `/proxy`, six-trigger leak matrix incl. the rrweb injection/`bindingCalled`
+   pump, SPEC §20, both legs); the milestone security review documents the enumerated reconstruction attack
+   surface (INV-10). Closes the milestone.
+
+**Carried Phase-32 debt (non-blocking; 32-VERIFICATION):** D32-1 heavy article-snapshot is intrinsic →
+mitigated by Phase-33 coexistence (measured: CSS lever only ~6%, fidelity-risky, rejected); D32-2 IME
+client-forwarding needs a synthetic-composition-event browser UAT; D32-3 pre-existing gofmt drift in
+unmodified files left untouched.
+
+**Options at this pause:** (a) proceed into Phase 33 (discuss→plan→execute→verify); (b) independent qa re-run
+of the P31 gate + P32 first; (c) commit P32 then pause.
+
+**Pause points (anvil-autonomous contract):** genuine design forks, blockers/refusals, and the milestone-close gate.
 
 **Locked v6.0 constraints (apply to the whole milestone):**
 - **ADDITIVE-ONLY.** The pixel path (ws-binary / tile / WebRTC) stays the default main line — no removal, no

@@ -145,6 +145,22 @@
     function onMirrorFocusIn() {
       setTimeout(function () { if (vp) vp.focus({ preventScroll: true }); }, 0);
     }
+    // INPUT-02 watertight suppression: inside the mirror doc, cancel the full
+    // native-interaction set (capture-phase) so a rebuilt <a href>/<form>/
+    // <button> can NEVER navigate, submit, or otherwise act on the CLIENT page.
+    // Input still round-trips to the SERVER via the unchanged top-document
+    // overlay (INPUT-01 untouched). Defined ONCE at closure scope so
+    // addEventListener de-dups per doc across the rrweb rebuilds that re-invoke
+    // guardMirrorFocus (same pattern as onMirrorKey).
+    var MIRROR_SUPPRESS_EVENTS = [
+      "click", "auxclick", "dblclick", "mousedown", "mouseup", "submit",
+      "keypress", "contextmenu", "wheel", "dragstart", "drag", "drop",
+      "beforeinput", "paste", "cut",
+    ];
+    function onMirrorSuppress(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     function guardMirrorFocus() {
       var ifr = root.querySelector("iframe");
       if (!ifr || !ifr.contentDocument) return false;
@@ -152,6 +168,9 @@
       idoc.addEventListener("keydown", onMirrorKey, true);
       idoc.addEventListener("keyup", onMirrorKey, true);
       idoc.addEventListener("focusin", onMirrorFocusIn, true);
+      for (var si = 0; si < MIRROR_SUPPRESS_EVENTS.length; si++) {
+        idoc.addEventListener(MIRROR_SUPPRESS_EVENTS[si], onMirrorSuppress, true);
+      }
       return true;
     }
     window.__ggGuardMirrorFocus = guardMirrorFocus;
@@ -176,6 +195,15 @@
         /* older/newer emitter shape; non-fatal */
       }
       window.__ggDomReplayer = replayer;
+      // Drain anything that raced ahead of the Replayer build. A reconnect can
+      // deliver the FullSnapshot before replay.min.js finishes loading; feed()
+      // buffered it (replayer was null). Apply in arrival order now that the
+      // Replayer exists, else the reconnected mirror stays blank.
+      if (pending.length) {
+        var q = pending;
+        pending = [];
+        for (var i = 0; i < q.length; i++) feed(q[i]);
+      }
     });
   }
 

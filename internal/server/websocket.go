@@ -147,10 +147,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		tileSink = s.newTileSink(sess)
 		sess.SetSink(tileSink)
 	case "dom":
-		// EXPERIMENTAL Phase-31 DOM transport: NO pixel Sink. The DOM producer
-		// (dom.Start, below) is a distinct producer that enqueues rrweb
-		// snapshots/mutations directly onto the transport-agnostic mailbox; it
-		// does NOT implement FrameSink and does NOT drive the CDP screencast.
+		// EXPERIMENTAL, operator-opt-in DOM transport (--transport dom): NO pixel
+		// Sink. The DOM producer (dom.Start, below) is a DISTINCT, ADDITIVE-ONLY
+		// producer that enqueues rrweb snapshots/mutations directly onto the
+		// transport-agnostic mailbox; it does NOT implement FrameSink and does NOT
+		// drive the CDP screencast, so the pixel transports are untouched.
 	default:
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 	}
@@ -181,18 +182,28 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		// navigate to the start URL (kiosk mode, SPEC §2). Starting the cast
 		// before navigation ensures the frame-ack loop is running when the
 		// navigation triggers repaints — frames flow from the first paint.
+		domFirstConnect := false
 		if s.cfg.Streaming.Transport == "dom" {
-			// EXPERIMENTAL Phase-31 DOM producer: inject rrweb-record and stream
-			// serialized DOM + mutations onto the mailbox INSTEAD of the CDP
-			// screencast. Reuses the SetStreamStop teardown seam (invoked by
-			// Manager.Close before the browser is killed, exactly like the
-			// screencast + copy-hook stops). Register the producer stats under the
-			// session id for the gate harness (throwaway measurement plumbing).
-			if stop, stats, err := dom.Start(sess.Page, sess, s.cfg, s.log); err != nil {
-				s.log.Error("dom producer start failed", slog.String("session_id", id), slog.String("err", err.Error()))
-			} else {
-				dom.RegisterStats(sess.ID, stats)
-				sess.SetStreamStop(stop)
+			// EXPERIMENTAL, operator-opt-in DOM producer: inject rrweb-record and
+			// stream serialized DOM + mutations onto the mailbox INSTEAD of the CDP
+			// screencast (ADDITIVE-ONLY — the pixel path is unchanged). Reuses the
+			// SetStreamStop teardown seam (invoked by Manager.Close before the
+			// browser is killed, exactly like the screencast + copy-hook stops).
+			// Reconnect-safe: the DOM producer outlives a WS disconnect (grace
+			// window), so a reload reconnects to a still-running producer. Force a
+			// fresh FullSnapshot to the new client through the WARM binding (Resync
+			// resets the REL-01 dedup + re-runs the in-page recorder) rather than
+			// re-injecting — a re-Expose races the fresh binding's event listener
+			// against the immediate snapshot and loses it (blank mirror). Only the
+			// first connect starts the producer + registers its teardown stop.
+			if !dom.Resync(sess) {
+				domFirstConnect = true
+				if stop, stats, err := dom.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+					s.log.Error("dom producer start failed", slog.String("session_id", id), slog.String("err", err.Error()))
+				} else {
+					dom.RegisterStats(sess.ID, stats)
+					sess.SetStreamStop(stop)
+				}
 			}
 		} else if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
 			s.log.Error("screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
@@ -200,13 +211,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			sess.SetStreamStop(stop)
 		}
 		// Kiosk navigation (default https://www.bbc.com). DEFERRED until the
-		// client's first viewport (resize) is applied, so the page lays out at the
-		// real window size from the FIRST paint — otherwise it loads at the default
-		// viewport and the wrong-size initial render only self-corrects on a manual
-		// resize. Falls back after a short grace so a client that never sends a
-		// resize (a non-conformant/test client) still gets the kiosk page. Runs on
-		// every connect; reconnect re-navigates the same way.
-		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" {
+		// client's first viewport (resize) is applied so the page lays out at the
+		// real window size from the FIRST paint. Runs on every PIXEL connect. For
+		// the DOM transport it runs ONLY on the first connect: a reconnect reuses
+		// the already-loaded page (dom.Resync re-syncs the new client to it), so
+		// re-navigating would reload the page and the resync would capture the
+		// blank transitional state as the client's FIRST snapshot — which rrweb
+		// liveMode will not rebuild away from (a permanently blank reloaded mirror).
+		domReconnect := s.cfg.Streaming.Transport == "dom" && !domFirstConnect
+		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" && !domReconnect {
 			const connectNavResizeGrace = 750 * time.Millisecond
 			go func() {
 				select {

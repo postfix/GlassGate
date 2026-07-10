@@ -1100,6 +1100,12 @@
     };
   }
   document.addEventListener("keydown", (e) => {
+    // IME composition guard: while an input method editor composes (CJK, dead
+    // keys, accents) the browser fires keydown with keyCode 229 / isComposing.
+    // Forwarding those as key_down sends premature/duplicate keys — the committed
+    // string arrives once via compositionend -> insert_text. Placed BEFORE the
+    // paste-combo check so composition never triggers any other keydown logic.
+    if (e.isComposing || e.keyCode === 229) return;
     if (clipboardEnabled && isPasteCombo(e)) {
       // SOLE paste driver (PASTE-01, folded BLOCKER-1): suppress the forwarded
       // key_down for the paste combo so the page sees ONLY the server's post-seed
@@ -1138,6 +1144,23 @@
       shift: mods.shift,
       meta: mods.meta,
     });
+  });
+
+  // IME composition capture: an input method editor commits its composed string
+  // (CJK, accents, etc.) via compositionend, NOT via per-keystroke key_down
+  // (those are suppressed by the isComposing/229 guard above). Send the committed
+  // text once through the existing insert_text path; compositionstart/update
+  // carry no committed data, so only the telemetry counter moves. __ggIme is a
+  // UI-01-safe counter for UAT (no DOM injection).
+  window.__ggIme = { compositions: 0, inserted: 0 };
+  document.addEventListener("compositionstart", () => {
+    window.__ggIme.compositions += 1;
+  });
+  document.addEventListener("compositionend", (e) => {
+    if (e.data) {
+      send({ type: "insert_text", text: e.data });
+      window.__ggIme.inserted += 1;
+    }
   });
 
   // Resize: when the browser window changes size, send the new CSS viewport so

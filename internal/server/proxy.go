@@ -3,18 +3,19 @@ package server
 import (
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/postfix/GlassGate/internal/security"
 )
 
-// proxyMaxBytes is the per-asset size cap on the EXPERIMENTAL Phase-31 DOM
-// asset proxy (ASSET-01/ASSET-02), matching the 1 MiB-class budget used
-// elsewhere in the POC (the WS uplink SetReadLimit). Throwaway: enough that
-// real page images/fonts render for the gate's fidelity screenshot without
+// proxyMaxBytes is the per-asset size cap on the DOM-transport asset proxy
+// (ASSET-01/ASSET-02), matching the 1 MiB-class budget used elsewhere (the WS
+// uplink SetReadLimit). Enough that real page images/fonts render without
 // letting a crafted URL stream an unbounded body into the server.
 const proxyMaxBytes = 1 << 20 // 1 MiB
 
@@ -22,24 +23,60 @@ const proxyMaxBytes = 1 << 20 // 1 MiB
 // never wedges a proxy request goroutine.
 const proxyFetchTimeout = 10 * time.Second
 
-// handleProxyAsset is the bare-Go asset-proxy fallback for the DOM transport
-// (ARCHITECTURE §4.3 option B). The reconstructed DOM's subresource URLs were
-// rewritten server-side to /proxy/{session_id}?u=<abs-url> (internal/dom), so
-// the sandboxed-iframe client fetches images/fonts THROUGH GlassGate and never
-// contacts the target origin directly.
+// proxyAllowedMediaTypes is the exact-match half of the response MIME allow-list
+// (ASSET-02): passive subresource media that the DOM asset proxy may relay back
+// to the sandboxed iframe. Fonts served under legacy application/* types and the
+// CDN-generic application/octet-stream are included; everything not in this set
+// (and not matching proxyAllowedMediaPrefixes) is rejected with 415.
+var proxyAllowedMediaTypes = map[string]bool{
+	"text/css":                      true,
+	"application/font-woff":         true,
+	"application/font-woff2":        true,
+	"application/octet-stream":      true,
+	"application/vnd.ms-fontobject": true,
+}
+
+// proxyAllowedMediaPrefixes is the prefix half of the response MIME allow-list:
+// whole media families that are always passive subresources.
+var proxyAllowedMediaPrefixes = []string{"image/", "font/", "video/", "audio/"}
+
+// mediaTypeAllowed reports whether mediaType (lower-cased, parameters already
+// stripped by mime.ParseMediaType) is a passive subresource media type the DOM
+// asset proxy may relay. Active/markup content — text/html, application/xhtml+xml,
+// application/javascript, text/javascript — is NOT in the set and is rejected: a
+// reconstructed page must never pull executable or document content back through
+// the proxy.
+func mediaTypeAllowed(mediaType string) bool {
+	if proxyAllowedMediaTypes[mediaType] {
+		return true
+	}
+	for _, prefix := range proxyAllowedMediaPrefixes {
+		if strings.HasPrefix(mediaType, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// handleProxyAsset is the cookie-bearing bare-Go asset proxy for the DOM
+// transport (ARCHITECTURE §4.3 option B). The reconstructed DOM's subresource
+// URLs are rewritten server-side to /proxy/{session_id}?u=<abs-url>
+// (internal/dom), so the sandboxed-iframe client fetches images/fonts/CSS
+// THROUGH GlassGate and never contacts the target origin directly.
 //
-// THROWAWAY POC posture (measurement-sufficient, NOT hardened — Phase 32 owns
-// hardening): because this is a NEW server-side egress path that BYPASSES the
-// browser hijack guard (unlike the browser-mediated option A), it INDEPENDENTLY
-// re-applies the SSRF boundary — the scheme allow-list + security.HostIsBlocked
-// (private/loopback/metadata IP block, DNS-resolution check) + a size cap. It
-// does NOT ride session cookies (so cookie-gated subresources will not load —
-// an enumerated fidelity gap, not a bug), and its wider abuse surface
-// (cache-poisoning, header leakage, response splitting) is enumerated as
-// accepted-and-deferred in 31-SUMMARY.md.
+// Because this is a server-side egress path that BYPASSES the browser hijack
+// guard (unlike the browser-mediated option A), it INDEPENDENTLY enforces the
+// security boundary: the scheme allow-list + security.HostIsBlocked
+// (private/loopback/metadata IP block, DNS-resolution check) on the way OUT, a
+// response MIME allow-list (passive subresource media only — no html/js/markup)
+// on the way BACK, and proxyMaxBytes/proxyFetchTimeout caps throughout. It rides
+// the session's browser cookie jar via page.Cookies([url]) so cookie-gated
+// subresources load; Chromium scopes that call to the target origin, so there is
+// no cross-site cookie leak.
 func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 	sid := r.PathValue("session_id")
-	if _, ok := s.mgr.Get(sid); !ok {
+	sess, ok := s.mgr.Get(sid)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -74,6 +111,12 @@ func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// NOTE: the enforced target scope is deliberately scheme + HostIsBlocked (SSRF)
+	// + the response MIME allow-list + the size cap — NOT the session's
+	// VisitedOrigins(). VisitedOrigins records only navigation *documents*, so
+	// scoping subresource fetches to it would wrongly block legitimate third-party
+	// asset origins (fonts.gstatic.com, image CDNs, ...) that a page references but
+	// never navigates to.
 
 	ctx := r.Context()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
@@ -81,7 +124,32 @@ func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadGateway)
 		return
 	}
-	req.Header.Set("User-Agent", "GlassGate-DOM-proxy/0.1 (Phase-31 spike)")
+	req.Header.Set("User-Agent", "GlassGate-DOM-proxy/1.0")
+	// Cookie-bearing fetch: relay the session's browser cookies scoped to the
+	// target URL so cookie-gated subresources (auth'd CDN assets, etc.) load.
+	// page.Cookies([url]) is origin-scoped by Chromium to the target URL, so only
+	// the target origin's cookies are attached — no cross-site leak. A nil Page is
+	// a fake-launched (no-browser) session and simply skips this step (must not
+	// panic).
+	if sess.Page != nil {
+		if cookies, _ := sess.Page.Cookies([]string{target.String()}); len(cookies) > 0 {
+			var b strings.Builder
+			for _, c := range cookies {
+				if c == nil || c.Name == "" {
+					continue
+				}
+				if b.Len() > 0 {
+					b.WriteString("; ")
+				}
+				b.WriteString(c.Name)
+				b.WriteByte('=')
+				b.WriteString(c.Value)
+			}
+			if b.Len() > 0 {
+				req.Header.Set("Cookie", b.String())
+			}
+		}
+	}
 	client := &http.Client{Timeout: proxyFetchTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -90,11 +158,23 @@ func (s *Server) handleProxyAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	// Response MIME allow-list (ASSET-02): relay only passive subresource media.
+	// Reject active/markup content (text/html, application/javascript, ...) with
+	// 415 BEFORE copying any body. A missing/empty Content-Type is allowed (some
+	// CDNs omit it) but still rides the size cap below.
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		mediaType, _, perr := mime.ParseMediaType(ct)
+		if perr != nil || !mediaTypeAllowed(mediaType) {
+			s.log.Debug("dom proxy rejected content-type",
+				slog.String("session_id", sid),
+				slog.String("content_type", ct))
+			http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
+			return
+		}
 		w.Header().Set("Content-Type", ct)
 	}
-	// Let the reconstructed page cache subresources briefly (throwaway; keeps the
-	// storm/scroll harness from re-fetching the same asset every re-snapshot).
+	// Let the reconstructed page cache subresources briefly (keeps the
+	// scroll/re-snapshot harness from re-fetching the same asset every rebuild).
 	w.Header().Set("Cache-Control", "private, max-age=60")
 	w.WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(w, io.LimitReader(resp.Body, proxyMaxBytes)); err != nil {

@@ -486,8 +486,8 @@ Research: `.planning/research/v6.0/` (STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMA
 | 28. Remote→Local Copy | v5.0 | 0/2 | Planned | - |
 | 29. Bidirectional Hardening (Normalization & Echo) | v5.0 | 0/2 | Planned | - |
 | 30. Isolation Regression & Security Gate | v5.0 | 0/1 | Planned | - |
-| 31. DOM-Transport Feasibility Spike & Gate | v6.0 | 0/- | Planned | - |
-| 32. DOM Producer, Asset Proxy & Reliable Delivery | v6.0 | 0/- | Planned (contingent on P31) | - |
+| 31. DOM-Transport Feasibility Spike & Gate | v6.0 | gate | Complete — HYBRID-ONLY | 2026-07-10 |
+| 32. DOM Producer, Asset Proxy & Reliable Delivery | v6.0 | 1/1 | Complete — pass_with_debt | 2026-07-10 |
 | 33. Hybrid Fallback, Coexistence & Invariant Re-verification | v6.0 | 0/- | Planned (contingent on P31) | - |
 
 ## Future Optimizations (for discussion — not scheduled)

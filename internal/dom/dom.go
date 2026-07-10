@@ -31,6 +31,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -39,6 +40,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 	"github.com/ysmood/gson"
 
 	"github.com/postfix/GlassGate/internal/config"
@@ -88,10 +90,11 @@ type domMutation struct {
 // harness can compare against what the CLIENT applied (the P2 drop/backlog
 // signal) and size the snapshot vs mutation byte split (P1).
 type Stats struct {
-	SnapshotEvents atomic.Uint64 // FullSnapshot groups emitted (initial + re-snapshots)
-	MutationEvents atomic.Uint64 // incremental events forwarded
-	SnapshotBytes  atomic.Uint64 // wire bytes of dom_snapshot payloads
-	MutationBytes  atomic.Uint64 // wire bytes of dom_mutation control messages
+	SnapshotEvents     atomic.Uint64 // FullSnapshot groups emitted (initial + re-snapshots)
+	MutationEvents     atomic.Uint64 // incremental events forwarded
+	SnapshotBytes      atomic.Uint64 // wire bytes of dom_snapshot payloads
+	MutationBytes      atomic.Uint64 // wire bytes of dom_mutation control messages
+	SnapshotsCoalesced atomic.Uint64 // FullSnapshots skipped by the min-interval floor
 }
 
 // Start injects rrweb-record into page and streams its serialized DOM + mutation
@@ -126,6 +129,7 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 	// concurrently for re-injected frames, so guard defensively.
 	var mu sync.Mutex
 	var pendingMeta json.RawMessage
+	var lastSnapHash uint64 // REL-01: fnv64a of the last FullSnapshot payload SENT (0 = none yet)
 
 	// forward is the JS→Go sink: each __ggDomEmit(batchJSON) delivers a JSON array
 	// of rrweb events. Route FullSnapshot (with its Meta) to the binary frame
@@ -147,6 +151,8 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 			case evtMeta:
 				pendingMeta = ev
 			case evtFullSnapshot:
+				// Build the [Meta, FullSnapshot] group first so its serialized
+				// bytes can be content-hashed for the REL-01 dedup below.
 				group := []json.RawMessage{ev}
 				if pendingMeta != nil {
 					group = []json.RawMessage{pendingMeta, ev}
@@ -156,6 +162,23 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 				if mErr != nil {
 					continue
 				}
+				// REL-01 dedup: coalesce (drop) a FullSnapshot byte-identical to
+				// the last one SENT. This bounds a pathological identical-re-
+				// snapshot storm (the P31 anti-instrument drove 88 near-identical
+				// multi-MB snapshots) WITHOUT ever dropping a content-changing
+				// snapshot: the empty about:blank→loaded transition, a SPA route
+				// change, and any real mutation-driven re-snapshot all serialize
+				// differently and pass. Dropping a re-snapshot identical to the
+				// client's current state is safe for self-heal — no missed
+				// mutation could change the DOM without changing the bytes.
+				h := fnv.New64a()
+				_, _ = h.Write(payload)
+				sum := h.Sum64()
+				if shouldCoalesceSnapshot(sum, lastSnapHash) {
+					stats.SnapshotsCoalesced.Add(1)
+					continue
+				}
+				lastSnapHash = sum
 				n := seq.Add(1)
 				meta, _ := json.Marshal(domSnapshotMeta{Type: "dom_snapshot", Seq: n, TS: time.Now().UnixMilli()})
 				sess.SendFrameEnvelope(session.FrameEnvelope{Meta: meta, Payload: payload})
@@ -202,6 +225,10 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 	}
 
 	stop := func() {
+		liveProducers.Delete(sid)
+		// Stop the in-page rrweb recorder + reset the realm flags. Best-effort:
+		// the page may already be gone (crash teardown) — ignore the error.
+		_, _ = page.Eval(`() => { try { if (window.__ggDomRecStop) { window.__ggDomRecStop(); window.__ggDomRecStop = null; } } catch (e) {} window.__ggDomRecording = false; }`)
 		e := removeScript()
 		u := unbind()
 		if log != nil && (e != nil || u != nil) {
@@ -209,7 +236,84 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 				slog.Any("remove_script", e), slog.Any("unbind", u))
 		}
 	}
+	// Register the live producer so a WS reconnect can force a fresh FullSnapshot
+	// to the new client through the WARM binding (Resync) rather than re-injecting:
+	// the producer outlives a disconnect (grace window), and a re-Expose would race
+	// the new binding's event listener against the immediate snapshot and lose it.
+	liveProducers.Store(sid, &liveProducer{
+		resetDedup: func() { mu.Lock(); lastSnapHash = 0; mu.Unlock() },
+		reinvoke: func() {
+			_, _ = page.Eval("(" + recordBootstrapFn + ")(" + fmt.Sprintf("%d", resnapMs.Milliseconds()) + ");")
+		},
+	})
 	return stop, stats, nil
+}
+
+// liveProducer is the per-session handle a WS reconnect uses to re-sync a newly
+// connected client WITHOUT re-injecting (which would race the fresh binding's
+// event listener against the immediate snapshot and lose it). Populated by Start,
+// removed by its stop.
+type liveProducer struct {
+	resetDedup func() // zero the REL-01 dedup so the forced snapshot is not coalesced
+	reinvoke   func() // re-run the in-page recorder bootstrap → fresh FullSnapshot via the warm binding
+}
+
+var liveProducers sync.Map // map[string]*liveProducer (session id → live producer)
+
+// Resync forces the running DOM producer for sess to emit a fresh FullSnapshot to
+// a newly (re)connected client, resetting the REL-01 dedup so it is not coalesced
+// against what the prior client already received. Returns false when no producer
+// is running for sess (the first connect — the caller starts one). The producer
+// outlives a WS disconnect (grace window), so a reload reconnects to a warm
+// binding; forcing a snapshot through it avoids the re-Expose race that leaves the
+// reloaded mirror blank.
+func Resync(sess *session.Session) bool {
+	v, ok := liveProducers.Load(sess.ID)
+	if !ok {
+		return false
+	}
+	lp := v.(*liveProducer)
+	lp.resetDedup()
+	lp.reinvoke()
+	return true
+}
+
+// shouldCoalesceSnapshot is the pure REL-01 dedup decision extracted for test:
+// it reports whether a FullSnapshot whose serialized payload hashes to newHash
+// should be coalesced (dropped), given the hash of the last snapshot that was
+// SENT. The first snapshot (lastHash zero) always passes; thereafter a snapshot
+// byte-identical to the last one sent is coalesced (the pathological identical-
+// re-snapshot storm), while any content-changing snapshot (different bytes →
+// different hash) always passes.
+func shouldCoalesceSnapshot(newHash, lastHash uint64) bool {
+	return lastHash != 0 && newHash == lastHash
+}
+
+// DriftCheck is the REL-01 mirror-vs-server-truth drift oracle: it captures the
+// SERVER page's live DOM node count via CDP (DOMSnapshot.captureSnapshot) so a
+// harness/test can compare it against the CLIENT mirror's reconstructed node
+// count and detect a silent desync (a dropped mutation over the lossy control
+// mailbox). It is deliberately OFF the hot path — on-demand only, NEVER called
+// from forward — because a full DOM snapshot capture is far too heavy to run per
+// event; it complements (not replaces) the periodic re-snapshot self-heal.
+func DriftCheck(page *rod.Page) (serverNodes int, err error) {
+	if page == nil {
+		return 0, fmt.Errorf("dom: DriftCheck: nil page")
+	}
+	res, err := (proto.DOMSnapshotCaptureSnapshot{ComputedStyles: []string{}}).Call(page)
+	if err != nil {
+		return 0, fmt.Errorf("dom: DriftCheck capture snapshot: %w", err)
+	}
+	// captureSnapshot returns a flattened array of documents (main + iframes);
+	// each document's Nodes.NodeName has one entry per node, so its length is the
+	// per-document node count. Sum across documents for the whole tree.
+	for _, doc := range res.Documents {
+		if doc == nil || doc.Nodes == nil {
+			continue
+		}
+		serverNodes += len(doc.Nodes.NodeName)
+	}
+	return serverNodes, nil
 }
 
 // StatsFor is the session→Stats registry the in-process gate harness reads. The
