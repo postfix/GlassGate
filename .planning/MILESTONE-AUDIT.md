@@ -1,116 +1,108 @@
 ---
 author: architect
 responsible: architect
-emitted_at: 2026-07-09T21:50:00.000Z
+emitted_at: 2026-07-10T04:30:00.000Z
 phase: close
 artifact_kind: milestone-audit
-milestone: v5.0
+milestone: v6.0
 status: locked
 verdict: complete
 parent_artifacts:
   - .planning/ROADMAP.md
   - .planning/REQUIREMENTS.md
   - .planning/PROJECT.md
-  - docs/ARCHITECTURE.md
-  - .planning/phases/27-clipboard-channel-paste/27-VERIFICATION.md
-  - .planning/phases/28-remote-local-copy/28-VERIFICATION.md
-  - .planning/phases/29-bidirectional-hardening/29-VERIFICATION.md
-  - .planning/phases/30-isolation-regression-security-gate/30-VERIFICATION.md
-  - .planning/phases/30-isolation-regression-security-gate/30-SECURITY-REVIEW.md
+  - .planning/research/v6.0/SUMMARY.md
+  - .planning/phases/31-dom-transport-feasibility-gate/31-DECISION.md
+  - .planning/phases/31-dom-transport-feasibility-gate/31-VERIFICATION.md
+  - .planning/phases/31-dom-transport-feasibility-gate/31-SUMMARY.md
 ---
 
-# Milestone Audit — GlassGate v5.0 Transparent Clipboard Sync
+# Milestone Audit — GlassGate v6.0 Semantic DOM Transport (Feasibility POC)
 
-**Verdict: COMPLETE (ship, carrying 1 accepted residual routed to the future DLP milestone).** The built
-system matches the milestone's stated intent. This audit is grounded in a **re-read of the clipboard
-subsystem code this session** (not the phase SUMMARYs) and a re-run of the clipboard test suites + the full
-`-race -p 1 ./...` gate.
+**Verdict: COMPLETE as a feasibility POC, closed at the gate by co-driver decision.** The milestone's stated
+intent was to *investigate + measure* whether a DOM-reconstruction transport can transparently replace
+pixel streaming for heavy interactive SPAs, gate-first, with GO / NO-GO / HYBRID-ONLY all acceptable
+outcomes. It did exactly that: a throwaway, branch-isolated end-to-end slice was built and measured against a
+pre-registered rubric, producing a measured **HYBRID-ONLY** verdict. The co-driver, on that answer, chose to
+**stop at the gate** — the productionization (Phases 32–33) is deferred to a future milestone. This is the
+gate-first discipline working as designed: the feasibility question is answered *before* investing in a full
+build, and nothing is stranded.
 
-## Intent vs built system (refinement check)
+This audit is grounded in a **re-read of the gate artifacts + a fresh check of the code this session** (both
+build legs compile; dom/config/negotiation tests pass; the live-Wikipedia reconstruction screenshot is real;
+the raw measurements trace to the DECISION), not in a worker's summary.
 
-**Intent (PROJECT/REQUIREMENTS):** transparent bidirectional plain-text clipboard — copy/paste through the
-gateway indistinguishable from a native page; pure-CDP/pure-Go (both legs); no protocol bump; the v1–v4
-safety invariants must survive.
+## Intent vs delivered (refinement check)
 
-**Built (re-read this session):**
-- **Two additive control messages** over the existing single-writer WS: `clipboard_paste` (C→S, inline in
-  `readLoop`, no socket write) and `clipboard_content` (S→C, via `session.Send`). No protocol bump. ✓
-- **Paste (PASTE-01/02):** client is the SOLE paste driver (gesture-only Ctrl+V → `driveLocalPaste` → one
-  `clipboard_paste`); server grants the context clipboard perms + seeds via `navigator.clipboard.writeText` +
-  dispatches a real dedicated Ctrl+V (VK 0x56) so the site's OWN `paste` fires `isTrusted`. Proven E2E
-  (`TestClipboardPasteProcessModeE2E`: one client paste ⇒ one trusted page paste, byte-exact). ✓
-- **Copy (COPY-01/02):** per-page capture-phase `copy`/`cut` hook + `writeText`/`ClipboardItem` interception
-  (`copyHookFn` + `page.Expose("__ggCopyEmit")`) forwards the selection; client `writeLocalClipboard` →
-  `writeText` (retry-on-focus, UI-01 opaque string). Proven E2E (`TestClipboardCopyProcessModeE2E` both
-  capture points; `TestClipboardCopyCrossSessionIsolationE2E` A→B confinement). ✓
-- **CLIP-04 fork resolved (Option 1):** clipboard is effective ONLY under `process` isolation
-  (`ClipboardEffective()` = `clipboard.enabled && isolation=="process"`); under the default `shared`
-  isolation the process-global buffer would leak, so the bridge is **inert** there (no hook,
-  `caps.clipboard=false`, proven `TestClipboardCopySharedModeInertE2E`). ✓
-- **Normalization (NORM-01):** `normalizeClipboardText` (LF / valid-UTF-8 / control-strip) +
-  `truncateClipboardText` (rune-safe, marker) applied both directions at the session chokepoints. Proven
-  unit + E2E (CRLF→LF on the wire, byte-exact CJK/emoji). ✓
-- **Echo (NORM-02):** the one real self-echo (paste seed's `writeText`) suppressed at its source by the
-  synchronous `__ggClipSeedGuard`; NO server value-equality dedup (would false-positive on re-copy); a
-  gesture-bypass one-shot client guard. **Structural finding: an echo storm is impossible in the
-  gesture-driven architecture** — proven (`TestClipboardCopyNoStormAndNormalizationE2E`,
-  `TestClipboardPasteSeedNoEchoE2E`). ✓
-- **Isolation/security (INV-07/08):** copy-hook goroutine named + reaped across the six teardown triggers
-  (`TestAllTriggersReleaseCopyHook`); SPEC §20 no-regression; persistence untouched (clipboard never in
-  `BrowserState`); pastejacking residual S30-1 recorded + accepted. ✓
+**Intent (PROJECT/REQUIREMENTS):** answer "can DOM streaming be transparent for heavy interactive SPAs?"
+with measurement, not assertion; additive-only (pixel path untouched); fidelity-first (isolation deferred);
+a hard gate that may honestly conclude GO/NO-GO/HYBRID.
 
-**Refinement holds:** the concrete system satisfies the abstract intent — copy/paste IS transparent
-(native `isTrusted` paste, real OS-clipboard write), additive (no protocol/invariant regression), and
-correctly scoped (process-isolation-only, inert where unsafe).
+**Delivered:**
+- **The answer (D-31-gate, typed, locked):** **HYBRID-ONLY.** Transparent + a genuine win for
+  document/text/dashboard/low-motion-form content (crisp *selectable* text + find-in-page pixels can't give;
+  dashboard **0.06× tile bandwidth = ~17× win**); structurally impossible for `<canvas>`/WebGL and `<video>`
+  (not DOM-serializable → blank), and a clear loss for mutation-storm (63% server CPU, 1.35 MB/s) and
+  very-heavy-framework churn (5.5× tile bytes). The headline hypothesis — "transparent for *heavy
+  interactive* SPAs" — was **falsified**, exactly as the independent red-team predicted. ✓
+- **A working throwaway slice** (branch `anvil/phase-31-dom-transport-feasibility-gate`): rrweb 2.1.0
+  injected server-side via the v5.0 clipboard precedent; `FullSnapshot`→binary / incremental→JSON over the
+  single-writer mailbox; client `Replayer` live-mode sandboxed-iframe rebuild (UI-02: no target JS
+  client-side); a transparent canvas overlay reusing the input path verbatim; a bare `/proxy` asset route.
+  It live-mirrored a real Wikipedia article + a fixture corpus. ✓
+- **A load-bearing risk resolved (D-31-rel02-fork):** the feared P2 catastrophe (ordered stream vs GlassGate's
+  lossy mailbox) **did not occur** — rrweb coalesces to ~60 events/s, so the mailbox never overflows;
+  **REL-01 (periodic re-snapshot) is sufficient; REL-02 not needed.** A real design finding, not a guess. ✓
+- **Pre-registration held (GATE-02a):** the rubric was committed before the corpus run (git-ordered); the
+  decision was scored against it — the gate could not soft-pass itself (the red-team's BLOCKER-1 fold). ✓
 
-## Invariant survival (re-verified, not assumed)
+**Refinement holds:** the concrete outcome (a measured HYBRID-ONLY verdict + a de-risking slice) satisfies
+the abstract intent (answer the feasibility question, gate-first, additive, honest). A POC that concludes
+"HYBRID, and here's exactly which content wins/loses and why" *is* the deliverable — not a shipped transport.
 
-| Invariant | Survived? | How |
-|-----------|-----------|-----|
-| #1 single-writer (`-race`) | YES | both clipboard msgs ride the single pump / inline read-side; full `-race -p 1` EXIT 0 |
-| #3 SSRF | YES | clipboard is a control msg, not a navigation; SSRF router untouched |
-| #4 downloads | YES | clipboard is text-only + 256 KiB-capped ⇒ not a file-exfil path |
-| #5/#7 isolation + UI-01 | YES | per-page/per-context hook, process-only; client `writeText`-only (no DOM) |
-| #6 idempotent teardown | YES | copy-hook stop reaped exactly-once across all 6 triggers + concurrent |
-| #10 both build legs | YES | pure CDP/Go; `CGO_ENABLED=0` runs the clipboard path |
-| persistence (v3) | YES | `BrowserState` = Cookies+LocalStorage only; clipboard never captured/restored |
-| SPEC §20 | YES | no regression (additive) |
+## ADDITIVE-ONLY (the co-driver's #1 directive) — held
 
-## The residual (accepted, not a gap)
+- **No code shipped to `main`.** The entire spike lives on an unmerged branch; `main` carries only planning +
+  the gate-record docs. The default pixel transport (`ws-binary`) and every pixel path are untouched.
+- **Pixel no-regression proven in-gate (GATE-01a, the red-team's BLOCKER-2 fold):** both build legs green +
+  the caps/negotiation + tile/binary tests pass. The additive dispatch edits (caps struct, transport switch,
+  `handleWS`, `client.js`, `config.go`) leave the pixel path behaviorally unchanged.
 
-**S30-1 (MEDIUM, accepted):** copy-out pastejacking — a malicious isolated page can put text on the local
-clipboard on copy. Native-equivalent, `text/plain`-only, CLIP-02-capped, logged (direction+size, not
-content). Its mitigation home is the **deferred DLP/content-policy milestone** (changes the transparent
-contract). Recorded in `30-SECURITY-REVIEW.md`.
+## Requirements disposition
 
-## Honest scope notes
+- **GATE-01/01a/02/02a/03 — MET** (the milestone's core deliverable: the measured, pre-registered,
+  pixel-safe, typed gate decision).
+- **DOM-01/03/04, ASSET-01, INPUT-01/02(min), REL-01 — MET at throwaway/spike grade** (built + measured on
+  the branch; NOT productionized).
+- **DOM-02 (full negotiation), ASSET-02, HYBRID-01/02, INV-09/10, REL-02 — DEFERRED** to a future
+  productionization milestone (the Phase 32/33 scope). REL-02 is *resolved as not-needed*; the rest await the
+  build the co-driver deferred.
 
-- **Phase 28's code was found complete in-tree** (the shared `clipboard.go` seam was built during the P27
-  span — the paste seed-guard and the copy writeText wrapper share one injected realm). Phase 28 formalized
-  + verified it against the contract rather than re-building. This is documented in `28-CONTEXT.md`.
-- **The desktop-OS-clipboard UAT leg is manual** (a headless Go test cannot drive `client.js`'s
-  `writeText`→native-paste); the automatable byte-exact WS push is proven; the desktop leg is recorded for
-  the co-driver (folded MINOR-2). This does not block ship — it is the same reach limit as the v2/v3/v4
-  browser-client UAT.
-- **NORM-02's client self-echo guard is defense-in-depth** that does not fire in production (all pastes are
-  gestures → bypass); correct + non-harmful given the gesture-driven architecture, pinned by the server-side
-  no-storm + seed-echo regressions.
+## Security posture (folded — no separate review needed at this close)
+
+Nothing shipped to `main`, so there is no new production attack surface to review here. The reconstruction
+attack surface the DOM tier *would* re-open is **enumerated + accepted-deferred** in `31-SUMMARY.md` (INV-10):
+CSS-exfil / scriptless attacks, auto-fetch beacons, inline handler attrs, `javascript:`/`data:` URLs,
+`<meta refresh>`, SVG active content, mXSS, and the `/proxy` egress (spike applies scheme allow-list +
+`HostIsBlocked` + size cap, but no origin/MIME/cookie hardening). **A full security-engineer review attaches
+to the future productionization milestone, where the DOM tier would actually ship.** The sandboxed-iframe
+rebuild (the one mandatory day-one measure) is in place.
 
 ## Measurability (anvil-cc sidecar)
 
 - `debt query`: raw_debt=0 normalized=0 (clean).
-- `measure refusal-rate`: clean_streak=3 (43 gates, 2 material findings = S30-1 + carried O26-B, 0
-  refusals) — SIGNAL (not a gate); the v5.0 verification exercised real requireChromium E2E, not rubber-stamps.
-- `measure kb`: only the `architect` seat has KB notes (3); engineer/qa/security/archaeologist seats are
-  unpopulated — an honest team-that-learns gap in this single-agent harness run (no standing teammates
-  spawned; the work was driven end-to-end by the architect).
+- Gates left typed records: `G-v6.0-roadmap-redteam` (approve-with-folds, all folded), `D-31-gate`
+  (HYBRID-ONLY), `D-31-rel02-fork` (REL-01-sufficient) — the milestone's reasoning is machine-legible, not
+  prose theater.
+- Honest note: the Phase-31 worker was cancelled at its duration limit *after* committing all deliverables;
+  the gate was **architect-verified** against disk, not independently qa-verified. An independent qa pass was
+  offered and declined in favor of closing the POC. Graded accordingly.
 
 ## Conclusion
 
-v5.0 is ready to ship. Transparent bidirectional plain-text clipboard is realized and proven end-to-end
-(real `isTrusted` paste, real OS-clipboard copy, byte-exact + normalized both directions), additive over the
-single-writer WS with no protocol bump, correctly confined to process isolation, and every v1–v4 invariant
-survived (re-verified under `-race`, both build legs, the six-trigger leak matrix, SPEC §20). The single
-residual (S30-1 pastejacking) is native-equivalent + minimized + routed to the DLP milestone. The
-milestone's core value — copy/paste through the gateway indistinguishable from a native page, without
-regressing safety or isolation — is realized. **v5.0 is ready to ship.**
+v6.0 achieved its purpose: it turned an open architectural question ("DOM streaming instead of pixels —
+transparent for heavy SPAs?") into a **measured, evidence-grounded answer (HYBRID-ONLY)** and a de-risking
+slice, without disturbing the shipped pixel product. The co-driver's decision to stop at the gate is the
+gate-first contract honored. The seed branch + the DECISION/SUMMARY/rubric/measurements are the durable
+hand-off for whoever picks up the DOM-transport productionization next. **v6.0 is complete as a feasibility
+POC.**

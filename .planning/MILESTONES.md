@@ -263,3 +263,55 @@ DLP seam). No HIGH. DLP/content policy explicitly a future milestone.
 1. **S30-1 (future DLP milestone)** — copy-out pastejacking residual; mitigation home = DLP/content-policy
    milestone (changes the transparent contract). Logged direction+size is the attachment seam.
 2. v1.0–v4.0 SPEC §22 debt + O26-B (v4.1) unchanged — carried forward, no new regression.
+
+## v6.0 Semantic DOM Transport — Feasibility POC — CLOSED AT GATE 2026-07-10
+
+**Goal:** Investigate + measure whether a DOM-reconstruction transport (serialize the server-rendered DOM →
+stream mutations → thin-client rebuild, rrweb-anchored) can transparently replace pixel streaming for heavy
+interactive SPAs. Gate-first, additive-only, fidelity-first (isolation deferred); GO / NO-GO / HYBRID all
+acceptable outcomes.
+
+**Shape:** research-first + a hard feasibility gate (Phase 31) before any full build. Phases 32–33
+(productionization + pixel-fallback) were CONTINGENT on the gate.
+
+**Phase (1 of 3 built; 2 deferred):**
+31. DOM-Transport Feasibility Spike & Gate — a throwaway, branch-isolated end-to-end slice (rrweb 2.1.0
+    injected server-side; FullSnapshot→binary / incremental→JSON over the single-writer mailbox; client
+    Replayer live-mode sandboxed-iframe rebuild; transparent canvas input overlay; bare `/proxy` asset route)
+    measured against a PRE-REGISTERED rubric on a fixture corpus + a live Wikipedia baseline.
+
+**Verdict: COMPLETE as a feasibility POC (co-driver stopped at the gate).** Measured outcome: **HYBRID-ONLY**
+(`D-31-gate`, typed):
+- **GO** (DOM wins): static-doc, dashboard (0.06× tile bandwidth ≈ 17× win), low-motion forms — crisp
+  selectable text, find-in-page, tiny bandwidth, correct interaction (click 102 ms / type 207 ms / CJK 115 ms).
+- **HYBRID:** articles (3.6 MB initial snapshot), infinite-scroll (1.86× tile).
+- **NO-GO → pixel-fallback:** heavy-framework churn (5.5× tile), mutation-storm (63% server CPU, 1.35 MB/s),
+  `<canvas>`/WebGL + `<video>` (structural walls — not DOM-serializable). The "transparent for heavy
+  interactive SPAs" hypothesis was FALSIFIED, as the independent red-team predicted.
+- **REL-02 fork → REL-01-sufficient** (`D-31-rel02-fork`): the feared ordered-stream-vs-lossy-mailbox desync
+  did NOT occur (rrweb coalesces to ~60 events/s; 60 s storm stayed steady, 0 drift).
+
+**ADDITIVE-ONLY held:** NO code shipped to `main` — the entire spike is on the unmerged branch
+`anvil/phase-31-dom-transport-feasibility-gate` (kept as the seed for a future productionization milestone).
+Pixel-path no-regression proven in-gate (both build legs green + caps/negotiation/tile/binary tests). `main`'s
+pixel transport is untouched + unregressed.
+
+**Requirements:** GATE-01/01a/02/02a/03 MET; DOM/ASSET/INPUT/REL met at throwaway-spike grade;
+HYBRID-01/02 + INV-09/10 + full productionization DEFERRED to a future milestone.
+
+**Security:** no separate review — nothing shipped to `main`. The reconstruction attack surface the DOM tier
+WOULD re-open is enumerated + accepted-deferred (`31-SUMMARY.md`, INV-10); a full review attaches to the
+future productionization milestone. The sandboxed-iframe rebuild (the one mandatory day-one measure) is in place.
+
+**Assurance (honest):** the Phase-31 worker was cancelled at its duration limit AFTER committing all
+deliverables; the gate was ARCHITECT-verified against disk (builds / tests / screenshots / pre-registration),
+not independently qa-verified (a qa re-run was offered + declined in favor of closing the POC).
+
+**Stack added (branch-only, unmerged):** rrweb 2.1.0 (`@rrweb/record` + `@rrweb/replay`, MIT, vendored). No
+new cgo; both build legs stay green.
+
+**Deferred to a future milestone (DOM-transport productionization):** Phase 32 (productionize the DOM tier for
+the GO/HYBRID classes: watertight input suppression, hardened cookie-bearing asset proxy, client IME
+composition capture, initial-snapshot slimming) + Phase 33 (pixel-fallback content-type detector, coexistence,
+full invariant re-verification, isolation hardening). See `phases/31-dom-transport-feasibility-gate/31-DECISION.md`
+(decision→phase table).

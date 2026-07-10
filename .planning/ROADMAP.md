@@ -20,7 +20,7 @@ status: active
 - ✅ **v3.0 Session Persistence via Isolated Contexts** — Phases 15–20 (shipped 2026-07-07)
 - ✅ **v4.0 Adaptive Tile Streaming (KasmVNC-inspired)** — Phases 21–26 (shipped 2026-07-08)
 - ✅ **v5.0 Transparent Clipboard Sync** — Phases 27–30 (shipped 2026-07-09)
-- 🚧 **v6.0 Semantic DOM Transport (Feasibility POC)** — Phases 31–33 (planned; gate-first, ADDITIVE-ONLY)
+- ✅ **v6.0 Semantic DOM Transport (Feasibility POC)** — Phase 31 gate done (HYBRID-ONLY); shipped-as-POC, closed at the gate 2026-07-10; Phases 32–33 deferred to a future milestone
 
 ## Phases
 
@@ -486,9 +486,9 @@ Research: `.planning/research/v6.0/` (STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMA
 | 28. Remote→Local Copy | v5.0 | 0/2 | Planned | - |
 | 29. Bidirectional Hardening (Normalization & Echo) | v5.0 | 0/2 | Planned | - |
 | 30. Isolation Regression & Security Gate | v5.0 | 0/1 | Planned | - |
-| 31. DOM-Transport Feasibility Spike & Gate | v6.0 | 0/- | Planned | - |
-| 32. DOM Producer, Asset Proxy & Reliable Delivery | v6.0 | 0/- | Planned (contingent on P31) | - |
-| 33. Hybrid Fallback, Coexistence & Invariant Re-verification | v6.0 | 0/- | Planned (contingent on P31) | - |
+| 31. DOM-Transport Feasibility Spike & Gate | v6.0 | gate | Complete (HYBRID-ONLY) | 2026-07-10 |
+| 32. DOM Producer, Asset Proxy & Reliable Delivery | v6.0 | 0/- | Deferred (future milestone) | - |
+| 33. Hybrid Fallback, Coexistence & Invariant Re-verification | v6.0 | 0/- | Deferred (future milestone) | - |
 
 ## Future Optimizations (for discussion — not scheduled)
 

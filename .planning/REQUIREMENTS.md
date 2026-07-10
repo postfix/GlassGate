@@ -13,10 +13,16 @@ parent_artifacts:
   - .planning/research/v6.0/PITFALLS.md
   - .planning/codebase/MAP.md
   - SPEC.md
-status: active
+status: closed
 ---
 
 # Requirements: GlassGate v6.0 (Semantic DOM Transport — Feasibility POC)
+
+> **CLOSED 2026-07-10 — v6.0 shipped as a feasibility POC (stopped at the gate).** Gate verdict:
+> **HYBRID-ONLY** (`D-31-gate`). GATE-01/01a/02/02a/03 MET; DOM/ASSET/INPUT/REL met at throwaway-spike grade
+> (branch `anvil/phase-31-dom-transport-feasibility-gate`, unmerged); **HYBRID-01/02 + INV-09/10 + full
+> productionization DEFERRED** to a future milestone (`O-v6.0-feasibility-gate` discharged). See
+> `phases/31-dom-transport-feasibility-gate/31-DECISION.md`, `MILESTONE-AUDIT.md`.
 
 Derived from the co-driver intake (2026-07-09) and the source-verified v6.0 feasibility research
 (`.planning/research/v6.0/` — STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMARY, four parallel researchers,

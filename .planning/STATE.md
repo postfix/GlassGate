@@ -1,9 +1,9 @@
 ---
 gsd_state_version: 1.0
-status: active
-stopped_at: "CHECKPOINT 2026-07-10 — v6.0 PHASE 31 COMPLETE (DOM feasibility gate). Verdict HYBRID-ONLY, verified + committed. Gate record on main (1a510f6); throwaway spike CODE on branch anvil/phase-31-dom-transport-feasibility-gate (kept, NOT merged — ADDITIVE-ONLY). rrweb 2.1.0 slice live-mirrored Wikipedia + fixtures; pre-registered rubric scored; both build legs green; pixel no-regression pass; REL-02 fork → REL-01-sufficient. AT THE GATE PAUSE (co-driver-gated): proceed with contingent Phases 32 (productionize GO/HYBRID classes) + 33 (pixel-fallback for canvas/video/storm/heavy-framework)?"
-last_updated: "2026-07-10T04:10:00.000Z"
-last_activity: "2026-07-10 - Phase 31 DOM feasibility gate COMPLETE: HYBRID-ONLY (measured, verified). At the co-driver gate pause on whether to run contingent Phases 32-33."
+status: closed
+stopped_at: "CHECKPOINT 2026-07-10 — v6.0 Semantic DOM Transport SHIPPED as a feasibility POC, CLOSED AT THE GATE. Gate = HYBRID-ONLY (D-31-gate). Co-driver stopped at the gate once the question was answered; Phases 32-33 (productionization) DEFERRED to a future milestone. Close done: MILESTONE-AUDIT (verdict complete), PROJECT/MILESTONES/ROADMAP/REQUIREMENTS updated, docs/BACKLOG POC-finding note, debt=0. NO code on main (spike on unmerged branch anvil/phase-31-dom-transport-feasibility-gate; main pixel path untouched). Next milestone NOT started."
+last_updated: "2026-07-10T04:45:00.000Z"
+last_activity: "2026-07-10 - v6.0 CLOSED as a feasibility POC (HYBRID-ONLY, stopped at the gate). Phases 32-33 deferred. Next milestone not started."
 progress:
   total_phases: 3
   completed_phases: 1
@@ -28,33 +28,29 @@ mutations (rrweb-anchored), instead of pushing pixels? Kicking off; research-fir
 
 ## Current Position
 
-Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — **Phase 31 (feasibility gate) COMPLETE; at
-the co-driver gate pause.**
-Status: **Gate resolved `HYBRID-ONLY`** (measured + architect-verified). A throwaway, branch-isolated
-end-to-end DOM slice (rrweb 2.1.0) live-mirrored a real Wikipedia page + a fixture corpus; scored against
-the pre-registered rubric (`31-RUBRIC.md`); pixel path proven unregressed; the REL-02 fork resolved →
-REL-01-sufficient. Gate record on `main` (`1a510f6`); spike CODE kept on
-`anvil/phase-31-dom-transport-feasibility-gate` (NOT merged — ADDITIVE-ONLY). Artifacts:
-`phases/31-dom-transport-feasibility-gate/` (31-DECISION.md typed `D-31-gate` + SUMMARY + VERIFICATION +
-results incl. `mirror-wikipedia.png`).
-Last activity: 2026-07-10 — Phase 31 gate = HYBRID-ONLY; verified; paused for the co-driver decision.
+Milestone: **v6.0 Semantic DOM Transport (Feasibility POC)** — **SHIPPED as a POC + CLOSED at the gate
+2026-07-10.** Next milestone NOT started.
+Status: **Closed.** Gate = **HYBRID-ONLY** (`D-31-gate`): DOM streaming wins for document/text/dashboard/
+low-motion (dashboard 0.06× tile bandwidth; crisp selectable text), is structurally impossible for
+canvas/video, loses on mutation-storm + heavy-framework churn. The co-driver stopped at the gate (question
+answered); Phases 32-33 (productionization) DEFERRED to a future milestone. Close artifacts:
+`MILESTONE-AUDIT.md` (complete) + PROJECT/MILESTONES/ROADMAP/REQUIREMENTS updated + `docs/BACKLOG.md`
+POC-finding note. `debt=0`.
+Last activity: 2026-07-10 — v6.0 closed as a feasibility POC; spike kept on an unmerged branch; main untouched.
 
-## ▶ Next Up — co-driver gate decision (HYBRID-ONLY)
+## ▶ Next Up — next milestone not started
 
-Per the decision→phase table (both run on a non-NO-GO outcome), pending co-driver go-ahead:
-1. **Phase 32 — productionize the DOM tier for the GO/HYBRID classes** (static-doc / dashboard / low-motion
-   forms / article / infinite-scroll): watertight INPUT-02 suppression, hardened `/proxy` (cookie-bearing
-   browser-mediated fetch), client-side IME composition capture, initial-snapshot weight reduction
-   (slimDOM/captureAssets). REL-01 only (REL-02 not needed per the gate).
-2. **Phase 33 — pixel-fallback + coexistence + invariant re-verification**: a NEW DOM content-type detector
-   routes NO-GO subtrees (canvas/WebGL, video, mutation-storm, heavy-framework churn) to the shipped
-   tile/VP8 path; `caps`-negotiated coexistence with `ws-binary` default unchanged; full v1–v5 invariant
-   re-verification (both legs, `-race`, six-trigger leak matrix, SSRF incl. `/proxy`, SPEC §20); the
-   enumerated reconstruction attack surface (INV-10) into the milestone security review.
+v6.0 is closed. The next milestone is not yet started — awaiting a co-driver goal. Candidates carried forward:
+- **DOM-transport productionization** (the deferred Phases 32-33): productionize the DOM tier for the
+  GO/HYBRID content classes + the pixel-fallback hybrid + isolation hardening. Seed: branch
+  `anvil/phase-31-dom-transport-feasibility-gate` + `31-DECISION.md` decision→phase table.
+- Pre-v6.0 candidates (`docs/BACKLOG.md`): VP8 rate-control (VBR/CQ), per-session process-isolation +
+  per-user resolution, DLP / clipboard content-policy (S30-1 home), production hardening (SPEC §22), file
+  transfer (SPEC §5), the first-open viewport-resolution residual.
 
-**Gate headline:** GO = static-doc/dashboard/forms (dashboard **0.06× tile bandwidth**, crisp selectable
-text); HYBRID = articles (3.6 MB initial snapshot) / infinite-scroll (1.86× tile); NO-GO→pixel-fallback =
-heavy-framework (5.5×), mutation-storm (63% CPU), canvas/WebGL + video (structural walls).
+**Carry-forward debts (non-blocking):** S30-1 pastejacking (→ DLP milestone), O26-B (v4.1 tile envelope
+>1 MiB), the v6.0 DOM-transport productionization + its enumerated reconstruction attack surface (INV-10),
+and the v1–v5 SPEC §22 debt.
 
 **Locked v6.0 constraints (apply to the whole milestone):**
 - **ADDITIVE-ONLY.** The pixel path (ws-binary / tile / WebRTC) stays the default main line — no removal, no

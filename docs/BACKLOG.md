@@ -3,6 +3,36 @@
 Ideas surfaced during UAT that are out of scope for an immediate fix but worth
 tracking. Not prioritized against the roadmap — this is a parking lot.
 
+## Semantic DOM Transport — v6.0 feasibility POC finding (HYBRID-ONLY) + deferred productionization
+
+**Investigated + measured (v6.0, 2026-07-10):** can GlassGate stream the server-rendered **DOM** (serialize
+→ stream mutations → thin-client rebuild, rrweb-anchored) instead of pixels, transparently, for heavy
+interactive SPAs? A gate-first feasibility POC (Phase 31) built a throwaway, branch-isolated end-to-end slice
+and measured it against a pre-registered rubric on a fixture corpus + a live Wikipedia baseline.
+
+**Answer: `HYBRID-ONLY`** (`.planning/phases/31-dom-transport-feasibility-gate/31-DECISION.md`):
+- **DOM wins** (transparent + better than pixels): document / text / **dashboard** (≈17× less bandwidth than
+  tile) / low-motion forms — crisp *selectable* text, find-in-page, correct interaction (click 102ms / type
+  207ms / CJK 115ms).
+- **DOM loses / can't:** `<canvas>`/WebGL + `<video>` are **structural walls** (not DOM-serializable);
+  mutation-storm (63% server CPU) + very-heavy-framework churn (5.5× tile bytes) are losses. "Transparent for
+  *heavy interactive* SPAs" was **falsified** (as the red-team predicted).
+- **Load-bearing surprise:** the feared ordered-stream-vs-lossy-mailbox desync did NOT occur — rrweb coalesces
+  to ~60 events/s, so GlassGate's mailbox never overflows (60s storm stayed steady, 0 drift). Periodic
+  re-snapshot (REL-01) is sufficient; a dedicated reliable channel (REL-02) is NOT needed.
+
+**Where it lives:** the throwaway spike is on the **unmerged** branch
+`anvil/phase-31-dom-transport-feasibility-gate` (rrweb 2.1.0 vendored, `internal/dom` producer, `caps.Dom` +
+`--transport dom`, `web/dom-client.js`, a bare `/proxy` asset route, a `perf/domgate` harness). `main`'s
+pixel path is untouched. Full research: `.planning/research/v6.0/`.
+
+**Deferred to a future "DOM-transport productionization" milestone** (the co-driver stopped at the gate once
+the question was answered): Phase 32 (productionize the DOM tier for the GO/HYBRID classes — watertight input
+suppression, hardened cookie-bearing asset proxy, client-side IME composition capture, initial-snapshot
+slimming) + Phase 33 (a NEW DOM content-type detector routing canvas/video/storm subtrees to the shipped
+tile/VP8 path, coexistence, full invariant re-verification, and closing the enumerated reconstruction attack
+surface — INV-10 in `31-SUMMARY.md`). The seed branch + `31-DECISION.md` decision→phase table are the hand-off.
+
 ## Adaptive/quality-driven VP8 rate control (from KasmVNC research)
 
 **Motivation:** UAT (2026-07-07) found real quantization artifacts under

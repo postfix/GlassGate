@@ -36,7 +36,7 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v6.0 Semantic DOM Transport (Feasibility POC)
+## Last Shipped Milestone: v6.0 Semantic DOM Transport (Feasibility POC) (2026-07-10)
 
 **Goal:** Investigate + build a **proof-of-concept DOM-reconstruction transport.** The server-side
 Chromium still renders/runs the JS-heavy site; instead of streaming pixels, a serializer captures the
@@ -67,9 +67,18 @@ attack surface is a **deliberately deferred follow-up**: DOM reconstruction is a
 pixels (re-injected markup vs opaque frames); the POC acknowledges + enumerates that gap rather than
 closing it. This diverges from GlassGate's shipped pixel-only isolation identity, accepted for the POC.
 
-**Status:** Kicking off 2026-07-09 — research-first. See `REQUIREMENTS.md` + `ROADMAP.md` (to follow).
+**Status:** **SHIPPED as a feasibility POC — closed at the gate 2026-07-10.** Measured verdict:
+**HYBRID-ONLY** — DOM streaming is transparent + a genuine win for document / text / dashboard / low-motion
+content (crisp *selectable* text + find-in-page; dashboard ~17× less bandwidth than tile), **structurally
+impossible** for `<canvas>`/WebGL + `<video>`, and a loss for mutation-storm / heavy-framework SPAs. The
+"transparent for *heavy interactive* SPAs" hypothesis was **falsified** (as the independent red-team
+predicted). Phase 31 (the gate) delivered + verified; the throwaway slice lives on
+`anvil/phase-31-dom-transport-feasibility-gate` (unmerged — ADDITIVE-ONLY; `main`'s pixel path untouched +
+unregressed). **Productionization (Phases 32–33) DEFERRED to a future milestone** by co-driver decision. A
+load-bearing finding: the feared lossy-mailbox desync did not occur (rrweb coalesces to ~60 ev/s → REL-01
+sufficient, REL-02 not needed). See `phases/31-dom-transport-feasibility-gate/31-DECISION.md`, `MILESTONE-AUDIT.md`.
 
-## Last Shipped Milestone: v5.0 Transparent Clipboard Sync (2026-07-09)
+## Shipped Milestone: v5.0 Transparent Clipboard Sync (2026-07-09)
 
 **Goal:** Add **transparent, bidirectional, plain-text clipboard sync** so copy/paste through
 GlassGate is indistinguishable from a native web page. GlassGate is an **access gateway**: clipboard
@@ -187,11 +196,12 @@ DLP milestone).
 
 ### Active
 
-**v6.0 Semantic DOM Transport (Feasibility POC)** — a research-first feasibility POC of a
-DOM-reconstruction transport (server serializes the computed DOM to inert HTML/CSS + streams mutations,
-rrweb-anchored; thin client rebuilds; input still server-forwarded) as a **new negotiated tier that
-coexists with — and never replaces or regresses — the pixel paths**. Fidelity-first, isolation-hardening
-deferred. Requirements + phases to follow (kicking off 2026-07-09). See `REQUIREMENTS.md`.
+**v6.0 Semantic DOM Transport (Feasibility POC)** — CLOSED at the gate 2026-07-10 as a feasibility POC.
+GATE-01/02/03 MET (measured HYBRID-ONLY decision, `D-31-gate`); DOM/ASSET/INPUT/REL met at throwaway-spike
+grade on the seed branch; HYBRID-01/02 + INV-09/10 + full productionization DEFERRED to a future milestone.
+No new production code on `main`. See `phases/31-dom-transport-feasibility-gate/31-DECISION.md`, `MILESTONE-AUDIT.md`.
+
+**Active:** none — v6.0 closed as a POC; the next milestone is not yet started.
 
 ### Out of Scope (POC)
 
@@ -238,6 +248,7 @@ deferred. Requirements + phases to follow (kicking off 2026-07-09). See `REQUIRE
 | **v6.0** DOM-reconstruction transport POC is ADDITIVE-ONLY; pixel paths stay the default main line | Co-driver: do not remove/regress the proven v1–v5 pixel transport before the DOM approach is proven; coexisting-transport discipline (v2/v4) | POC (v6.0) |
 | **v6.0** Fidelity-first, isolation-hardening deferred (co-driver) | De-risk the hard transparent-SPA-fidelity question first; the reconstruction attack surface is weaker than pixels and its hardening is a scoped follow-up | POC (v6.0) |
 | **v6.0** rrweb-anchored serialize/rebuild + mutation stream; a hard feasibility gate before full build | Canonical OSS engine for DOM↔JSON + MutationObserver streaming; gate-before-build avoids stranding a half-built transport (Phase-11 discipline) | POC (v6.0) |
+| **v6.0** Feasibility gate = HYBRID-ONLY; productionization (Phases 32/33) deferred (co-driver) | DOM streaming wins for document/text/dashboard + is impossible for canvas/video + loses on heavy-SPA churn; the POC answered the question, so stop at the gate | Shipped-as-POC (v6.0) |
 
 ## Context
 
@@ -269,4 +280,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-09 — v5.0 SHIPPED + CLOSED (committed `2d4138f`). v6.0 Semantic DOM Transport (Feasibility POC) kicking off — research-first; ADDITIVE-ONLY (pixel path stays the default main line); fidelity-first / isolation-hardening deferred. v1.0–v5.0 SHIPPED.*
+*Last updated: 2026-07-10 — v6.0 Semantic DOM Transport SHIPPED as a feasibility POC, closed at the gate (HYBRID-ONLY; Phases 32/33 deferred; spike on an unmerged branch, `main` pixel path untouched). v1.0–v5.0 shipped; v6.0 POC complete. Next milestone not yet started.*
