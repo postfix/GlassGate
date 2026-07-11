@@ -126,12 +126,18 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	// forced: tile IS the chosen path this phase and the video-mode handoff is
 	// Phase 24 (ADAPT-01), so advertising webrtc alongside forced tile would let
 	// the video path steal the screen from the tile compositor.
+	// --insecure (DOM-ONLY kiosk profile): advertise NO non-DOM transport, so the
+	// client has no pixel mode to select and the session commits to DOM (there is
+	// no fallback path). Otherwise the pixel caps are advertised as before (a DOM
+	// session still lists them — the client ignores them, but the hybrid fallback
+	// can swap to ws-binary). pixelCaps is the single gate.
+	pixelCaps := !s.cfg.Insecure
 	sess.Send(caps{
 		Type:      "caps",
-		Binary:    true,
-		Base64:    true,
-		Tile:      true,
-		WebRTC:    s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
+		Binary:    pixelCaps,
+		Base64:    pixelCaps,
+		Tile:      pixelCaps,
+		WebRTC:    pixelCaps && s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
 		Clipboard: s.cfg.ClipboardEffective(),
 		// DOM transport (forced only, opt-in): advertised
 		// when the operator selected --transport dom and the session has a page.

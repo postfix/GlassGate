@@ -112,6 +112,23 @@ memory/DoS bound, **not** gated by this flag — it always swaps to pixels.
 > The DOM tier is **operator-opt-in only**: `caps.dom` is advertised to the client
 > *solely* when `--transport dom` is set, so a runtime user cannot stumble into it.
 
+#### `--insecure` — DOM-only kiosk profile (reduced posture)
+
+For a **trusted, non-hostile** thin-client kiosk where ~all content is DOM-friendly and
+Chromium memory matters, `--insecure` / `insecure: true` (default **off**) selects a
+DOM-ONLY profile: it **forces `--transport dom`** (a conflicting explicit `--transport`
+is a load error) and **removes the pixel path entirely** — the NO-GO detector never
+starts, so neither the content-class swap **nor** the DOS-01 over-cap swap fires, and
+the pixel-transport caps (`binary`/`base64`/`tile`/`webrtc`) are **not advertised**. The
+8 MiB heap bound still holds: an over-cap DOM is **dropped, never rendered** (a fidelity
+degrade, not a weakened DoS bound). The name warns the operator: NO-GO content
+(canvas/WebGL/`<video>`/closed-shadow) renders **degraded** instead of failing safe to
+pixels, and the reconstruction attack surface is engaged for all content — a loud
+startup `WARN` logs the active profile. Isolation is unchanged (default `shared` = one
+ephemeral per-session incognito context, still fully isolated); DOM copy-out **and**
+paste-in work under `shared`, so the kiosk keeps a working clipboard without
+`--isolation process`.
+
 ### WebRTC — the media path
 
 WebRTC is **not** a `--transport` value; it is an orthogonal media path
@@ -290,6 +307,7 @@ present.
 | `--isolation <mode>` | `shared` | `browser.isolation` | `shared` or `process` |
 | `--transport <mode>` | `ws-binary` | `streaming.transport` | `auto`/`ws-binary`/`ws-base64`/`tile`/`dom` |
 | `--dom-fallback` | `true` | `streaming.dom_fallback` | Automatic DOM→pixel fallback on NO-GO content; `--dom-fallback=false` keeps the DOM tier engaged (the DOS-01 over-cap guard still swaps) |
+| `--insecure` | `false` | `insecure` | **DOM-only kiosk profile (reduced posture)** — forces `--transport dom`, disables ALL pixel fallback (content-class + DOS-01 over-cap → dropped, not swapped), advertises no non-DOM caps; conflicting explicit `--transport` is a load error. Trusted/non-hostile deployments only (startup `WARN`) |
 | `--codec <fmt>` | `jpeg` | `streaming.format` | `jpeg` or `webp` (webp needs cgo) |
 | `--quality <1-100>` | `70` | `streaming.quality` | Encoder quality |
 | `--max-fps <n>` | `15` | `streaming.max_fps` | Max delivered FPS (0 = uncapped) |

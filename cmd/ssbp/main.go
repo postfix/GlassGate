@@ -69,6 +69,11 @@ func run(args []string) error {
 	defer stop()
 
 	logger.Info("GlassGate starting", slog.String("listen_addr", cfg.Server.ListenAddr))
+	if cfg.Insecure {
+		logger.Warn("INSECURE DOM-ONLY KIOSK PROFILE active (--insecure): pixel fallback DISABLED — NO-GO content (canvas/WebGL/video/closed-shadow) renders DEGRADED and never fails safe to pixels, the DOM reconstruction surface is engaged for ALL content, and an over-cap (>8 MiB) DOM is dropped/unrendered. Use ONLY on a trusted, non-hostile deployment.",
+			slog.String("transport", cfg.Streaming.Transport),
+			slog.String("isolation", cfg.Browser.Isolation))
+	}
 
 	errCh := make(chan error, 1)
 	go func() {

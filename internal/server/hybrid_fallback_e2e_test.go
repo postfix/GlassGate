@@ -249,3 +249,54 @@ func TestHybridFallbackDisabledStaysDOM(t *testing.T) {
 	}
 	t.Logf("--dom-fallback=false held canvas on DOM for %v (dwell=%v) — no demotion", watch, time.Duration(cfg.Streaming.DomFallbackDwell))
 }
+
+// TestInsecureProfileNoFallbackStaysDOM proves the --insecure DOM-ONLY kiosk profile
+// keeps a NO-GO (canvas) page on the DOM tier with NO pixel fallback AT ALL. Unlike
+// --dom-fallback=false (which still swaps on the DOS-01 over-cap), --insecure never
+// even STARTS the hybrid detector, so neither the content-class swap NOR the over-cap
+// swap can fire (dom.SnapshotOverCap is read ONLY inside the detector, so a dropped
+// over-cap snapshot degrades in-DOM rather than swapping). The mirror builds (degraded
+// — a canvas is a blank box), the producer stays live, no pixel sink is installed, and
+// the client stays on the dom transport and never switches surface. Falsifiable:
+// without the Insecure gate in startHybridDetector the canvas swaps within dwell + a
+// few ticks (TestHybridFallbackToPixelE2E).
+func TestInsecureProfileNoFallbackStaysDOM(t *testing.T) {
+	html := readCorpusFixture(t, "canvas.html")
+	ts, mgr, cfg := newDOMTransportServerCfg(t, "shared", html, func(c *config.Config) {
+		c.Insecure = true
+	})
+	sess, err := mgr.Create()
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	br := clientBrowser(t, cfg.Browser.ChromiumPath)
+	page := openClient(t, br, ts.URL+"/browser/"+sess.ID, "dom")
+	waitDomSnapshotApplied(t, page, time.Now().Add(20*time.Second))
+
+	// A canvas page is NO-GO: with fallback ON it swaps within dwell + ticks. Under
+	// --insecure the detector never starts, so it must NEVER latch. Watch past the
+	// (now-inert) dwell + margin.
+	watch := time.Duration(cfg.Streaming.DomFallbackDwell) + 4*time.Second
+	deadline := time.Now().Add(watch)
+	for time.Now().Before(deadline) {
+		if dom.FellBackToPixel(sess.ID) {
+			t.Fatalf("canvas swapped to pixel under --insecure — the DOM-only profile must have NO pixel fallback")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// The DOM path is intact: producer live, no pixel sink, client not switched.
+	if !dom.HasLiveProducer(sess.ID) {
+		t.Errorf("DOM producer torn down under --insecure (unexpected teardown)")
+	}
+	if _, ok := sess.Sink().(*stream.WSBinarySink); ok {
+		t.Errorf("pixel sink installed under --insecure — a swap fired")
+	}
+	if readFallbackSwitched(t, page) {
+		t.Errorf("client __ggFallback.switched == true under --insecure")
+	}
+	if got := evalStrClient(t, page, `() => String(window.__ggTransport || "")`); got != "dom" {
+		t.Errorf("client __ggTransport = %q under --insecure, want dom (no pixel transport advertised)", got)
+	}
+	t.Logf("--insecure held canvas on DOM for %v (detector never started, no fallback) — DOM-only kiosk profile", watch)
+}

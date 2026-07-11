@@ -411,6 +411,24 @@ CSP + sandbox; an over-cap snapshot or a NO-GO detection routes to `swapDomToPix
 debts are CLOSED: `SEC-v6.1-1` → DOS-01 (bounded decompression), `SEC-v6.1-2` → DOS-02 (non-blocking
 resnapshot limiter), D6.0-1 → HYBRID + INV-09, D6.0-2 → INV-10.
 
+**`--insecure` DOM-ONLY kiosk profile (reduced posture, v-next).** For a TRUSTED, non-hostile thin-client
+kiosk where ~all content is DOM-friendly and Chromium memory matters, the operator MAY set `--insecure`
+(default off): it forces `--transport dom` (a conflicting explicit `--transport` is a load error) and
+DISABLES the pixel fallback ENTIRELY — `startHybridDetector` returns before spawning the detector, so neither
+the content-class swap NOR the DOS-01 over-cap swap can fire (`dom.SnapshotOverCap` is read only inside the
+detector), and the pixel-transport caps (`binary`/`base64`/`tile`/`webrtc`) are NOT advertised, so no non-DOM
+mode exists for the session. The DOS-01 8 MiB heap bound STILL holds: an over-cap DOM is DROPPED (never
+rendered), not swapped — a fidelity degrade, not a weakened DoS bound. The name warns the operator of the
+trade: NO-GO content (canvas/WebGL/`<video>`/closed-shadow) renders DEGRADED instead of failing safe to
+pixels, and the reconstruction attack surface is engaged for ALL content with no pixel escape hatch —
+acceptable ONLY on a non-hostile deployment; a loud startup WARN logs the active profile. Memory win: the DOM
+tier runs no CDP screencast/encoders, and the default `shared` isolation keeps one ephemeral per-session
+incognito context (STILL fully isolated, INV-07) — and DOM copy-out + paste-in both work under `shared`
+(CLIP-05/06: client-side selection + `insert_text`), so the kiosk keeps a working clipboard without
+`--isolation process`. Config: `Config.Insecure` (`internal/config`), consumed at `server.handleWS` (caps
+suppression) + `startHybridDetector` (detector gate). Tests: `internal/config` (force-dom / conflict / default),
+`internal/server` `TestInsecureSuppressesPixelCaps` + the E2E `TestInsecureProfileNoFallbackStaysDOM`.
+
 ## Stack
 
 Go 1.26 · `go-rod/rod v0.116.2` · `coder/websocket v1.8.15` · `pion/webrtc/v4 v4.2.16`

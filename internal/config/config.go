@@ -54,6 +54,23 @@ type Config struct {
 	Persistence PersistenceConfig `yaml:"persistence"`
 	Debug       DebugConfig       `yaml:"debug"`
 	Clipboard   ClipboardConfig   `yaml:"clipboard"`
+	// Insecure activates the DOM-ONLY KIOSK PROFILE (a deliberately reduced
+	// posture, named to WARN the operator). When true it forces
+	// streaming.transport="dom" and DISABLES all pixel fallback: the HYBRID-03
+	// content-class DOM→pixel swap AND the DOS-01 over-cap swap are both off (an
+	// over-cap DOM is DROPPED — the 8 MiB heap bound still holds — never
+	// rendered), and the pixel-transport caps (binary/base64/tile/webrtc) are
+	// NOT advertised, so no non-DOM mode exists for this session. Intended for a
+	// trusted/non-hostile thin-client kiosk where ~all content is DOM-friendly
+	// and Chromium memory matters: the DOM tier runs no CDP screencast, so the
+	// session is lighter, and the default "shared" isolation keeps one ephemeral
+	// per-session incognito context (still fully isolated — INV-07). The trade
+	// the name warns about: NO-GO content (canvas/WebGL/<video>/closed-shadow)
+	// renders degraded instead of failing safe to pixels, and the DOM
+	// reconstruction attack surface is engaged for ALL content with no pixel
+	// escape hatch. Off by default (the hardened fail-safe posture). Resolved at
+	// Load (forces transport=dom; a conflicting explicit --transport is an error).
+	Insecure bool `yaml:"insecure"`
 }
 
 // PersistenceConfig configures v3.0 session persistence (Phase 18). Persistence
@@ -468,6 +485,7 @@ func Defaults() Config {
 		Clipboard: ClipboardConfig{
 			Enabled: true,
 		},
+		Insecure: false,
 	}
 }
 
@@ -511,6 +529,7 @@ func Load(args []string) (Config, error) {
 	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
 	clipboardEnabled := fs.Bool("clipboard", true, "enable the transparent clipboard bridge (default on; EFFECTIVE only under browser.isolation=process — CLIP-03/CLIP-04)")
 	domFallback := fs.Bool("dom-fallback", true, "dom transport: automatically fall back to the pixel transport on NO-GO content (canvas/video/cross-origin/closed-shadow); default on. Pass --dom-fallback=false to keep the DOM tier engaged on such content (the DOS-01 over-cap memory guard still swaps)")
+	insecure := fs.Bool("insecure", false, "DOM-ONLY KIOSK PROFILE (reduced posture — the name warns the admin): force --transport dom and DISABLE all pixel fallback (content-class AND the DOS-01 over-cap swap — an over-cap DOM is dropped, never rendered); advertise no non-DOM transport. For a trusted/non-hostile low-memory thin-client kiosk only. Off by default (the hardened fail-safe). A conflicting explicit --transport (non-dom) is a load error")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -526,6 +545,9 @@ func Load(args []string) (Config, error) {
 
 	// Explicitly-set flags win over defaults and YAML. flag.Visit only iterates
 	// flags that were actually present on the command line.
+	// Track whether --transport was explicitly set on the CLI so --insecure can
+	// distinguish "force the dom profile" from a contradictory operator request.
+	transportExplicit := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "listen":
@@ -544,6 +566,7 @@ func Load(args []string) (Config, error) {
 			cfg.Metrics.Enabled = *metricsEnabled
 		case "transport":
 			cfg.Streaming.Transport = *transport
+			transportExplicit = true
 		case "codec":
 			cfg.Streaming.Format = *codecFlag
 		case "quality":
@@ -586,8 +609,24 @@ func Load(args []string) (Config, error) {
 			cfg.Clipboard.Enabled = *clipboardEnabled
 		case "dom-fallback":
 			cfg.Streaming.DomFallback = *domFallback
+		case "insecure":
+			cfg.Insecure = *insecure
 		}
 	})
+
+	// --insecure selects the DOM-ONLY kiosk profile, which IS the dom transport:
+	// force transport=dom. A conflicting EXPLICIT --transport (non-dom) is a load
+	// error (fail loud — the operator gave two contradictory instructions);
+	// otherwise (unset, YAML, or the default) --insecure wins and forces dom,
+	// consistent with CLI-over-YAML precedence. The reduced-posture consequences
+	// (no pixel fallback, no non-DOM caps) are applied at their consumption sites
+	// (server.handleWS caps, startHybridDetector), gated on cfg.Insecure.
+	if cfg.Insecure && cfg.Streaming.Transport != "dom" {
+		if transportExplicit {
+			return Config{}, fmt.Errorf("--insecure is the DOM-only profile and requires the dom transport, but --transport %q was set: drop one", cfg.Streaming.Transport)
+		}
+		cfg.Streaming.Transport = "dom"
+	}
 
 	// Validate the transport mode after all overlays (default->YAML->flag).
 	// Unlike the wire-level caps handshake (deliberately liberal / forward-

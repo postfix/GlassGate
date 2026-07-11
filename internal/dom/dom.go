@@ -188,15 +188,23 @@ func Start(page *rod.Page, sess *session.Session, cfg config.Config, log *slog.L
 				// Wikipedia 3.6 MB baseline + margin) BEFORE deflate/send: an
 				// over-cap snapshot is DROPPED (the marshaled bytes fall out of
 				// scope — never deflated, never shipped) and a per-session over-cap
-				// flag is raised so the Phase-39 hybrid detector degrades the
-				// session to the pixel fallback (an over-cap page is effectively
-				// NO-GO), rather than a bare error/OOM. The REL-01 dedup hash is
+				// flag is raised. In the DEFAULT (fail-safe) posture the Phase-39
+				// hybrid detector reads that flag and degrades the session to the
+				// pixel fallback (an over-cap page is effectively NO-GO); under the
+				// --insecure DOM-only profile the detector never runs, so the over-
+				// cap snapshot is simply DROPPED and the session stays on DOM
+				// (degraded, never rendered) — the heap bound holds either way, no
+				// bare error/OOM. The REL-01 dedup hash is
 				// left un-advanced (we sent nothing).
 				if snapshotOverCap(payload) {
 					overCapFlag(sid).Store(true)
 					stats.SnapshotsOverCap.Add(1)
 					if log != nil {
-						log.Debug("dom snapshot over cap; degrading to pixel fallback (DOS-01)",
+						msg := "dom snapshot over cap; degrading to pixel fallback (DOS-01)"
+						if cfg.Insecure {
+							msg = "dom snapshot over cap; DROPPED, session kept on DOM (--insecure, no pixel fallback) (DOS-01)"
+						}
+						log.Debug(msg,
 							slog.String("session_id", sid),
 							slog.Int("bytes", len(payload)),
 							slog.Int("cap", domSnapshotMaxBytes))

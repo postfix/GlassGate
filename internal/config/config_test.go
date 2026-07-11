@@ -367,3 +367,62 @@ func TestLoadRejectsBadDomResnapshotBurst(t *testing.T) {
 		})
 	}
 }
+
+func TestInsecureForcesDomTransport(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing, "--insecure"})
+	if err != nil {
+		t.Fatalf("Load(--insecure): %v", err)
+	}
+	if !cfg.Insecure {
+		t.Errorf("Insecure = false, want true")
+	}
+	if cfg.Streaming.Transport != "dom" {
+		t.Errorf("Transport = %q, want dom (--insecure is the DOM-only profile)", cfg.Streaming.Transport)
+	}
+}
+
+func TestInsecureWithExplicitDomTransportOK(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing, "--transport", "dom", "--insecure"})
+	if err != nil {
+		t.Fatalf("Load(--transport dom --insecure): %v", err)
+	}
+	if !cfg.Insecure || cfg.Streaming.Transport != "dom" {
+		t.Errorf("got Insecure=%v Transport=%q, want true / dom", cfg.Insecure, cfg.Streaming.Transport)
+	}
+}
+
+func TestInsecureConflictingExplicitTransportIsError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	for _, mode := range []string{"tile", "ws-binary", "ws-base64", "auto"} {
+		if _, err := Load([]string{"--config", missing, "--transport", mode, "--insecure"}); err == nil {
+			t.Errorf("Load(--transport %s --insecure): want error (contradictory explicit transport), got nil", mode)
+		}
+	}
+}
+
+func TestInsecureYAMLForcesDomOverYAMLTransport(t *testing.T) {
+	path := writeConfig(t, "insecure: true\nstreaming:\n  transport: \"ws-binary\"\n")
+	cfg, err := Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Insecure {
+		t.Errorf("Insecure = false, want true (from YAML)")
+	}
+	if cfg.Streaming.Transport != "dom" {
+		t.Errorf("Transport = %q, want dom (--insecure forces dom over a non-CLI transport)", cfg.Streaming.Transport)
+	}
+}
+
+func TestInsecureDefaultsOff(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
+	cfg, err := Load([]string{"--config", missing})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Insecure {
+		t.Errorf("Insecure = true by default, want false (hardened fail-safe posture)")
+	}
+}

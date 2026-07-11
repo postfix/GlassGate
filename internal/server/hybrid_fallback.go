@@ -195,12 +195,17 @@ const hybridDetectInterval = 500 * time.Millisecond
 // startHybridDetector wires + starts the per-connection HYBRID NO-GO detector for a
 // DOM-transport session. The opt-in --transport dom flag arms it; the automatic
 // content-class swap is further gated by --dom-fallback (default on; red-team F10).
-// It is a no-op on a nil page or a session that already fell back (a
-// reconnect resumes on pixel). The detector goroutine is bound to ctx, so it ends
-// with the connection.
+// It is a no-op on a nil page, a session that already fell back (a reconnect
+// resumes on pixel), or the --insecure DOM-only kiosk profile (which has NO pixel
+// path to fall back to: no content-class swap AND no DOS-01 over-cap swap — an
+// over-cap DOM is simply DROPPED by the producer, the 8 MiB heap bound still held).
+// The detector goroutine is bound to ctx, so it ends with the connection.
 func (s *Server) startHybridDetector(ctx context.Context, sess *session.Session, page *rod.Page) {
 	if page == nil || dom.FellBackToPixel(sess.ID) {
 		return
+	}
+	if s.cfg.Insecure {
+		return // DOM-only kiosk profile: no pixel transport exists to swap to.
 	}
 	go s.runHybridDetector(ctx, sess, page, time.Duration(s.cfg.Streaming.DomFallbackDwell))
 }
