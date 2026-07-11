@@ -56,6 +56,10 @@ the server-side Chromium.
 ./ssbp --help
 ```
 
+> **Full reference:** every flag, transport profile, and YAML key — with defaults
+> and validation — is documented in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+> The table below is the common subset.
+
 | Flag | Default | Purpose |
 |---|---|---|
 | `--listen <host:port>` | `127.0.0.1:8080` | HTTP listen address |
@@ -63,7 +67,8 @@ the server-side Chromium.
 | `--chromium <path>` | `/usr/bin/chromium` | Path to the Chromium binary |
 | `--config <path>` | `configs/ssbp.yaml` | YAML config file (optional — absent = built-in defaults) |
 | `--isolation <mode>` | `shared` | Per-session browser isolation: `shared` (one process, N incognito contexts — resource-efficient) or `process` (one process per session — stronger crash isolation) |
-| `--transport <mode>` | `ws-binary` | Screencast wire format: `ws-binary` (default, v4.1 — full-frame JPEG over WS; lowest server CPU, best for browsing). Also `tile` (dirty-tile transport; with `--webrtc=true` the Phase-24 adaptive detector hands sustained video off to WebRTC/VP8), `auto`, `ws-base64` |
+| `--transport <mode>` | `ws-binary` | Transport profile: `ws-binary` (default, v4.1 — full-frame JPEG over WS; lowest server CPU), `ws-base64`, `auto`, `tile` (dirty-tile; with `--webrtc=true` hands sustained video off to WebRTC/VP8), or `dom` (opt-in DOM tier, v7.0 — inert reconstructed DOM; auto-falls back to pixels). Full profile guide: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) |
+| `--dom-fallback` | `true` | Automatic DOM→pixel fallback on NO-GO content (canvas/video/cross-origin). `--dom-fallback=false` keeps a `--transport dom` session on the DOM tier (degraded fidelity accepted; the DOS-01 over-cap memory guard still swaps) |
 | `--codec <fmt>` | `jpeg` | Frame codec: `jpeg` or `webp` (webp requires a cgo build) |
 | `--quality <1-100>` | `70` | Encoder quality (JPEG + WebP) |
 | `--max-fps <n>` | `15` | Max delivered frames per second (0 = uncapped) |
@@ -74,8 +79,14 @@ the server-side Chromium.
 | `--no-sandbox` | `false` | **Dev only**: disable Chromium sandbox (locked-down hosts) |
 | `--metrics` | `false` | Enable per-session performance metrics (`/debug/metrics`) |
 | `--debug` | `false` | **Dev only**: enable the credential-bearing session-debug panel (`/debug/persistence`, `/debug/`) — exposes raw persisted cookies/localStorage values; never enable off a trusted local host |
+| `--start-url <url>` | `https://www.bbc.com` | Kiosk URL opened at session start |
+| `--clipboard` | `true` | Transparent clipboard bridge (v5.0); EFFECTIVE only under `--isolation process` |
 
 ## Config file (optional)
+
+> **Complete config surface** (all transport-profile knobs — `tile_*`, `dom_*`,
+> `video_mode_*` — plus `asset_proxy`, `metrics`, `clipboard`, `debug`, and every
+> validation rule) lives in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 A config file is **optional** — the server runs with built-in defaults if absent.
 Edit `configs/ssbp.yaml` or pass `--config /path/to/your.yaml`:
@@ -99,11 +110,12 @@ sessions:
   snapshot_interval: "30s"   # periodic persistence snapshot cadence (only when persistence is on)
 
 streaming:
-  transport: "ws-binary"     # v4.1 default WS transport (tile | auto | ws-base64 also valid)
+  transport: "ws-binary"     # v4.1 default; tile | auto | ws-base64 | dom (opt-in DOM tier) also valid — see docs/CONFIGURATION.md
   format: "jpeg"
   quality: 70                # JPEG quality 60–75
   max_fps: 15                # frame rate cap
   drop_frames_when_slow: true
+  # Transport-specific knobs (tile_*, dom_*, video_mode_*) are omitted here — see docs/CONFIGURATION.md.
 
 webrtc:
   enabled: false             # v4.1: opt-in VP8 path (set true, or transport: auto, for the video path)

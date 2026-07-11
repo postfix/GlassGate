@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-rod/rod"
 
+	"github.com/postfix/GlassGate/internal/config"
 	"github.com/postfix/GlassGate/internal/dom"
 	"github.com/postfix/GlassGate/internal/stream"
 )
@@ -203,4 +204,48 @@ func TestHybridFallbackNoFalsePositiveE2E(t *testing.T) {
 		t.Errorf("GO page never built a mirror (snapshotsApplied=%d)", st.SnapshotsApplied)
 	}
 	t.Logf("NO-FALSE-POSITIVE static-doc held DOM for %v (dwell=%v) — no demotion", watch, time.Duration(cfg.Streaming.DomFallbackDwell))
+}
+
+// TestHybridFallbackDisabledStaysDOM proves --dom-fallback=false (Streaming.DomFallback
+// off) keeps a --transport dom session on the DOM tier even on a NO-GO content-class
+// page: a canvas fixture that WOULD swap under the default is held on DOM across a
+// window well past the dwell + several detector ticks — producer stays live, no pixel
+// sink installed, client never switched. The DOS-01 over-cap memory guard is a SEPARATE
+// path intentionally NOT gated by this flag (TestDOMSnapshotOverCapFallsBackToPixel).
+// Falsifiable: without the DomFallback gate the canvas swaps within dwell + a few ticks.
+func TestHybridFallbackDisabledStaysDOM(t *testing.T) {
+	html := readCorpusFixture(t, "canvas.html")
+	ts, mgr, cfg := newDOMTransportServerCfg(t, "shared", html, func(c *config.Config) {
+		c.Streaming.DomFallback = false
+	})
+	sess, err := mgr.Create()
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	br := clientBrowser(t, cfg.Browser.ChromiumPath)
+	page := openClient(t, br, ts.URL+"/browser/"+sess.ID, "dom")
+	waitDomSnapshotApplied(t, page, time.Now().Add(20*time.Second))
+
+	// A canvas page is NO-GO: with fallback ON it swaps within dwell + ticks. With
+	// fallback OFF the detector must NEVER latch. Watch past the dwell + margin.
+	watch := time.Duration(cfg.Streaming.DomFallbackDwell) + 4*time.Second
+	deadline := time.Now().Add(watch)
+	for time.Now().Before(deadline) {
+		if dom.FellBackToPixel(sess.ID) {
+			t.Fatalf("canvas swapped to pixel with --dom-fallback=false — the flag did not disable the content-class fallback")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// The DOM path is intact: producer live, no pixel sink, client not switched.
+	if !dom.HasLiveProducer(sess.ID) {
+		t.Errorf("DOM producer torn down with fallback disabled (unexpected teardown)")
+	}
+	if _, ok := sess.Sink().(*stream.WSBinarySink); ok {
+		t.Errorf("pixel sink installed with fallback disabled — a swap fired")
+	}
+	if readFallbackSwitched(t, page) {
+		t.Errorf("client __ggFallback.switched == true with fallback disabled")
+	}
+	t.Logf("--dom-fallback=false held canvas on DOM for %v (dwell=%v) — no demotion", watch, time.Duration(cfg.Streaming.DomFallbackDwell))
 }

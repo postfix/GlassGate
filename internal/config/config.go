@@ -200,6 +200,20 @@ type StreamingConfig struct {
 	// Default 8. Ignored unless Transport is "dom". Validated at Load (>= 1).
 	DomResnapshotBurst int `yaml:"dom_resnapshot_burst"`
 
+	// DomFallback gates the HYBRID-03 automatic CONTENT-CLASS DOM→pixel fallback on
+	// the "dom" transport: when true (default) the server-side NO-GO detector
+	// (internal/dom.ClassifyNoGo — canvas/WebGL, <video>, a viewport-dominating
+	// cross-origin iframe, or a serializer-blind closed shadow subtree) transparently
+	// swaps a DOM session to the pixel transport rather than serve a broken mirror.
+	// Set false to KEEP a --transport dom session on the DOM tier even on such content
+	// (degraded fidelity is then accepted by the operator — a canvas/video renders as a
+	// blank/static box, a cross-origin embed as its inert placeholder). The DOS-01
+	// over-cap snapshot memory guard is NOT gated by this flag: an >8 MiB serialized DOM
+	// still swaps to pixel regardless, because that is a heap/DoS bound, not a fidelity
+	// choice. Default true (preserves the v7.0 fail-safe posture). Ignored unless
+	// Transport is "dom".
+	DomFallback bool `yaml:"dom_fallback"`
+
 	// --- Adaptive video-mode switch (ADAPT-01, Phase 24) ------------------------
 	// When Transport is "tile" AND WebRTC is enabled, a per-session detector hands
 	// the session off from the tile transport to WebRTC/VP8 on detected video
@@ -387,6 +401,10 @@ func Defaults() Config {
 			// dom_resnapshot recovery path (refill 1 per DomResnapshotInterval).
 			// Inert on every pixel transport.
 			DomResnapshotBurst: 8,
+			// HYBRID-03 automatic content-class DOM→pixel fallback: ON by default
+			// (the v7.0 fail-safe). --dom-fallback=false keeps a DOM session on the
+			// DOM tier on NO-GO content; the DOS-01 over-cap memory guard still swaps.
+			DomFallback: true,
 			// Adaptive video-mode switch (ADAPT-01): hysteresis thresholds + dwell.
 			// Enter on sustained near-cap FPS AND large changed-area; exit once
 			// motion settles. Defaults tuned for the 15fps cap + Phase-21 regimes.
@@ -474,7 +492,7 @@ func Load(args []string) (Config, error) {
 	codecFlag := fs.String("codec", "", `frame codec: "jpeg" or "webp" (webp requires a cgo build)`)
 	quality := fs.Int("quality", 0, "encoder quality 1..100 (drives both CDP JPEG and WebP)")
 	maxFPS := fs.Int("max-fps", 0, "max delivered frames per second (0 = no cap)")
-	webrtcEnabled := fs.Bool("webrtc", false, "enable/disable the WebRTC VP8 path; ON by default, pass --webrtc=false to disable (coexists with the WS fallback)")
+	webrtcEnabled := fs.Bool("webrtc", false, "enable the negotiated WebRTC VP8 path (OFF by default; pass --webrtc to enable, --webrtc=false to force off — coexists with the WS fallback)")
 	webrtcBitrate := fs.Int("webrtc-bitrate", 0, "WebRTC VP8 target bitrate in kbps")
 	webrtcKeyframe := fs.Int("webrtc-keyframe-sec", 0, "WebRTC max seconds between keyframes")
 	tileCaptureFormat := fs.String("tile-capture-format", "", `tile transport near-lossless capture format: "png" or "jpeg" (CAP-01)`)
@@ -492,6 +510,7 @@ func Load(args []string) (Config, error) {
 	isolation := fs.String("isolation", "", `per-session browser isolation: "shared" (default) or "process"`)
 	debugEnabled := fs.Bool("debug", false, "enable the credential-bearing session-debug panel (/debug/persistence, /debug/) — OFF by default, local debugging only")
 	clipboardEnabled := fs.Bool("clipboard", true, "enable the transparent clipboard bridge (default on; EFFECTIVE only under browser.isolation=process — CLIP-03/CLIP-04)")
+	domFallback := fs.Bool("dom-fallback", true, "dom transport: automatically fall back to the pixel transport on NO-GO content (canvas/video/cross-origin/closed-shadow); default on. Pass --dom-fallback=false to keep the DOM tier engaged on such content (the DOS-01 over-cap memory guard still swaps)")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -565,6 +584,8 @@ func Load(args []string) (Config, error) {
 			cfg.Debug.Enabled = *debugEnabled
 		case "clipboard":
 			cfg.Clipboard.Enabled = *clipboardEnabled
+		case "dom-fallback":
+			cfg.Streaming.DomFallback = *domFallback
 		}
 	})
 

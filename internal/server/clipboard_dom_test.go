@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,13 @@ const domCopyProbeHTML = `<!doctype html><html><head><meta charset="utf-8"></hea
 // each session to the given loopback fixture. Returns the WS httptest server, the
 // live manager, and the resolved config (for the client chromium path).
 func newDOMTransportServer(t *testing.T, isolation, fixtureHTML string) (*httptest.Server, *session.Manager, config.Config) {
+	return newDOMTransportServerCfg(t, isolation, fixtureHTML, nil)
+}
+
+// newDOMTransportServerCfg is newDOMTransportServer with an optional cfg mutator
+// applied AFTER the DOM-transport defaults are set and BEFORE the server is built,
+// so a test can flip a knob (e.g. Streaming.DomFallback) the running server observes.
+func newDOMTransportServerCfg(t *testing.T, isolation, fixtureHTML string, mutate func(*config.Config)) (*httptest.Server, *session.Manager, config.Config) {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	probeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -62,6 +70,9 @@ func newDOMTransportServer(t *testing.T, isolation, fixtureHTML string) (*httpte
 	cfg.Streaming.Transport = "dom" // EXPERIMENTAL DOM transport under test
 	cfg.Sessions.RootDir = t.TempDir()
 	cfg.Sessions.AbsoluteTimeout = config.Duration(5 * time.Minute)
+	if mutate != nil {
+		mutate(&cfg)
+	}
 	requireChromium(t, cfg)
 
 	mgr := session.New(cfg, logger)
@@ -369,12 +380,14 @@ func TestDOMClipboardPasteInProcessModeE2E(t *testing.T) {
 	}
 }
 
-// TestDOMClipboardPasteInSharedModeInertE2E proves the shared-isolation inertness in
-// the DOM transport (CLIP-07 / CLIP-04 / INV-07): under the default shared isolation
-// caps.clipboard=false and a clipboard_paste driven over the WS is a NO-OP — the
-// readLoop effective gate drops it, so no grant/seed/Ctrl+V runs and the page's paste
-// never fires. caps.dom stays true (copy-out, separately gated, is unaffected).
-func TestDOMClipboardPasteInSharedModeInertE2E(t *testing.T) {
+// TestDOMClipboardPasteInSharedModeInsertsTextE2E proves DOM-mode paste WORKS under
+// the default shared isolation — no --isolation process required. A clipboard_paste
+// over the WS is routed through insert_text (CDP Input.insertText) into the server
+// page's focused field. It touches NO per-process clipboard buffer, so nothing can
+// leak across sessions (INV-07 holds). The trade-off vs the process path is asserted
+// too: the target's OWN `paste` event never fires (a typed insertion, not a real
+// Ctrl+V), so the clipboard buffer stays untouched and caps.clipboard stays false.
+func TestDOMClipboardPasteInSharedModeInsertsTextE2E(t *testing.T) {
 	ts, mgr, _ := newDOMTransportServer(t, "shared", clipboardProbeHTML)
 	sess, err := mgr.Create()
 	if err != nil {
@@ -390,22 +403,36 @@ func TestDOMClipboardPasteInSharedModeInertE2E(t *testing.T) {
 		t.Fatalf("caps.dom = false on the dom transport, want true")
 	}
 	if cm.Clipboard {
-		t.Fatalf("caps.clipboard = true under shared isolation, want false (inert)")
+		t.Fatalf("caps.clipboard = true under shared isolation, want false (buffer stays inert)")
 	}
 	go drainWS(ctx, c)
 
 	waitProbeReady(t, sess.Page, time.Now().Add(20*time.Second))
 
+	// Click-to-focus the contenteditable, then one client clipboard_paste over the WS.
 	writeCtl(t, ctx, c, ctlJSON(map[string]any{"type": "mouse_down", "x": 80, "y": 80, "button": "left", "click_count": 1}))
 	writeCtl(t, ctx, c, ctlJSON(map[string]any{"type": "mouse_up", "x": 80, "y": 80, "button": "left", "click_count": 1}))
-	writeCtl(t, ctx, c, ctlJSON(map[string]any{"type": "clipboard_paste", "text": "SHOULD-NOT-PASTE"}))
 
-	// The paste count must stay 0 for the whole window (the effective gate is inert).
-	deadline := time.Now().Add(3 * time.Second)
+	const want = "GG-DOM-SHARED-café-中-7"
+	writeCtl(t, ctx, c, ctlJSON(map[string]any{"type": "clipboard_paste", "text": want}))
+
+	// The text lands via insert_text (typed into the focused contenteditable).
+	deadline := time.Now().Add(15 * time.Second)
+	var got string
 	for time.Now().Before(deadline) {
-		if ps := readPasteState(t, sess.Page); ps.Count != 0 {
-			t.Fatalf("shared-mode DOM clipboard_paste fired a paste (count=%d) — the effective gate is not inert", ps.Count)
+		if res, err := sess.Page.Eval(`() => { const e = document.getElementById("ce"); return e ? (e.textContent || "") : ""; }`); err == nil {
+			if got = res.Value.Str(); strings.Contains(got, want) {
+				break
+			}
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	if !strings.Contains(got, want) {
+		t.Fatalf("shared-mode DOM paste did not insert the text: #ce.textContent = %q, want it to contain %q", got, want)
+	}
+	// It was insert_text, NOT a real clipboard paste: the page's own paste handler
+	// never fired (no per-process clipboard buffer was touched — INV-07 holds).
+	if ps := readPasteState(t, sess.Page); ps.Count != 0 {
+		t.Errorf("shared-mode DOM paste fired a real paste event (count=%d) — want a typed insert_text, not a clipboard Ctrl+V", ps.Count)
 	}
 }

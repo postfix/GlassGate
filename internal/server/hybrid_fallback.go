@@ -193,8 +193,9 @@ func (s *Server) swapDomToPixel(sess *session.Session, page *rod.Page, reason do
 const hybridDetectInterval = 500 * time.Millisecond
 
 // startHybridDetector wires + starts the per-connection HYBRID NO-GO detector for a
-// DOM-transport session. The opt-in --transport dom flag IS the guard (no extra flag,
-// red-team F10). It is a no-op on a nil page or a session that already fell back (a
+// DOM-transport session. The opt-in --transport dom flag arms it; the automatic
+// content-class swap is further gated by --dom-fallback (default on; red-team F10).
+// It is a no-op on a nil page or a session that already fell back (a
 // reconnect resumes on pixel). The detector goroutine is bound to ctx, so it ends
 // with the connection.
 func (s *Server) startHybridDetector(ctx context.Context, sess *session.Session, page *rod.Page) {
@@ -243,6 +244,14 @@ func (s *Server) runHybridDetector(ctx context.Context, sess *session.Session, p
 			if dom.SnapshotOverCap(sess.ID) {
 				reason = dom.NoGoSnapshotTooLarge
 				gate.observe(now, true)
+				continue
+			}
+			// Operator opt-out (--dom-fallback=false): keep this DOM session on the
+			// DOM tier even on a NO-GO content-class — skip the classifier entirely so
+			// no content-driven swap fires (and the heavy CDP ClassifyNoGo never runs).
+			// The DOS-01 over-cap guard above is intentionally NOT gated: it is a
+			// heap/DoS bound, not a fidelity choice, so an over-cap page still swaps.
+			if !s.cfg.Streaming.DomFallback {
 				continue
 			}
 			res, err := dom.ClassifyNoGo(page)

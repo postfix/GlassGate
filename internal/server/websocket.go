@@ -575,28 +575,12 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 				close(firstResize)
 			}
 		case "clipboard_paste":
-			// Local->remote paste (PASTE-02). The fast gates (effective + payload
-			// cap) run inline, but the CDP grant→seed→Ctrl+V round-trip is
-			// dispatched OFF the read loop in a goroutine (like navigation) — it
-			// must NEVER block the single reader, or a slow/hung writeText on a
-			// heavy page (e.g. a login form) would stall ALL input (mouse, keyboard,
-			// nav) until the CDP timeout. It never writes the socket (read-side
-			// only), so the single-writer invariant #1 still holds; ClipboardPaste
-			// bounds itself with clipboardPasteTimeout so a stuck call is reaped.
-			//
-			// Gated on effective-clipboard: a paste arriving while ineffective
-			// (shared isolation or clipboard disabled) is a defensive, logged
-			// no-op — never a grant/seed/dispatch, so no seed ever enters the
-			// shared process-global buffer (INV-07 / D-27-clip04-fork Option 1).
-			if !s.cfg.ClipboardEffective() {
-				s.log.Debug("clipboard_paste ignored: clipboard not effective (needs clipboard.enabled && browser.isolation=process)",
-					slog.String("session_id", sess.ID))
-				break
-			}
-			// Server-side payload bound (CLIP-02), defensive against a client that
-			// ignores the same cap. An over-cap paste is DROPPED with a log (never
-			// truncated into a partial secret, never wedges the socket — the whole
-			// message already fits SetReadLimit(1<<20)).
+			// Local->remote paste. Server-side payload bound (CLIP-02), defensive
+			// against a client that ignores the same cap: an over-cap paste is DROPPED
+			// (never truncated into a partial secret, never wedges the socket — the
+			// whole message already fits SetReadLimit(1<<20)). Neither dispatch path
+			// below writes the WS conn (read-side only), so the single-writer
+			// invariant #1 holds.
 			if len(msg.Text) > clipboardMaxBytes {
 				s.log.Debug("clipboard_paste dropped: over payload cap",
 					slog.String("session_id", sess.ID),
@@ -605,6 +589,35 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 				break
 			}
 			pasteText := msg.Text
+			// DOM transport paste works under EITHER isolation. When clipboard is not
+			// effective (the default shared isolation), route the text through
+			// insert_text (CDP Input.insertText into the server page's focused field):
+			// it touches NO per-process clipboard buffer, so nothing leaks across
+			// sessions (INV-07 holds) and no --isolation process is required. Trade-off
+			// vs the process path: the target's own `paste` event does not fire
+			// isTrusted (a plain typed insertion). insert_text is one fast CDP call, so
+			// (unlike the seed->Ctrl+V round-trip) it is safe inline on the read loop;
+			// sess.Input is a no-op on a closed/nil-page session.
+			if s.cfg.Streaming.Transport == "dom" && !s.cfg.ClipboardEffective() {
+				if err := sess.Input(input.Event{Type: "insert_text", Text: pasteText}); err != nil {
+					s.log.Debug("ws dom clipboard paste (insert_text) failed",
+						slog.String("session_id", sess.ID),
+						slog.String("err", err.Error()))
+				}
+				break
+			}
+			// Effective-clipboard path (process isolation, incl. DOM+process): grant +
+			// seed + a REAL dedicated Ctrl+V so the site's own paste handler fires
+			// isTrusted. Dispatched OFF the read loop because that CDP round-trip can be
+			// slow on a heavy page; it never writes the socket, so invariant #1 holds,
+			// and ClipboardPaste bounds itself with clipboardPasteTimeout. Gated on
+			// effective-clipboard: the DOM+shared case is handled above, so this gate
+			// now only drops an ineffective PIXEL-transport paste (INV-07).
+			if !s.cfg.ClipboardEffective() {
+				s.log.Debug("clipboard_paste ignored: clipboard not effective (needs clipboard.enabled && browser.isolation=process)",
+					slog.String("session_id", sess.ID))
+				break
+			}
 			go func() {
 				if err := sess.ClipboardPaste(pasteText); err != nil {
 					s.log.Debug("ws clipboard paste dispatch failed",

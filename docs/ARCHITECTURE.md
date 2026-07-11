@@ -22,17 +22,21 @@ token, so a returning client's session is restored. **Persistence is OFF by
 default** — no encryption key configured means no store, and the server
 behaves exactly as the v1/v2 ephemeral POC (SPEC §4/§8) unchanged.
 
-As of **v4.0** the default document-content transport is a coexisting
-**dirty-tile** family (KasmVNC-inspired): the screencast is captured
-near-lossless, split into fixed 256×256 tiles, each tile FNV-1a hashed and
-diffed against the previous frame, and only the *changed* tiles are (re)encoded
-— lossless PNG for ≤256-colour text/UI, lossy JPEG (or optional WebP) for photos
-— then packed into one wire envelope the client composites onto a canvas. `tile`
-is the shipped default (`streaming.transport`); the WebSocket family
-(`auto`/`ws-binary`/`ws-base64`) stays available as the operator escape hatch,
-and on **detected sustained video** a per-session adaptive detector hands the
-tile session off to WebRTC/VP8 and reverts on settle. All four transports share
-the one FrameSink seam — switching is a sink swap, never a protocol change.
+As of **v4.0** a coexisting **dirty-tile** transport family (KasmVNC-inspired)
+joined the WS/WebRTC set: the screencast is captured near-lossless, split into
+fixed 256×256 tiles, each tile FNV-1a hashed and diffed against the previous
+frame, and only the *changed* tiles are (re)encoded — lossless PNG for
+≤256-colour text/UI, lossy JPEG (or optional WebP) for photos — then packed into
+one wire envelope the client composites onto a canvas. As of **v4.1** the default
+transport is **`ws-binary`** (full-frame JPEG over a binary WebSocket — lowest
+server CPU for interactive browsing); `tile`, `auto`, and `ws-base64` stay
+selectable via `streaming.transport`, and on **detected sustained video** (under
+`tile` + WebRTC) a per-session adaptive detector hands the session off to
+WebRTC/VP8 and reverts on settle. As of **v7.0** an opt-in **`dom`** transport
+(`--transport dom`) adds a distinct non-pixel surface (see **DOM Transport**
+below). All pixel transports share the one FrameSink seam — switching is a sink
+swap, never a protocol change. See `docs/CONFIGURATION.md` for the full transport
+profile + config reference.
 
 > **POC, not a production security boundary** (SPEC §7). One server, localhost/trusted
 > network, anonymous ephemeral sessions.
@@ -119,13 +123,14 @@ CDP emits JPEG/PNG and pion is transport-only.
    (`captureOnClose`, liveness-probe-gated), and dirs/context.
 7. **UI-01 — no target HTML in the client DOM**: the client renders decoded images
    (canvas) or a decoded media track (`<video>`); target HTML/JS never reaches it.
-8. **Transport coexistence + Connected-gate**: the four transports share the
-   FrameSink seam and switch by sink swap (no protocol change). The v4.0 default
-   is the **tile** transport for document content; WS binary/base64 are the
-   escape hatch; WebRTC is the adaptive video target. The WebRTC sink is
-   installed only after `PeerConnectionStateConnected` (pion `WriteSample`
-   no-ops before negotiation), and a WebRTC failure/exit reverts to the prior
-   (tile/WS) sink with no gap (plus a forced keyframe on the tile revert).
+8. **Transport coexistence + Connected-gate**: the pixel transports share the
+   FrameSink seam and switch by sink swap (no protocol change). The v4.1 default
+   is **`ws-binary`**; `tile`/`ws-base64`/`auto` are selectable and WebRTC is the
+   adaptive video target (the opt-in `dom` transport is a separate non-pixel
+   surface — see DOM Transport). The WebRTC sink is installed only after
+   `PeerConnectionStateConnected` (pion `WriteSample` no-ops before negotiation),
+   and a WebRTC failure/exit reverts to the prior (tile/WS) sink with no gap (plus
+   a forced keyframe on the tile revert).
 9. **Enforced concurrent-WebRTC cap**: an atomic admission `Gate` (default 4, the
    Phase-11 measured budget) — over-cap sessions shed to WS-binary.
 10. **cgo isolation / two build legs**: all cgo (libvpx, libwebp) lives behind
@@ -271,8 +276,9 @@ sandboxed iframe, NOT target JS — UI-02) shows a lightweight loading overlay f
 mirror only on the first NON-BLANK snapshot** (killing the blank-then-pop), with a last-resort 8 s timer so
 a degenerate page never wedges on the spinner.
 
-**DOM-mode clipboard** (Phase 37, CLIP-05/06/07) — bidirectional, honoring the v5.0 isolation guardrails;
-client-JS-only (no Go production file changed, the v5.0 `internal/session/clipboard.go` not forked):
+**DOM-mode clipboard** (Phase 37 CLIP-05/06/07, extended for shared-mode paste) — bidirectional, honoring
+the v5.0 isolation guardrails. Copy-out is client-JS-only; paste-in is caught client-side from the native
+`paste` event and routed server-side (`websocket.go` `readLoop`), so it now works under EITHER isolation:
 - **Copy-out** is **client-side programmatic selection**. Native selection is blocked by the three
   DOM-client layers (the `opacity:0` input-capture overlay, the mirror-iframe `inert` posture, the
   capture-phase suppress), so the **trusted parent realm** (`allow-same-origin` READ access to the inert
@@ -282,11 +288,15 @@ client-JS-only (no Go production file changed, the v5.0 `internal/session/clipbo
   target JS runs, no `allow-scripts`; overlay/`inert`/capture-suppress untouched — INPUT-02 preserved).
   Because it never touches a server clipboard buffer it is gated only on the DOM transport being active
   (`__ggTransport === "dom"`) and works under **EITHER isolation**.
-- **Paste-in** reuses the v5.0 mechanism **unchanged** (transport-agnostic `clipboard_paste` →
-  `session.ClipboardPaste` seed + a dedicated real Ctrl+V, so the site's OWN `paste` fires `isTrusted`). It
-  touches the per-process clipboard buffer, so it stays gated **server-side** on `caps.clipboard =
-  Config.ClipboardEffective()` (`clipboard.enabled && isolation=="process"`, `websocket.go` `readLoop`) and
-  is an **inert no-op under the default `shared` isolation** (INV-07 clipboard-buffer isolation).
+- **Paste-in** works under **EITHER isolation** and **without a clipboard permission prompt**: the client
+  reads the pasted text from the **native `paste` ClipboardEvent** (its `clipboardData` is free during the
+  user's paste gesture — the async `navigator.clipboard.readText()` API is what prompts) and sends one
+  `clipboard_paste`. The server routes it by isolation: under the default **`shared`** it types the text via
+  **`insert_text`** (CDP `Input.insertText` into the focused field) — touching **no** per-process clipboard
+  buffer, so INV-07 holds and **no `--isolation process` is needed** (trade-off: the site's own `paste` event
+  does not fire `isTrusted`); under **`process`** it keeps the higher-fidelity v5.0 `session.ClipboardPaste`
+  seed + real dedicated Ctrl+V (the site's OWN `paste` fires `isTrusted`). The pixel transports are
+  unchanged — they still use `readText` + the `ClipboardEffective` bridge.
 - LF / UTF-8-rune-safe / 256 KiB normalization applies both directions (copy-out mirrors the v5.0 session
   normalize rules client-side; paste-in normalizes server-side at `ClipboardPaste`); an empty/whitespace
   copy is a NO-OP (never clobbers the local clipboard), and a non-clipboard / non-DOM client no-ops
@@ -397,7 +407,7 @@ it never serves a broken or unsanitized mirror.**
 The fail-safe is STRUCTURAL (Phase 41): the CSP is coupled to the `transport=="dom"` template branch and the
 sanitizer to the producer, so both are always-on for a DOM session; an un-sanitizable event degrades to the
 CSP + sandbox; an over-cap snapshot or a NO-GO detection routes to `swapDomToPixel`. The opt-in
-`--transport dom` flag is itself the default-safety guard (no separate enable flag). The v6.1 merge-gate
+`--transport dom` flag arms the fail-safe by default; the automatic CONTENT-class fallback may be disabled with `--dom-fallback=false` (the DOS-01 over-cap memory guard is NOT gated by it — it always swaps). The v6.1 merge-gate
 debts are CLOSED: `SEC-v6.1-1` → DOS-01 (bounded decompression), `SEC-v6.1-2` → DOS-02 (non-blocking
 resnapshot limiter), D6.0-1 → HYBRID + INV-09, D6.0-2 → INV-10.
 

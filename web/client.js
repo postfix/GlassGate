@@ -1291,6 +1291,18 @@
       copyMirrorSelection();
       return;
     }
+    if (window.__ggTransport === "dom" && isPasteCombo(e)) {
+      // DOM-mode paste WITHOUT a permission prompt: let the browser fire the NATIVE
+      // `paste` event (its clipboardData is free during the user's paste gesture),
+      // caught by the document "paste" listener below — how online editors paste. The
+      // async navigator.clipboard.readText() path (driveLocalPaste, pixel mode) is
+      // what triggers the one-time permission prompt, so DOM mode skips it. Do NOT
+      // preventDefault (that cancels the native paste) and do NOT forward the V
+      // key_down (the paste listener sends the text). Works under EITHER isolation —
+      // the server routes it (insert_text under shared, real Ctrl+V under process).
+      ggClipboard.keydownSuppressed += 1;
+      return;
+    }
     if (clipboardEnabled && isPasteCombo(e)) {
       // SOLE paste driver (PASTE-01, folded BLOCKER-1): suppress the forwarded
       // key_down for the paste combo so the page sees ONLY the server's post-seed
@@ -1319,6 +1331,10 @@
       e.preventDefault();
       return;
     }
+    if (window.__ggTransport === "dom" && isPasteCombo(e)) {
+      // Symmetric to the keydown DOM-paste branch: do not forward the V key_up.
+      return;
+    }
     if (clipboardEnabled && isPasteCombo(e)) {
       // Suppress the paste combo's key_up too, so the page never sees the client's
       // V key events — only the server's dedicated Ctrl+V.
@@ -1335,6 +1351,28 @@
       shift: mods.shift,
       meta: mods.meta,
     });
+  });
+
+  // DOM-mode paste driver (no permission prompt): read the NATIVE paste event's
+  // clipboardData — available synchronously during the user's paste gesture WITHOUT
+  // the clipboard-read permission the async readText() API prompts for. Active only
+  // on the DOM transport (the pixel path has no local text surface and keeps its
+  // readText-based driveLocalPaste). preventDefault so nothing types into the top
+  // document, then send the text as clipboard_paste; the server inserts it via
+  // insert_text under shared isolation (no --isolation process needed) or a real
+  // Ctrl+V under process.
+  document.addEventListener("paste", (e) => {
+    if (window.__ggTransport !== "dom") return;
+    e.preventDefault();
+    const cd = e.clipboardData;
+    if (!cd) return;
+    let text = cd.getData("text/plain");
+    if (typeof text !== "string" || text.length === 0) return;
+    text = normalizeClipboardText(text);
+    text = truncateClipboardText(text, CLIP_MAX_BYTES);
+    if (text.length === 0) return;
+    send({ type: "clipboard_paste", text: text });
+    ggClipboard.pasteSent += 1;
   });
 
   // IME composition capture: an input method editor commits its composed string

@@ -94,13 +94,21 @@ func New(cfg config.Config, mgr *session.Manager, logger *slog.Logger) *Server {
 			slog.String("url", "http://"+cfg.Server.ListenAddr+"/debug/"+s.debugToken+"/"))
 	}
 	// One-time operator notice (CLIP-03 / D-27-clip04-fork Option 1): the operator
-	// turned clipboard on, but it is INERT unless isolation is "process". Under the
-	// default shared isolation the Chromium process has a single process-global
-	// clipboard buffer, so seeding a paste would leak across sessions (INV-07);
-	// clipboard is therefore advertised as unavailable and no paste is dispatched.
+	// turned clipboard on, but the process-mode clipboard BRIDGE is INERT unless
+	// isolation is "process" — under the default shared isolation the Chromium
+	// process has a single process-global clipboard buffer, so seeding a paste would
+	// leak across sessions (INV-07); copy-echo + the real-Ctrl+V paste are advertised
+	// as unavailable (caps.clipboard=false). EXCEPTION: on the DOM transport paste-in
+	// still works under shared (typed via insert_text, no clipboard buffer), so only
+	// the copy-echo bridge is affected — downgrade the notice to Info there.
 	if cfg.Clipboard.Enabled && !cfg.ClipboardEffective() {
-		logger.Warn("clipboard enabled but INERT under this isolation mode: the process-global clipboard buffer would leak a seeded paste across sessions (INV-07), so clipboard is advertised as unavailable (caps.clipboard=false) and no paste is dispatched — enable it with browser.isolation: process",
-			slog.String("isolation", cfg.Browser.Isolation))
+		if cfg.Streaming.Transport == "dom" {
+			logger.Info("clipboard bridge inert under shared isolation (copy-echo + process-mode real-Ctrl+V paste off, caps.clipboard=false); DOM-transport paste-in still WORKS (typed via insert_text). Use browser.isolation: process for the full bridge.",
+				slog.String("isolation", cfg.Browser.Isolation))
+		} else {
+			logger.Warn("clipboard enabled but INERT under this isolation mode: the process-global clipboard buffer would leak a seeded paste across sessions (INV-07), so clipboard is advertised as unavailable (caps.clipboard=false) and no paste is dispatched — enable it with browser.isolation: process",
+				slog.String("isolation", cfg.Browser.Isolation))
+		}
 	}
 	s.routes()
 	return s
