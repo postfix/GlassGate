@@ -620,6 +620,29 @@ func (m *Manager) List() []*Session {
 	return out
 }
 
+// CloseAll tears down every live session and returns how many it closed (FIX-01 /
+// D6.0-4). The server calls it on shutdown so no per-session Chromium is orphaned
+// on exit — critically under --isolation process, where each session owns a
+// DEDICATED browser process that only Manager.Close reaps (Shutdown stops the
+// sweeper that would otherwise eventually reap idle sessions, and closes only the
+// SHARED process). It snapshots the ids under the lock, then closes each OUTSIDE
+// the lock: Manager.Close takes the lock itself and is idempotent + nil-safe, so a
+// racing sweeper/disconnect close converges harmlessly. Call it BEFORE Shutdown
+// (close sessions → dispose contexts / kill per-session processes, THEN tear down
+// the shared process + stop the sweeper).
+func (m *Manager) CloseAll() int {
+	m.mu.RLock()
+	ids := make([]string, 0, len(m.sessions))
+	for id := range m.sessions {
+		ids = append(ids, id)
+	}
+	m.mu.RUnlock()
+	for _, id := range ids {
+		m.Close(id)
+	}
+	return len(ids)
+}
+
 // sweep is the single reaper goroutine (Phase 7). Every sweepInterval it scans
 // the live sessions and closes any whose idle, absolute, or disconnect-grace
 // timeout has expired. It exits when sweepCtx is canceled (Shutdown). It reads

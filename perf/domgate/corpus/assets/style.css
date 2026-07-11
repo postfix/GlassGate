@@ -1,0 +1,6 @@
+/* Proxied stylesheet subresource for the article fixture (routed through /proxy). */
+img{max-width:100%}
+h2{color:#036}
+table{border-collapse:collapse}
+figure{margin:16px 0}
+.infobox{background:#f8f9fa}

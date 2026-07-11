@@ -1,0 +1,35 @@
+GlassGate Phase-31 DOM-transport gate measurements
+started=2026-07-10T16:08:38Z finished=2026-07-10T16:08:44Z
+config=map[bbc:true chromium:/usr/bin/chromium isolation:shared maxSessions:3 stormSec:30 trials:5 warmupSec:2 windowSec:6]
+
+== STEADY-STATE (per class × transport) ==
+class            xport  initSnapB  paintMs   recs/s   wireB/s   longtsk   srvCPU    rssKB  drift
+
+== INTERACTION ==
+
+== IME (CJK return-path, dom) ==
+sent="" mirrored="" correct=false rt=0ms []
+
+== STORM (P2 ordered-delivery) ==
+
+== MEMORY ×N (shared isolation) ==
+
+== ROBUSTNESS (adversarial/heavy, dom) ==
+
+== BASELINE (N-trial p50/p95 variance, GO/HYBRID classes) ==
+
+== WIRE-BYTE RATIOS (dom vs tile, from baseline p50) ==
+
+== SUBRESOURCE WATERFALL (/proxy, dom classes) ==
+class            requests upstream redundant  dials reused   tls bytesRelay
+
+== RECONNECT (F-32 re-render outcome) ==
+
+== CLIPBOARD-BEFORE (dom/shared; Phase-37 baseline) ==
+copyOutWorks=false pasteInWorks=false method= []
+
+== WARM-CACHE (Phase-35 ASSET-04 cross-session, D-35-7) ==
+cacheEnabled     s1_up   s1_cdp   s2_up(X)  s2_hits   s2_cdp     s2_req
+false                5        5          5        0        5          5 []
+true                 5        1          0        5        1          5 []
+s2_up(X) = cross-session redundant upstream (target: cache-off N -> cache-on 0)

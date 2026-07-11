@@ -41,6 +41,16 @@ type Server struct {
 	// session cannot start WebRTC (over cap, disabled, or cgo-free build).
 	rtc *webrtc.Manager
 
+	// DOM asset-proxy collaborators (ASSET-03/04, Phase 35). All three are built
+	// once here and are DOM-transport-only (/proxy is inert on pixel sessions), so
+	// they never touch the pixel path (INV-11). proxyClient is the shared
+	// keep-alive client whose CheckRedirect re-applies the SSRF boundary per hop;
+	// assetCache is the process-wide cookie-safe LRU; cookieCache amortizes the
+	// per-asset page.Cookies() CDP round-trip.
+	proxyClient *http.Client
+	assetCache  *assetCache
+	cookieCache *cookieCache
+
 	// WebSocket timing (fields so tests can shorten them).
 	pingInterval time.Duration
 	writeTimeout time.Duration
@@ -74,6 +84,9 @@ func New(cfg config.Config, mgr *session.Manager, logger *slog.Logger) *Server {
 		writeTimeout:         defaultWriteTimeout,
 		pingTimeout:          defaultPingTimeout,
 		navigateOverrunGrace: defaultNavigateOverrunGrace,
+		proxyClient:          newProxyClient(cfg),
+		assetCache:           newAssetCache(cfg.AssetProxy.CacheMaxBytes),
+		cookieCache:          newCookieCache(),
 	}
 	if cfg.Debug.Enabled {
 		s.debugToken = newDebugToken()

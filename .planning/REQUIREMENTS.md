@@ -1,252 +1,253 @@
 ---
 author: architect
 responsible: architect
-emitted_at: 2026-07-09T22:55:00.000Z
+emitted_at: 2026-07-11T01:10:00.000Z
 phase: null
 artifact_kind: requirements
 parent_artifacts:
   - .planning/PROJECT.md
-  - .planning/research/v6.0/SUMMARY.md
-  - .planning/research/v6.0/STACK.md
-  - .planning/research/v6.0/FEATURES.md
-  - .planning/research/v6.0/ARCHITECTURE.md
-  - .planning/research/v6.0/PITFALLS.md
-  - .planning/codebase/MAP.md
-  - SPEC.md
-status: closed
+  - .planning/MILESTONE-AUDIT.md
+  - .planning/phases/31-dom-transport-feasibility-gate/31-SUMMARY.md
+  - .planning/phases/38-stream-robustness-additive-reverify/38-SECURITY-REVIEW.md
+  - internal/dom/dom.go
+  - internal/server/video_mode.go
+  - internal/server/websocket.go
+  - internal/session/session.go
+  - cmd/ssbp/main.go
+status: active
 ---
 
-# Requirements: GlassGate v6.0 (Semantic DOM Transport — Feasibility POC)
+# Requirements: GlassGate v7.0 (DOM-Tier Merge-Gate Hardening)
 
-> **CLOSED 2026-07-10 — v6.0 shipped as a feasibility POC (stopped at the gate).** Gate verdict:
-> **HYBRID-ONLY** (`D-31-gate`). GATE-01/01a/02/02a/03 MET; DOM/ASSET/INPUT/REL met at throwaway-spike grade
-> (branch `anvil/phase-31-dom-transport-feasibility-gate`, unmerged); **HYBRID-01/02 + INV-09/10 + full
-> productionization DEFERRED** to a future milestone (`O-v6.0-feasibility-gate` discharged). See
-> `phases/31-dom-transport-feasibility-gate/31-DECISION.md`, `MILESTONE-AUDIT.md`.
+Graduation milestone for the DOM transport. v6.0 proved it feasible (HYBRID-ONLY); v6.1 made it *usable*
+for the GO/HYBRID classes. Both were **branch-only, ADDITIVE-ONLY, NOT merged to `main`**. v7.0 closes every
+prerequisite that gates merging the branch-experimental DOM tier into `main`, so the DOM tier becomes a
+first-class **opt-in** (`--transport dom`) main-line coexisting transport — lifting the ADDITIVE-ONLY /
+branch-only constraint that has held since v6.0. **Version v7.0** (major: the DOM tier reaches `main`).
 
-Derived from the co-driver intake (2026-07-09) and the source-verified v6.0 feasibility research
-(`.planning/research/v6.0/` — STACK/FEATURES/ARCHITECTURE/PITFALLS/SUMMARY, four parallel researchers,
-architect-synthesized; the integration seams independently re-verified against the real code). v1.0–v5.0
-are validated and archived in git history; see `MILESTONES.md`. REQ-IDs use fresh categories (GATE / DOM /
-ASSET / INPUT / REL / HYBRID) and continue the `INV` series from v5.0 (→ 09/10).
+Closes v6.0 deferred debt (HYBRID-01/02, INV-09, INV-10, D6.0-3/4/5) + v6.1 merge-gate debt (SEC-v6.1-1/2).
+S30-1 (clipboard copy-out pastejacking) stays OUT — a separate future DLP milestone. An **independent
+roadmap red-team** (`G-v7.0-roadmap-redteam`, approve-with-folds, 10 findings) is folded into the
+requirements + roadmap below. REQ-IDs continue existing families (HYBRID/INV) + add DOS/MERGE/FIX; phases
+continue at **39** (v6.1 ended at 38).
 
 ## Why this milestone exists
 
-Through v1–v5 GlassGate streams **pixels**: server-side Chromium renders/runs the site and ships
-JPEG/tile/VP8 frames to a thin client that draws them to a canvas. The co-driver wants to investigate a
-fundamentally different local surface: **serialize the server-rendered DOM into inert semantic HTML/CSS and
-stream incremental mutations** to the client, which reconstructs a live-looking (script-free) DOM. The open
-question is whether this can be done **transparently for heavy, interactive SPAs**. This milestone is a
-**feasibility POC** that answers that question with measurement, not assertion.
+v6.0/v6.1 deliberately deferred the hard "can this ever reach `main`" questions to stay fidelity-first. The
+DOM tier is now usable but strands as permanent branch debt unless the merge-gate is closed. Four gaps block
+merge, all documented in `MILESTONE-AUDIT.md` / `38-SECURITY-REVIEW.md`:
 
-## What "feasibility POC" means here (read before scoping)
+1. **No pixel-fallback for NO-GO content.** A DOM-mode session on canvas/WebGL/`<video>`/cross-origin-iframe/
+   closed-shadow-DOM produces a broken mirror. Exposing DOM on `main` without transparent fallback ships a
+   footgun (D6.0-1 / HYBRID-01/02).
+2. **The reconstruction attack surface was never reviewed.** The exfil surface (CSS-exfil, beacons, handler
+   attrs, `javascript:`/`data:`, `<meta refresh>`, `<form action>`, SVG, mXSS, `/proxy` egress) is enumerated
+   (`31-SUMMARY.md` P7) but only the day-one no-`allow-scripts` sandbox (UI-02) mitigates it (D6.0-2 / INV-10).
+3. **Two MEDIUM new-surface DoS levers.** LOAD-01 decompression is size-unbounded (SEC-v6.1-1); `dom_resnapshot`
+   has no server-side rate-limit (SEC-v6.1-2).
+4. **The invariants were never fully re-verified with the DOM tier present** (only the ADDITIVE-ONLY subset,
+   INV-11) — the full v1–v6 re-verify (INV-09) is the deferred merge-gate.
 
-The research converged (all four researchers, evidence-grounded) on a **HYBRID-ONLY** directional verdict:
-DOM transport is a genuine win for crisp low-motion document/text/dashboard content (and delivers what
-pixels cannot — selectable/copyable text, find-in-page, tiny bandwidth, local scroll/hover) and a clear
-loss for video/canvas/animation-heavy SPAs; "transparent for *heavy interactive* SPAs" is the hypothesis
-**most likely to be falsified**. Therefore v6.0 is built **gate-first**: a minimal end-to-end slice is
-measured against a real SPA corpus and produces a **GO / NO-GO / HYBRID-ONLY decision BEFORE any full
-build**. A NO-GO at the gate is an honest, acceptable outcome that closes the milestone without stranding a
-half-built transport (the project's "Phase-11" discipline).
+Plus the small latent DOM-tier debts (D6.0-3/4/5) and the graduation itself (the branch `internal/dom`
+package still documents itself as an "EXPERIMENTAL, THROWAWAY ... not to ship" spike).
 
 ## Locked decisions (apply to the whole milestone)
 
-- **ADDITIVE-ONLY (co-driver hard directive, 2026-07-09).** The pixel path (ws-binary / tile / WebRTC)
-  stays the DEFAULT, MAIN, UNCHANGED line — no removal, no regression, no default-switch — until the DOM
-  approach is proven. The DOM tier is a new, opt-in (`--transport dom`), experimental transport. Same
-  coexisting-transport discipline as v2.0 (WebRTC) and v4.0 (tile).
-- **FIDELITY-FIRST, ISOLATION-HARDENING DEFERRED (co-driver).** The POC prioritizes the transparent-SPA
-  fidelity question. The reconstruction attack surface is **enumerated and accepted-and-deferred** (a
-  future hardening/DLP-class milestone), NOT closed in v6.0. The sandboxed-iframe rebuild posture is the
-  one mandatory day-one isolation measure (it is free).
-- **rrweb 2.1.0 anchor, injection route (Approach A).** Inject `@rrweb/record` server-side via the existing
-  `Page.addScriptToEvaluateOnNewDocument` + `page.Expose` precedent (`internal/browser/clipboard.go`);
-  reconstruct client-side with `@rrweb/replay` live mode. CDP `DOMSnapshot.captureSnapshot` is kept only as
-  an out-of-band fidelity/drift oracle, not the primary capture.
-- **Pure-Go / CDP + client JS — both build legs stay green.** No new cgo; `go build` and
-  `CGO_ENABLED=0 go build` both compile and run the DOM path.
-- **Gate before full build.** The milestone may honestly conclude GO / NO-GO / HYBRID-ONLY; the contingent
-  requirements below are gated on a GO/HYBRID decision (GATE-03).
+- **GRADUATION, not additive-only-forever.** v7.0 is the milestone where the DOM tier is allowed to touch
+  `main`. But the *user-facing default is unchanged*: `ws-binary` stays the default; the DOM tier is **opt-in**
+  via `--transport dom` (`caps.Dom` is advertised only under that operator flag — `websocket.go` — so a runtime
+  user cannot stumble into it; a second enable-flag is redundant, red-team F10). The pixel path stays
+  **byte-for-byte identical** post-merge (INV-11 continues, now verified ON `main`).
+- **MERGE GROUND TRUTH (corrected — red-team F1).** `main` is at **590be32** ("v6.0 milestone close: SHIPPED
+  as feasibility POC"), diverged from the branch at `72ac7cb`; it carries 3 `.planning/*` v6.0-close doc
+  commits and **no code** since the fork. Merging the branch → `main` therefore auto-resolves the **code**
+  cleanly but produces **6 `.planning/*.md` content conflicts** (MILESTONE-AUDIT / MILESTONES / PROJECT /
+  REQUIREMENTS / ROADMAP / STATE), resolved **take-branch** (the branch history is the superset). It is **NOT**
+  a fast-forward. The branch's v6.1+v7.0 work must be **committed** before any merge. (The old "main hasn't
+  diverged since v5.0, merge is trivially clean" premise was factually false.)
+- **MERGE IS CO-DRIVER-GATED.** The actual `git merge` (and its conflict resolution) is a co-driver action
+  (the standing "co-driver drives commits/merges" convention). Phase 43 delivers the *merge-readiness proof* +
+  docs + the resolution recipe; the merge button-press is the co-driver's.
+- **FAIL-SAFE, never a silent hole (red-team F3/F10).** Where the DOM path cannot guarantee fidelity or
+  safety, it FALLS BACK to pixels — it NEVER serves a silently-incomplete mirror or an unsanitized
+  reconstruction. A serializer-blind subtree (undetected NO-GO), or an INV-10 mitigation that is
+  unavailable/errors at session start, forces pixel fallback with a user-visible affordance.
+- **NO FALSE-POSITIVE FALLBACK.** The detector must be conservative + hysteresis-guarded: a GO/HYBRID page
+  (e.g. the Wikipedia 3.6 MB baseline — the one real live public HYBRID proof) is NEVER demoted to pixels. A
+  false fallback is a fidelity regression, forbidden.
+- **SECURITY REVIEW IS A GATE.** INV-10 is independent (security-engineer span: threat-modeler →
+  security-auditor), lands real mitigations, and no unmitigated HIGH/CRITICAL survives to merge.
+- **Pure-Go / CDP + client JS — both build legs green. No new cgo.** Every prior invariant preserved and
+  re-verified with the DOM tier present.
 
-## v6.0 Requirements
+## v7.0 Requirements
 
-### GATE — feasibility measurement + decision (the keystone; the milestone's core deliverable)
-- [ ] **GATE-01**: A minimal end-to-end DOM-transport vertical slice exists — inject rrweb-record → forward
-  `FullSnapshot`+`IncrementalSnapshot` events over the WS → client live-rebuild in a sandboxed iframe →
-  bare asset proxy — built ONLY as far as needed to measure (explicitly not production quality). The slice
-  is **branch-isolated (or fully reverted on NO-GO)** so the mainline pixel-path dispatch code is never left
-  carrying dead spike edits (BLOCKER-2 fold — protects ADDITIVE-ONLY in the phase that first endangers it).
-- [ ] **GATE-01a** *(ADDITIVE-ONLY guard, inside the gate phase — BLOCKER-2)*: because the slice edits
-  shared pixel-path dispatch (the `caps` struct + advertisement, the transport `switch`, the `stream.Start`
-  call site, `client.js` `handleCaps`/`handleMessage`, the `config.go` transport switch), Phase 31 asserts
-  the DEFAULT pixel path still streams unregressed — a **pixel smoke test (`ws-binary` + `tile`) passes AND
-  both build legs are green** — BEFORE the DECISION is recorded (compile-green is necessary, not sufficient).
-- [ ] **GATE-02a** *(pre-registered rubric — commit BEFORE the corpus run — BLOCKER-1)*: a committed rubric
-  fixes the per-content-class **GO / NO-GO / HYBRID thresholds** before any measurement — mutation
-  records/sec + server long-task ceiling; steady-state bytes/CPU-vs-tile ceiling; glass-to-first-paint-vs-
-  pixel ceiling; max tolerable drift events/min under the lossy mailbox + re-snapshot; interaction/IME echo
-  correctness pass/fail. Seeded from research (PITFALLS §P1/§P4/§P6). The DECISION is scored against this
-  rubric; any post-hoc threshold change is itself a recorded decision with rationale (so the gate cannot
-  soft-pass itself).
-- [ ] **GATE-02**: The slice is measured on a named public SPA corpus — baseline · news SPA · infinite
-  scroll · productivity · canvas · video · maps [WebGL vs DOM-tiles A/B] · live dashboard · CJK/IME · **an
-  anti-instrumentation / self-defending page (redefines `MutationObserver`/`defineProperty` before rrweb)**
-  · **a very-heavy real framework app** (MAJOR-2) — capturing per content class:
-  - initial-snapshot weight + glass-to-first-paint vs the pixel path; steady-state bytes + server-CPU vs
-    tile/pixel; the mutation-storm crossover;
-  - **interaction correctness + latency (MAJOR-1):** input→first-server-change latency, and local-echo vs
-    JS-coupled-effect desync pass/fail on the CJK/IME + a typing-heavy page;
-  - **memory vs session count (MAJOR-1):** server RSS + client heap at 1 vs N concurrent DOM sessions under
-    the default `shared` isolation, vs the pixel path;
-  - **the P2 ordered-delivery signal directly (MAJOR-4):** under a 60 s storm SPA, ordered-delivery
-    latency/backlog for BOTH the lossy+re-snapshot POC posture AND a minimal bounded-ordered probe — does
-    either reach steady state or grow monotonically;
-  - **rrweb robustness (MAJOR-2):** on the adversarial/heavy pages, did rrweb capture faithfully, get
-    disabled, or throw — and did the periodic re-snapshot recover.
-- [ ] **GATE-03**: A committed DECISION deliverable — emitted as a **typed `decision:` record** in
-  `## Records` (MINOR-1), not prose only — scores GATE-02 against the GATE-02a rubric and states
-  GO / NO-GO / HYBRID-ONLY **per content class**, with an explicit decision→phase table (MAJOR-3):
-  - **NO-GO** → the milestone closes at the gate; the spike is reverted; nothing stranded.
-  - **GO or HYBRID-ONLY** → Phase 32 productionizes ONLY the GO-class content classes named in the
-    decision, and **Phase 33 (pixel-fallback + coexistence + INV) runs in BOTH cases** — "full-GO with no
-    fallback" is NOT an available outcome (canvas/video are structural walls, PITFALLS §P5).
-  - The DECISION also resolves the REL-02 fork (MAJOR-4) as a second typed record:
-    {approach-fatal → NO-GO | REL-01 sufficient | REL-01 insufficient → REL-02}.
+### HYBRID — automatic pixel-fallback & coexistence (delivers v6.0-deferred HYBRID; D6.0-1)
+- [ ] **HYBRID-01**: A DOM-mode session that hits a NO-GO content class — `<canvas>`/WebGL, `<video>`,
+  cross-origin iframe, or closed shadow DOM — is DETECTED server-side and the session transparently FALLS
+  BACK to the pixel transport (no user action, no manual reconnect). **Detection uses the SERVER's
+  renderer-level CDP access (a `DOMSnapshot.captureSnapshot` flattened-node-count vs rrweb-serialized-node-count
+  divergence — the `DriftCheck` mechanism already present in `dom.go`), NOT solely an in-page `attachShadow`
+  hook** — because DECLARATIVE closed shadow DOM (`<template shadowrootmode="closed">`) is parser-created and
+  never calls `attachShadow`, so a page-JS hook provably misses it (red-team F3). The CDP-divergence signal
+  catches ALL serializer-blind subtrees regardless of declarative/imperative. The residual detectability gap
+  is DOCUMENTED and the posture is **FAIL-SAFE-to-pixel** (a suspected-but-unclassifiable blind subtree →
+  pixel fallback + a user-visible "reconstruction incomplete → on pixel fallback" affordance), never a silent
+  hole.
+- [ ] **HYBRID-02**: DOM and pixel transports COEXIST under one `caps` negotiation (`ws-binary` stays the
+  default; `--transport dom` selects DOM WITH pixel-fallback available). A NO-GO detection swaps the active
+  producer/sink **mid-session without dropping the session or requiring a client reconnect**. **The swap MUST
+  invoke the OUTGOING producer's stop BEFORE starting the incoming one, and MUST NOT route both teardowns
+  through `Session.SetStreamStop`'s single overwriting slot** (`session.go` L356–372 stores into one field;
+  a second `SetStreamStop` silently drops the DOM producer's teardown → rrweb binding/script/ticker leak +
+  two producers on one mailbox — red-team F2). The client-side Replayer→canvas teardown/re-init is net-new
+  (both `dom-client.js` and `client.js` already load on `browser.html`, and the tile↔video surface-switch is
+  the precedent).
+- [ ] **HYBRID-03**: The DOM→pixel hand-off is HYSTERESIS-guarded so a borderline page never flaps. **Extract
+  the signal-agnostic hysteresis CORE from the v4.0 `videoModeController` (enter-dwell + latch + no-flap) and
+  drive it with a BOOLEAN content-class signal + its OWN dwell knob — do NOT overload `videoModeController`'s
+  `(fps, area)` `observe` shape or the `video_mode_*` config** (which `config.Load` validates unconditionally
+  and which is motion-typed — red-team F8). Revert policy is EXPLICIT: because NO-GO content is sticky
+  (a `<canvas>`/`<video>` does not leave the page), pixel→DOM re-evaluation happens **on navigation**, not
+  mid-page. Hand-off cost + false-positive/negative rate are MEASURED on the `perf/domgate` corpus
+  (loopback-valid); SC tests BOOLEAN detection sequences, not synthetic fps/area.
 
-### DOM — the transport mechanism *(minimal under GATE-01; hardened only if GATE-03 = GO/HYBRID)*
-- [ ] **DOM-01**: An additive `internal/dom` producer injects pinned `@rrweb/record` (2.1.0) into the
-  server-side page via `EvalOnNewDocument`+`Expose` and forwards rrweb events to the single-writer mailbox.
-  No new cgo; both build legs compile.
-- [ ] **DOM-02**: A new negotiated transport — additive `caps.Dom` advertisement + a `"dom"` config
-  transport value + a `case "dom"` fork in `handleWS` that starts the DOM producer instead of the pixel
-  screencast. Every pixel transport path is byte-for-byte unchanged.
-- [ ] **DOM-03**: Wire messages `dom_snapshot` (initial full snapshot, binary `FrameEnvelope.Payload`) +
-  `dom_mutation` (incremental, JSON `Send`), dispatched by a new client `handleMessage`/`handleCaps` arm;
-  the canvas render path untouched.
-- [ ] **DOM-04**: The client reconstructs via rrweb `rebuildIntoSandboxedIframe` + live-mode `addEvent`;
-  target-site JS never executes client-side (UI-02).
+### DOS — new-surface DoS bounds (v6.1 merge-gate MEDIUMs)
+- [ ] **DOS-01** *(=SEC-v6.1-1)*: The DOM snapshot decompression path is bounded by a **CONCRETE cap tied to
+  the measured baseline** — server snapshot build + client `DecompressionStream` output ≤ **N MB where N ≥ the
+  measured Wikipedia 3.6 MB snapshot + margin (target ~8 MB)** — so a legitimate large snapshot (Wikipedia,
+  the live HYBRID proof) still passes while a hostile compression-bomb DOM (inflates ≫ N) is rejected (red-team
+  F6; a 1 MiB-class cap like `proxyMaxBytes` would reject Wikipedia = a forbidden false-positive fallback). An
+  over-cap snapshot **degrades to HYBRID-01 pixel fallback**, not a bare error/OOM. Falsifiable SC: Wikipedia
+  passes; a synthetic bomb is rejected without unbounded heap.
+- [ ] **DOS-02** *(=SEC-v6.1-2)*: `dom_resnapshot` is rate-limited server-side (not only client-debounced) via
+  a per-session limiter on the readLoop `dom.Resync` path (`websocket.go` ~L621). **The limiter MUST be
+  NON-BLOCKING** — over-budget → SKIP/drop the `dom.Resync` and continue reading (debug-log), NEVER block/sleep
+  the readLoop (which also serves `select_transport`/input/resize/webrtc-signaling; a blocking limiter would
+  stall all control+input under flood = a self-inflicted DoS — red-team F7). SC: a resnapshot flood yields
+  bounded `dom.Resync` invocations with input/control latency unaffected (extends `TestDOMDriftRecoveryBounded`).
 
-### ASSET — subresource proxy *(functional requirement; minimal under GATE-01, hardened if GO/HYBRID)*
-- [ ] **ASSET-01**: Reconstructed-DOM subresource URLs (`img`/`font`/stylesheet/CSS `url()`/`srcset`) are
-  rewritten server-side to a per-session route `GET /proxy/{session_id}?u=<abs-url>`; the client never
-  fetches the target origin directly. rrweb-inlined CSS is not re-proxied.
-- [ ] **ASSET-02**: The proxy fetch is browser-mediated (stays inside the existing `hijack.go` SSRF guard +
-  rides session cookies); the bare-Go fallback independently applies `security.HostIsBlocked` + the scheme
-  allow-list + a size cap.
+### FIX — latent DOM-tier fixes (D6.0-3/4/5)
+- [ ] **FIX-01** *(=D6.0-4)*: `cmd/ssbp/main.go` closes live sessions on exit (around `mgr.Shutdown()`) — no
+  orphaned per-session browsers under `--isolation process`. SC: a process-count check after exit.
+- [ ] **FIX-02** *(=D6.0-3)*: Client IME composition-forwarding (`compositionend`→`insert_text`) verified by a
+  synthetic composition-event browser UAT in DOM mode (currently code-verified only).
+- [ ] **FIX-03** *(=D6.0-5, plan-time DECISION)*: A TYPED decision (adopt / reject) on Service-Worker `/proxy`
+  subresource interception vs. the current server-side `rewriteAssetURLs`. Now that INV-10 is IN scope, the SW
+  option's control-plane-origin-surface concern can be adjudicated: adopt IF it measurably wins AND its scope
+  is INV-10-cleared, else a pre-registered REJECT (as ASSET-05 was). Typed decision either way.
 
-### INPUT — targeting + native-interaction suppression
-- [ ] **INPUT-01**: The existing input path (mouse/keyboard/wheel/resize → CDP `proto.Input*` → real server
-  page) is REUSED UNCHANGED; DOM mode binds the same handlers to the reconstruction container with a 1:1
-  client→viewport coord map; the server hit-tests RAW coordinates (no element-refs).
-- [ ] **INPUT-02**: The DOM glue capture-phase-suppresses ALL native interaction inside the reconstruction
-  (click/submit/key/drag/wheel/…) so a rebuilt `<a>`/`<form>` never navigates the *client*; the
-  reconstruction is a display + hit-test target only. *(Phase 31: MINIMAL — measurement-sufficient
-  suppression; full watertightness across every event type is Phase 32, MINOR-3.)*
+### INV — reconstruction security review & full invariant re-verification (delivers v6.0-deferred INV)
+- [ ] **INV-10**: An INDEPENDENT milestone security review of the reconstruction attack surface — enumerated
+  from `31-SUMMARY.md` P7 (CSS-exfil, auto-fetch beacons, handler attrs, `javascript:`/`data:` URLs,
+  `<meta refresh>`, `<form action>`, SVG active content, mXSS, `/proxy` egress) **PLUS the Phase-39 hybrid
+  detector's injected probes as new injected surface** (can a hostile page evade the detector — hide a canvas
+  to force-stay-DOM — or weaponize it — force-flap DOM↔pixel, subvert the shadow probe? — red-team F9) →
+  each vector tested against the live reconstruction → MITIGATED (DOM sanitization at the producer and/or a CSP
+  on the reconstruction iframe and/or `/proxy`-origin allow-listing). Mitigations FAIL-SAFE (unavailable/errors
+  → refuse DOM, fall back to pixel). Findings route UP by severity; NO unmitigated HIGH/CRITICAL survives to
+  merge; MEDIUM/low tracked with a typed disposition; GO/HYBRID fidelity not regressed by a mitigation; UI-02
+  preserved + RE-PROVEN.
+- [ ] **INV-09**: The FULL v1–v6 safety-invariant suite is re-verified with the DOM tier PRESENT + reachable —
+  single-writer WS (`-race`), SSRF (incl. `/proxy` + per-hop redirect), download quarantine, session isolation
+  + cross-session leak, UI-01/UI-02, persistence, clipboard, ADDITIVE-ONLY pixel byte-identity (INV-11) — plus
+  the six-trigger leak matrix INCLUDING every DOM-tier goroutine (rrweb injection, `bindingCalled` pump,
+  resnapshot ticker, the Phase-39 hybrid detector, the Phase-40 limiter) — counts return to baseline across all
+  six teardown triggers incl. crash; green on BOTH build legs; SPEC §20 no regression. This is the **verify
+  GATE** that must pass GREEN before the Phase-43 merge (red-team F4 — decoupled from the graduation so a late
+  leak does not block the milestone close with no seam).
 
-### REL — reliability of an ordered stream over a lossy mailbox (the P2 CRITICAL risk)
-- [ ] **REL-01**: The DOM tier self-heals against silent mailbox drops via a periodic full rrweb
-  re-snapshot (reusing the tile WIRE-05 refresh discipline); a documented drift check (the CDP `DOMSnapshot`
-  oracle) validates the mirror against server truth.
-- [ ] **REL-02** *(contingent design fork — RESOLVED AT THE GATE by GATE-02's P2 measurement + GATE-03's
-  typed record, not deferred — MAJOR-4)*: if periodic re-snapshot proves insufficient under heavy SPAs, an
-  additive dedicated reliable-ordered `Session.SendDOM()` channel is added — touching none of the existing
-  `Send`/`SendFrameEnvelope`/`Sink` seams. (If the P2 signal grows monotonically for BOTH postures, the
-  outcome is NO-GO, not REL-02.)
-
-### HYBRID — pixel-fallback + coexistence *(contingent on GATE-03 = HYBRID/GO)*
-- [ ] **HYBRID-01**: Content the DOM path cannot render faithfully (canvas/WebGL, `<video>`/DRM,
-  cross-origin iframes, closed shadow DOM) triggers an automatic pixel-fallback (per-subtree where feasible,
-  else whole-page) via a **NEW DOM content-type detector** (identifies those subtrees structurally) that
-  reuses ONLY the v4.0 `videoModeController` hysteresis + server-initiated-handoff plumbing — **not** its
-  pixel changed-area/motion signal, which cannot detect a static canvas or a cross-origin iframe (MAJOR-5).
-- [ ] **HYBRID-02**: DOM transport coexists as an opt-in tier negotiated via `caps`; the default transport
-  (`ws-binary`) and every pixel path remain the default and unchanged.
-
-### INV — invariant re-verification + guardrails
-- [ ] **INV-09**: Every v1–v5 invariant is re-verified with the DOM tier present — single-writer under
-  `-race`; SSRF boundary including the new `/proxy` egress; download quarantine; session isolation;
-  idempotent six-trigger teardown including the rrweb injection + `bindingCalled` pump goroutine; BOTH
-  build legs (`CGO_ENABLED=0` + cgo); no SPEC §20 regression. *(The pixel-path no-regression SUBSET — a
-  pixel smoke test + both legs — is pulled forward into Phase 31 as GATE-01a, BLOCKER-2; the full
-  re-verification is Phase 33.)*
-- [ ] **INV-10**: The DOM tier's UI-02 posture (inert markup only, sandboxed-iframe rebuild, no client-side
-  target JS) holds, and the enumerated reconstruction attack surface (CSS-exfil, auto-fetch beacons,
-  handler attributes, `javascript:`/`data:` URLs, `<meta refresh>`, `<form action>`, SVG active content,
-  mXSS, the `/proxy` egress) is documented as accepted-and-deferred in the milestone security review
-  (fidelity-first: enumerate, don't close).
+### MERGE — graduation to `main`
+- [ ] **MERGE-01**: The hardened DOM tier is MERGED into `main` (co-driver-gated) as an opt-in coexisting
+  transport, gated on INV-09 GREEN. Merge-readiness is PROVEN + the recipe is documented:
+  - **Commit** the outstanding branch work (v6.1 close + v7.0) first; **resolve the 6 `.planning/*.md`
+    content conflicts take-branch**; confirm the code merge auto-resolves clean (red-team F1).
+  - **Reconcile the package-wide "throwaway/experimental" framing** to shipped status (red-team F5 — it is
+    NOT a one-line header swap): the `internal/dom/dom.go` header ("EXPERIMENTAL, THROWAWAY ... exists ONLY to
+    MEASURE ... not to ship. On a NO-GO decision the whole spike branch is dropped"); a TYPED decision on the
+    measurement plumbing (`Stats`/`statsRegistry`/`RegisterStats`/`StatsFor`/`DriftCheck` + `perf/domgate`) —
+    retain-as-shipped-diagnostics or remove; the per-symbol "throwaway" comments (`rewriteAssetURLs`) + the
+    `websocket.go`/`config.go` "EXPERIMENTAL Phase-31" tags + the REL-01 "open measured question" framing.
+  - **Fail-safe on `main`** (red-team F10): if an INV-10 mitigation is unavailable/errors at session start the
+    session refuses DOM + falls back to pixel; the `--transport dom` flag help + `docs/ARCHITECTURE.md` state
+    the newly-graduated status + known gaps (closed-shadow-DOM residual, hybrid fallback).
+  - Pixel path default + byte-identical (INV-11) verified on a merge-preview of `main`; both legs build+pass;
+    post-merge both legs green on `main` + pixel smoke (`TestTileBrowserPixelCorrectVsWSBinary`) PASS.
 
 ## Future Requirements (deferred)
+- **Rich-media DOM fidelity** (canvas/WebGL/video transparently via DOM — the pixel-fallback boundary is the
+  accepted answer); **per-subtree hybrid granularity**; **DOM as a default / auto-negotiated tier** (v7.0 keeps
+  it opt-in); **cross-origin-iframe DOM capture**.
+- **DLP / content-policy milestone** — the home for S30-1 (v5.0 clipboard copy-out pastejacking) + any
+  content-policy hardening beyond the INV-10 reconstruction mitigations.
 
-- **Isolation hardening of the DOM tier** — sanitization (strip handler attrs / `javascript:`+`data:` URLs
-  / meta-refresh / dangerous CSS), CSP on the reconstruction iframe, `/proxy` origin allow-listing bound to
-  `sess.VisitedOrigins()`, content-type/MIME allow-listing. The whole deferred hardening/DLP-class milestone.
-- **Rich-media DOM fidelity** beyond pixel-fallback (canvas-over-WebRTC rrweb plugin, MSE/EME handling).
-- **Per-subtree hybrid granularity** beyond the POC's coarse fallback.
-- **DOM transport as a default / auto-negotiated tier** — only after the gate + hardening prove it.
-- **Cross-origin-iframe DOM capture** (per-frame rrweb injection) beyond pixel-fallback.
-
-## Out of Scope (v6.0)
-
-- Closing the reconstruction attack surface (see Future — this is the fidelity-first deferral).
-- Making DOM the default or removing/altering any pixel transport (ADDITIVE-ONLY).
-- Rich media / canvas / WebGL / video transparently via DOM (these are the pixel-fallback boundary).
-- DLP / content policy over the reconstructed DOM (future milestone; also the v5.0 S30-1 home).
-- All prior POC out-of-scope items (auth/accounts, container/microVM isolation, audio, upload passthrough,
-  crash recovery, clustering — SPEC §3/§4/§21/§22).
+## Out of Scope (v7.0)
+- Making DOM the DEFAULT transport — it graduates as **opt-in** only.
+- Transparent rich-media (canvas/WebGL/video) via DOM — the pixel-fallback boundary is the shipped answer.
+- S30-1 clipboard pastejacking (separate DLP milestone).
+- Altering or regressing any pixel transport (ADDITIVE-ONLY holds through the merge; INV-11 re-verified on `main`).
+- All prior POC out-of-scope items (auth/accounts, container/microVM isolation, audio, upload, crash recovery,
+  clustering — SPEC §3/§4/§21/§22).
 
 ## Traceability
 
-(Filled by the roadmap — each REQ maps to exactly one phase.)
+Each REQ maps to exactly one phase (continuing at 39):
+- HYBRID-01, HYBRID-02, HYBRID-03 → Phase 39
+- DOS-01, DOS-02, FIX-01, FIX-02, FIX-03 → Phase 40
+- INV-10 → Phase 41
+- INV-09 → Phase 42
+- MERGE-01 → Phase 43
 
 ## Records
 
 ```yaml
 decision:
-  id: D-v6.0-hybrid-expected
+  id: D-v7.0-graduation
   statement: >
-    v6.0 is a gate-first feasibility POC of a Semantic DOM Transport. Research converged on a HYBRID-ONLY
-    directional verdict (DOM wins for low-motion document/text/dashboard content; loses for
-    video/canvas/animation-heavy SPAs; "transparent for heavy interactive SPAs" is the hypothesis most
-    likely to be falsified). The build is gated: a measured GO/NO-GO/HYBRID decision precedes any full
-    build; NO-GO is an acceptable milestone outcome.
-  basis: .planning/research/v6.0/SUMMARY.md (four source-cited researchers; seams re-verified vs real code)
+    v7.0 closes the DOM-tier merge-gate (HYBRID pixel-fallback + coexistence, the reconstruction-surface
+    security review + mitigations, the two v6.1 DoS bounds, the full v1-v6 invariant re-verify) and graduates
+    the DOM tier to main as an OPT-IN (--transport dom) coexisting transport. ws-binary stays the default; the
+    pixel path stays byte-identical (INV-11 re-verified on main). NOT making DOM the default; rich-media stays
+    pixel-fallback; S30-1 stays a separate DLP milestone.
+  basis: co-driver next-milestone decision 2026-07-11 (DOM merge-gate hardening, v7.0, merge-to-main); grounded in MILESTONE-AUDIT.md + 38-SECURITY-REVIEW.md merge-gate debt
   owner: architect
   status: locked
 ```
 
 ```yaml
 decision:
-  id: D-v6.0-additive-fidelity-first
+  id: D-v7.0-fail-safe-fallback
   statement: >
-    Two co-driver hard directives govern the milestone. ADDITIVE-ONLY: the pixel path stays the default,
-    main, unchanged line; the DOM tier is opt-in/experimental until proven. FIDELITY-FIRST: prioritize the
-    transparent-SPA fidelity question; the reconstruction attack surface is enumerated and
-    accepted-and-deferred, not closed (sandboxed-iframe rebuild is the one mandatory day-one measure).
-  basis: co-driver intake + interjection 2026-07-09; .planning/PROJECT.md Key Decisions v6.0
+    The DOM path fails safe: a serializer-blind/undetectable NO-GO subtree, or an INV-10 mitigation that is
+    unavailable/errors at session start, forces pixel fallback (with a user-visible affordance) rather than a
+    silently-incomplete mirror or an unsanitized reconstruction. Detection is conservative + hysteresis-guarded
+    so a GO/HYBRID page (Wikipedia 3.6 MB) is NEVER falsely demoted.
+  basis: red-team F3/F6/F10; internal/dom/dom.go DriftCheck (CDP DOMSnapshot node-count oracle); 31-SUMMARY declarative-closed-shadow-DOM gap
+  owner: architect
+  status: locked
+```
+
+```yaml
+decision:
+  id: D-v7.0-merge-ground-truth
+  statement: >
+    main = 590be32 (v6.0 POC close), diverged from the branch at 72ac7cb; main carries 3 .planning/* v6.0-close
+    doc commits and NO code since the fork. Merging branch->main auto-resolves the CODE clean but yields 6
+    .planning/*.md content conflicts (MILESTONE-AUDIT/MILESTONES/PROJECT/REQUIREMENTS/ROADMAP/STATE), resolved
+    take-branch. NOT a fast-forward. Branch v6.1+v7.0 work must be committed first. (Corrects the false
+    "main has not diverged since v5.0" premise.)
+  basis: red-team F1, verified — git rev-parse main=590be32; merge-base=72ac7cb; git merge-tree main HEAD reports 6 .planning/*.md CONFLICTs, code clean
   owner: architect
   status: locked
 ```
 
 ```yaml
 obligation:
-  id: O-v6.0-feasibility-gate
+  id: O-v7.0-inv09-before-merge
   statement: >
-    The feasibility gate (GATE-01/02/03) MUST produce a committed, measurement-grounded GO/NO-GO/HYBRID
-    decision on the named SPA corpus BEFORE any contingent phase (full DOM/ASSET/REL/HYBRID build) begins.
-    Contingent requirements are cancelled or parameterized by that decision.
-  owner: architect
-  status: open
-```
-
-```yaml
-assumption:
-  id: A-v6.0-mailbox-lossy
-  statement: >
-    Both existing single-writer mailboxes are lossy (Send drops oldest cap-16; SendFrameEnvelope latest-wins
-    cap-1) — correct for pixels, fatal for an ordered mutation stream (one dropped mutation silently
-    desyncs). REL-01 mitigates via periodic re-snapshot self-heal; REL-02 is the escalation if the gate
-    proves that insufficient. Verified against internal/session/session.go this pass.
+    INV-09 (full v1-v6 invariant re-verify + six-trigger leak matrix incl. every DOM-tier goroutine, both legs,
+    SPEC §20) MUST pass GREEN (Phase 42) before the Phase-43 merge to main. The merge is decoupled from the
+    verify gate so a late leak blocks only the merge, not the milestone close.
   owner: architect
   status: open
 ```
@@ -255,17 +256,26 @@ assumption:
 gate_result:
   record_author: architect
   accountable_owner: architect
-  id: G-v6.0-roadmap-redteam
+  id: G-v7.0-roadmap-redteam
   kind: design_gate
-  gates_subject: roadmap-v6.0
-  evaluator: independent-roadmap-red-team (task subagent)
+  gates_subject: roadmap-v7.0
+  evaluator: independent-roadmap-red-team (task subagent V70RoadmapRedTeam)
   verdict: approve-with-folds
   status: accepted
   method:
-    - "independent adversarial pre-mortem of the phases 31-33 draft (code-grounded, seams verified this pass)"
-    - "2 BLOCKER + 5 MAJOR + 3 MINOR findings — ALL folded into REQUIREMENTS + ROADMAP before co-driver approval"
-    - "B1 pre-registered per-class GO/NO-GO/HYBRID rubric -> GATE-02a; B2 pixel no-regression inside the gate + branch-isolated/reverted spike -> GATE-01/01a; M1 interaction+IME latency/echo + memory-xN metrics -> GATE-02; M2 adversarial + very-heavy-framework corpus + rrweb-robustness metric -> GATE-02; M3 decision->phase table, Phase 33 fallback mandatory on every non-NO-GO -> GATE-03; M4 P2 ordered-delivery signal measured in-gate + REL-02 fork resolved at gate -> GATE-02/REL-02; M5 NEW DOM content-type detector (not the v4.0 motion signal) -> HYBRID-01; MINOR-1 typed decision records -> GATE-03; MINOR-2 Phase-32 success scoped to GO-class; MINOR-3 INPUT-02 minimal-in-gate"
+    - "independent adversarial pre-mortem of the phases 39-42 draft, code-grounded against dom.go/video_mode.go/websocket.go/session.go/proxy.go/main.go + git ground-truth"
+    - "10 findings (6 MAJOR + 2 MINOR + 2 INFO) ALL folded into REQUIREMENTS + ROADMAP before co-driver approval"
+    - "F1 (verified): main=590be32 not v5.0; merge yields 6 .planning/*.md conflicts, code clean; branch uncommitted -> MERGE-01 recipe + D-v7.0-merge-ground-truth"
+    - "F2: mid-session swap must stop-then-set (single-slot SetStreamStop overwrite leaks the DOM producer) -> HYBRID-02"
+    - "F3: attachShadow hook misses DECLARATIVE closed shadow DOM; use CDP DOMSnapshot node-count divergence + fail-safe -> HYBRID-01"
+    - "F4: split over-stuffed Phase 42 into INV-09 verify-gate (42) + MERGE-01 graduation (43), 43 gated on 42 green"
+    - "F5: throwaway framing is package-wide (header+Stats+statsRegistry+DriftCheck+rewriteAssetURLs+EXPERIMENTAL tags+perf/domgate) -> MERGE-01 enumerated reconciliation + typed plumbing decision"
+    - "F6: DOS-01 concrete cap >= Wikipedia 3.6 MB + margin (~8 MB); over-cap -> pixel fallback not error -> DOS-01"
+    - "F7: DOS-02 limiter NON-BLOCKING (readLoop drop-not-sleep) -> DOS-02"
+    - "F8: extract signal-agnostic hysteresis core; boolean content signal + own dwell; nav-only revert (NO-GO sticky) -> HYBRID-03"
+    - "F9: INV-10 enumeration adds the Phase-39 detector's injected probes; keep 41-after-39 -> INV-10"
+    - "F10: opt-in flag IS the guard (no extra flag); require DOM fail-safe on mitigation failure + document maturity -> MERGE-01"
   evidence_refs:
-    - .planning/research/v6.0/ROADMAP-REDTEAM.md
-    - agent://V6RoadmapRedTeam
+    - agent://V70RoadmapRedTeam
+    - local://v7.0-milestone-draft.md
 ```

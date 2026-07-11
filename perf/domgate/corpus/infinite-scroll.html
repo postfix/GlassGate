@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Infinite Scroll (moderate)</title>
+<style>body{font:15px system-ui;margin:0;padding:16px;background:#fff;color:#111}
+.item{border-bottom:1px solid #e5e7eb;padding:12px 8px;display:flex;gap:12px}
+.avatar{width:40px;height:40px;border-radius:50%;background:#ddd;flex:0 0 auto}
+.txt{flex:1}</style>
+</head><body>
+<h1>Feed</h1>
+<div id="feed"></div>
+<script>
+(function(){
+  var feed=document.getElementById('feed');var n=0;window.__fixtureMutations=0;
+  function batch(){
+    for(var i=0;i<20;i++){
+      var it=document.createElement('div');it.className='item';
+      var a=document.createElement('div');a.className='avatar';
+      var t=document.createElement('div');t.className='txt';
+      t.textContent='Post #'+(++n)+' — '+new Date().toLocaleTimeString()+' — content line for the infinite feed.';
+      it.appendChild(a);it.appendChild(t);feed.appendChild(it);window.__fixtureMutations++;
+    }
+  }
+  batch();
+  // Simulate scroll-driven appends every 400ms (moderate mutation cadence).
+  setInterval(batch,400);
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

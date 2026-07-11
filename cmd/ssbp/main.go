@@ -84,6 +84,15 @@ func run(args []string) error {
 		logger.Info("GlassGate shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
+		// FIX-01 (D6.0-4): close every live session BEFORE stopping the sweeper, so
+		// no per-session Chromium is orphaned on exit. Under --isolation process each
+		// session owns a dedicated browser process that only Manager.Close reaps;
+		// mgr.Shutdown (just below) stops the sweeper that would otherwise reap idle
+		// sessions and tears down only the SHARED process. Order matters: close
+		// sessions (dispose contexts / kill per-session processes) THEN Shutdown.
+		if n := mgr.CloseAll(); n > 0 {
+			logger.Info("closed live sessions on shutdown", slog.Int("count", n))
+		}
 		// Stop the session sweeper goroutine so it does not leak past exit.
 		mgr.Shutdown()
 		return httpServer.Shutdown(shutdownCtx)

@@ -334,3 +334,36 @@ func TestLoadRejectsBadWebRTC(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadRejectsBadDomResnapshotBurst proves the DOS-02 knob fails loud: a burst
+// < 1 would drop EVERY client-driven drift recovery (breaking REL-05 self-heal),
+// so it is an operator error, not a silent default; a valid override loads.
+func TestLoadRejectsBadDomResnapshotBurst(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string
+		wantErr bool
+	}{
+		{"zero burst", "streaming:\n  dom_resnapshot_burst: 0\n", true},
+		{"negative burst", "streaming:\n  dom_resnapshot_burst: -3\n", true},
+		{"valid override", "streaming:\n  dom_resnapshot_burst: 16\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, tt.yaml)
+			cfg, err := Load([]string{"--config", path})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("Load(%s): want error, got nil", tt.name)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load(%s): unexpected error: %v", tt.name, err)
+			}
+			if cfg.Streaming.DomResnapshotBurst != 16 {
+				t.Errorf("valid dom_resnapshot_burst override not applied: got %d, want 16", cfg.Streaming.DomResnapshotBurst)
+			}
+		})
+	}
+}

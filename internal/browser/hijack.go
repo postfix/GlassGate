@@ -44,7 +44,16 @@ func installGuard(page *rod.Page, check requestCheck, onBlock func(reqURL, reaso
 		u := ctx.Request.URL()
 		if block, reason := check(u); block {
 			if onBlock != nil {
-				onBlock(u.String(), reason)
+				// F-39 (v7.0): ctx.Request.URL() can be nil (a crafted/edge sub-
+				// resource); check(nil) blocks it, so guard the String() deref here
+				// to prevent a nil-pointer panic in the hijack router goroutine (a
+				// security-relevant DoS reachable from ANY transport). Minimal
+				// safety guard — no behavior change on the non-nil path.
+				reqURL := ""
+				if u != nil {
+					reqURL = u.String()
+				}
+				onBlock(reqURL, reason)
 			}
 			// Fail (not fulfill) so the browser sees a network error and never
 			// connects. A redirect hop issues a fresh request that re-enters here.

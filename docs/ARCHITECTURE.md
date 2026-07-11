@@ -187,6 +187,220 @@ quality-at-matched-bytes, PSNR 56.75 dB, ~8 ms/frame jitter — `docs/benches.md
 Tile capture is near-lossless (PNG / ~q95 JPEG) so the ≤256-colour lossless-PNG
 path keeps text crisp. See also `docs/best-practices.md`.
 
+## DOM Transport (v7.0 — graduated, opt-in coexisting transport)
+
+> **Status: SHIPPED, OPT-IN — graduated to `main` in v7.0.** `ws-binary` remains the default transport;
+> the DOM tier is selected only under the operator flag `--transport dom` (`caps.Dom` is advertised solely
+> under that flag, so a runtime user cannot stumble into it). It is a **coexisting** transport: the pixel
+> paths (ws-binary / tile / WebRTC) are unchanged and stay **byte-for-byte identical** (INV-11, re-verified
+> on `main` — the real-Chromium `TestTileBrowserPixelCorrectVsWSBinary` pixel-identity smoke passes on both
+> build legs). The DOM path **fails safe to pixels** on any NO-GO content or mitigation failure — it never
+> serves a broken or unsanitized mirror. v6.0 (phases 31–33) proved feasibility (HYBRID-ONLY); v6.1 (phases
+> 34–38) made the tier fast, robust, and clipboard-capable; **v7.0 (phases 39–43)** closed the merge-gate
+> (hybrid pixel-fallback, DoS bounds, the reconstruction-attack-surface security review + mitigations, the
+> full v1–v6 invariant re-verify) and graduated it as an opt-in main-line transport. See **Known gaps &
+> fail-safe posture** below.
+
+Instead of streaming rendered pixels, the DOM transport serializes the server-rendered DOM into inert,
+script-free HTML/CSS and streams incremental mutations to the thin client, which reconstructs a live-looking
+DOM in a **sandboxed iframe** (`allow-same-origin`, NO `allow-scripts` — target-site JS never runs
+client-side; invariant UI-02, enforced in `web/dom-client.js`). It coexists with the pixel paths on the
+existing single-writer WS + `caps` negotiation:
+
+- **Producer** (`internal/dom/dom.go`): injects pinned `@rrweb/record` into the server page via
+  `EvalOnNewDocument` + `page.Expose` (the v5.0 clipboard-hook mechanism), **TOP-frame only**
+  (`window.self !== window.top`), and forwards the serialized `FullSnapshot` + the `IncrementalSnapshot`
+  mutation stream onto the session mailboxes (control cap-16 drop-oldest, frames cap-1 latest-wins). It does
+  NOT implement `session.FrameSink` and does NOT start the CDP screencast.
+- **Negotiation / wire** (`internal/server/websocket.go`): `caps.Dom` is advertised only when the operator
+  selected `--transport dom` and the session has a page; a `case "dom"` fork in `handleWS` installs the
+  producer in place of the CDP screencast; the wire is `dom_snapshot` (initial — a `{meta,payload}` binary
+  pair) + `dom_mutation` (incremental, JSON). Every pixel transport path is byte-for-byte unchanged.
+- **Client** (`web/dom-client.js`): rebuilds via rrweb into the sandboxed iframe + live-mode `addEvent`;
+  input reuses the unchanged mouse/keyboard/wheel path (raw-coord server hit-test) with capture-phase
+  suppression of all native interaction inside the reconstruction (INPUT-02); client-side IME composition
+  capture (`compositionend` → `insert_text`).
+
+**Asset proxy** (`GET /proxy/{session_id}?u=<abs-url>`) — reconstructed-DOM subresource URLs are rewritten
+server-side (`internal/dom/dom.go` `rewriteAssetURLs`) to this per-session route, so the client fetches
+images/fonts/CSS **through** GlassGate, never the target origin. The ASSET-02 egress boundary — scheme
+allow-list + bare-Go `security.HostIsBlocked` (private/loopback/metadata SSRF block) outbound, a
+passive-media MIME allow-list inbound, and `proxyMaxBytes`/`proxyFetchTimeout` caps — is preserved and, in
+v6.1 (Phase 35, ASSET-03/04), **hardened + sped without loosening**:
+- **Shared keep-alive client + per-hop redirect SSRF re-check** (`proxy_client.go`): one shared
+  `*http.Client` (built once on `*Server`, no `Client.Timeout` — the per-request budget moved to a
+  `context.WithTimeout`) whose `CheckRedirect` (`proxyCheckRedirect`) **re-applies the scheme allow-list +
+  `HostIsBlocked` on EVERY redirect hop** (honoring `AllowPrivateTargets` exactly like the initial check),
+  capped at depth 5 — closing the prior initial-target-only SSRF gap where a `302 → 169.254.169.254`
+  bypassed the check (obligation `O-v6.1-ssrf-per-hop`).
+- **Sniff-and-restrict empty `Content-Type`** (`proxy.go`): a missing/empty upstream CT is buffered
+  (≤512 B), `http.DetectContentType`-sniffed, and relayed ONLY if it resolves to a positively-identified
+  passive image type (the `application/octet-stream` unknown fallback is rejected), else `415` before any
+  body copy — never blindly relayed. A present-but-disallowed CT (html/js/xhtml) still `415`s.
+- **Cookie-safe global LRU asset cache** (`asset_cache.go`): a process-wide, byte-bounded LRU
+  (`cfg.AssetProxy.CacheMaxBytes`, default 64 MiB) keyed on **URL + `sha256`(exact `Cookie` header)** — so
+  user A's cookie-bearing bytes can never be served to user B (the raw cookie is hashed, never stored). It
+  **bypasses** anything that could leak or go stale (`Set-Cookie`, `Cache-Control: private|no-store`,
+  `Vary`, a cross-boundary redirect) and stores only a fresh (`max-age`/`s-maxage`) or revalidatable
+  (`ETag`/`Last-Modified`) response, doing a conditional `GET` (→ `304`) on a stale hit. `get` returns a
+  lock-guarded copy and the `304` expiry refresh routes through a lock-guarded `refreshExpiry`, so no entry
+  field is read/written across goroutines unsynchronized.
+- **Amortized cookie fetch** (`proxy_cookies.go`): the per-asset `sess.Page.Cookies()` CDP round-trip is
+  collapsed to one call per origin by a per-(session, origin) TTL cache (~2 s, invalidated on navigation via
+  a `len(VisitedOrigins())` generation proxy and on any seen upstream `Set-Cookie`) PLUS **singleflight
+  coalescing** so a page's concurrent subresource burst shares ONE round-trip.
+- ASSET-05 Service-Worker interception stays a typed **REJECT for v6.1** (a control-plane-origin SW widens
+  the client surface → deferred to the INV-10 review); the in-place server-side rewrite is optimized
+  instead. INPUT-02 and UI-02 are unchanged. Measured cross-session warm-cache lever: redundant upstream
+  re-fetches 5→0, cookie CDP round-trips 5→1 per session (`35-results/`).
+
+**Snapshot compression + first-paint** (Phase 36, LOAD-01/02/03) — the initial `dom_snapshot` **payload** is
+compressed with **raw DEFLATE inside the DOM producer, before `SendFrameEnvelope`** (`dom.go` `deflateRaw` /
+`buildSnapshotFrame`), signaled by `domSnapshotMeta.Enc="deflate-raw"` + an additive `caps.domDeflate` flag
+the client acks (feature-detecting `DecompressionStream('deflate-raw')` via
+`select_transport{mode:"dom",domDeflate:true}`); the **trusted top-level client** inflates per `enc`
+(`web/dom-client.js` `inflateRaw`). **Compression is PAYLOAD-ONLY**: the shared `FrameEnvelope` and the
+single `writePump` are **never** touched, and **WS `permessage-deflate` is NOT used** — either would change
+the pixel-frame wire bytes every pixel transport shares, so both are **forbidden** (INV-11, the locked
+`D-v6.1-compress-payload-only`). The producer gates on a per-session negotiated flag **reset to false on
+every WS connect**, so an **old client that never acks always receives uncompressed** snapshots; a 1 KiB
+threshold + a never-inflate-the-wire guard skip tiny/incompressible payloads. Loopback wire-byte reduction:
+article ≈76%, heavy-app ≈94% (`36-results/`; the loopback-valid proxy for the real-network first-paint win —
+loopback is bandwidth-free). **Loading state + reveal** (LOAD-02/03): the trusted top-level client (NOT the
+sandboxed iframe, NOT target JS — UI-02) shows a lightweight loading overlay from connect and **reveals the
+mirror only on the first NON-BLANK snapshot** (killing the blank-then-pop), with a last-resort 8 s timer so
+a degenerate page never wedges on the spinner.
+
+**DOM-mode clipboard** (Phase 37, CLIP-05/06/07) — bidirectional, honoring the v5.0 isolation guardrails;
+client-JS-only (no Go production file changed, the v5.0 `internal/session/clipboard.go` not forked):
+- **Copy-out** is **client-side programmatic selection**. Native selection is blocked by the three
+  DOM-client layers (the `opacity:0` input-capture overlay, the mirror-iframe `inert` posture, the
+  capture-phase suppress), so the **trusted parent realm** (`allow-same-origin` READ access to the inert
+  mirror doc) builds a `Range` from the overlay's pointer gestures via `caretRangeFromPoint` +
+  `getSelection().setBaseAndExtent`, and a Ctrl/Cmd-C interception reads it (`getSelectionText`) and writes
+  the **local** clipboard via `navigator.clipboard.writeText`. It reads **inert text only** (UI-02: no
+  target JS runs, no `allow-scripts`; overlay/`inert`/capture-suppress untouched — INPUT-02 preserved).
+  Because it never touches a server clipboard buffer it is gated only on the DOM transport being active
+  (`__ggTransport === "dom"`) and works under **EITHER isolation**.
+- **Paste-in** reuses the v5.0 mechanism **unchanged** (transport-agnostic `clipboard_paste` →
+  `session.ClipboardPaste` seed + a dedicated real Ctrl+V, so the site's OWN `paste` fires `isTrusted`). It
+  touches the per-process clipboard buffer, so it stays gated **server-side** on `caps.clipboard =
+  Config.ClipboardEffective()` (`clipboard.enabled && isolation=="process"`, `websocket.go` `readLoop`) and
+  is an **inert no-op under the default `shared` isolation** (INV-07 clipboard-buffer isolation).
+- LF / UTF-8-rune-safe / 256 KiB normalization applies both directions (copy-out mirrors the v5.0 session
+  normalize rules client-side; paste-in normalizes server-side at `ClipboardPaste`); an empty/whitespace
+  copy is a NO-OP (never clobbers the local clipboard), and a non-clipboard / non-DOM client no-ops
+  (caps-advertised).
+
+**Stream robustness** (Phase 38, REL-01/03/04/05 — regression-locked) — the Phase-32 LIVE robustness fixes
+are now AUTOMATED, deterministic, `requireChromium`, `-p 1`-safe Go regressions against a LOCAL heavy corpus
+fixture (`perf/domgate/corpus/reconnect-iframe-heavy.html`); `bbc.com` stays a MANUAL smoke, never an
+automated dependency.
+- **Periodic self-heal** (REL-01): a 5 s full re-snapshot (`defaultResnapshotInterval`, rrweb's in-page
+  checkout) re-syncs any silent drop over the lossy mailbox; an fnv64a content-hash dedup drops a
+  byte-identical re-snapshot so a static page holds `SnapshotEvents == 1`.
+- **Reconnect self-heal** (REL-03): a client reload reconnects (within the 30 s `DisconnectGrace`) to the
+  still-running producer, which forces a fresh `FullSnapshot` through the WARM binding (`dom.Resync` resets
+  the dedup + re-runs the recorder) while the client drains `pending` on Replayer build — no blank, no
+  apply-error spike, no session/browser accumulation across cycles.
+- **Top-frame-only recording** (REL-03): the bootstrap records only the top frame, so a heavy page's many
+  sub-frames (same-origin + cross-origin) — into which `EvalOnNewDocument` still injects the bundle — never
+  each start a recorder and flood the shared binding (proven non-vacuous: 8/8 sub-frames injected, 0
+  recording).
+- **Graceful storm degradation** (REL-04): under a sustained mutation storm the session degrades
+  GRACEFULLY (never crashes/wedges) — the cap-16 drop-oldest control mailbox bounds delivery, the producer
+  keeps producing, and the client mirror stays live with a bounded heap; a storm is a pixel-fallback class,
+  so the bar is survival, not fidelity.
+- **Bounded drift recovery** (REL-05): a client rrweb drift-throw (`addEvent` throws — the #1414 desync
+  signature) triggers an EVENT-DRIVEN `dom_resnapshot` control message → the server's `dom.Resync` (the
+  shipped reconnect recovery path) — **debounced** (≥ 1.5 s apart) and **capped** (≤ 4 / rolling 30 s,
+  budget reset on a clean rebuild) client-side, so a continuously-drifting adversarial page heals faster
+  than a full interval without ever storming the server. The `readLoop` `dom_resnapshot` case is a safe
+  no-op on a pixel / producer-less / nil-page session.
+
+**Feasibility verdict** (`31-DECISION.md`, pre-registered-rubric-scored, `HYBRID-ONLY`): a measured **win**
+for low-motion document / text / dashboard / form content (crisp selectable text, find-in-page, tiny
+bandwidth, correct sub-300 ms interaction incl. CJK/IME); works-but-heavy for articles / infinite-scroll;
+**structural walls** at `<canvas>`/WebGL / `<video>` / heavy-churn frameworks that mandate pixel-fallback.
+
+**Hybrid pixel-fallback & coexistence** (v7.0 Phase 39, HYBRID-01/02/03) — a `--transport dom` session that
+hits a NO-GO content class transparently falls back to the pixel transport mid-session, with no dropped
+session and no client reconnect. Detection is server-side and renderer-grounded (`internal/dom/detect.go`
+`ClassifyNoGo`): it unions the CDP `DOMSnapshot.captureSnapshot` flattened node count (via `DriftCheck` — the
+renderer ground truth) minus an in-page rrweb-visibility walk into a **blind-subtree divergence** signal that
+pierces BOTH declarative (`<template shadowrootmode="closed">`) and imperative closed shadow DOM (measured
+divergence 200 on the fixture; a GO page measures 0), PLUS a direct element scan for `<canvas>`/WebGL,
+`<video>`, and a viewport-dominant (≥50%) cross-origin iframe. The swap (`internal/server/hybrid_fallback.go`
+`runHybridSwap`) stops the OUTGOING DOM producer FIRST (`dom.StopProducer`, NOT the single overwriting
+`Session.SetStreamStop` slot) then starts the pixel producer, composing both teardowns so the DOM producer is
+never leaked. A signal-agnostic `contentGate` hysteresis (its OWN `DomFallbackDwell`, enter-dwell + one-way
+latch + no-flap, distilled from the v4.0 `videoModeController` core — `video_mode.go` untouched) prevents
+flapping; NO-GO is sticky (a `<canvas>` does not leave a page) so pixel→DOM re-evaluation is **nav-only**.
+Fail-safe + no false positive: a GO/HYBRID page (the Wikipedia 3.6 MB live proof) is NEVER demoted, a
+CDP/eval error is treated as "keep DOM, re-evaluate next tick" (never a spurious demotion), and the client
+shows a textContent-only "reconstruction incomplete → pixel fallback" affordance.
+
+**DoS bounds** (v7.0 Phase 40, DOS-01/02) — the snapshot decompression path is bounded by an 8 MiB constant
+cap on both tiers: the server bounds the uncompressed group before DEFLATE (over-cap → drop + flag →
+`swapDomToPixel`, reason `snapshot-too-large`) and the client `inflateRaw` aborts on cumulative bytes.
+Wikipedia's 3.6 MB snapshot passes; a 64 MiB compression bomb aborts without unbounded heap; a 13.5 MiB page
+degrades to pixel. `dom_resnapshot` → `dom.Resync` is gated by a per-connection lock-free **NON-BLOCKING**
+token bucket (`DomResnapshotBurst`, drop-not-sleep — the readLoop that also serves input/resize/signaling is
+never stalled). Latent fixes: `cmd/ssbp/main.go` closes live sessions before `mgr.Shutdown` (no orphaned
+per-session browsers under `--isolation process`); IME composition-forwarding is browser-UAT-verified; the
+Service-Worker `/proxy` option is a typed REJECT (`D-40-sw-reject`).
+
+**Reconstruction attack surface — reviewed & mitigated** (v7.0 Phase 41, INV-10) — an INDEPENDENT milestone
+security review enumerated the passive-exfil surface (`31-SUMMARY.md` P7: CSS-exfil, auto-fetch beacons,
+handler attrs, `javascript:`/`data:`, `<meta refresh>`, `<form action>`, SVG active content, mXSS, `/proxy`
+egress) PLUS the Phase-39 detector's injected probes (can a hostile page evade or weaponize the detector?).
+Two HIGH exfil vectors (CSS-exfil, `<object data>` beacon) are MITIGATED and regression-tested; the
+mitigation is proven **non-vacuous** (a discriminating collector measured client→attacker egress dropping
+1→0). Two always-on boundaries carry it: the no-`allow-scripts` mirror sandbox (UI-02, re-proven) and a
+load-bearing **DOM-only Content-Security-Policy** on the reconstruction iframe (`web/browser.html`) that
+bounds every cross-origin subresource/beacon/`@import`/frame/object/form-action egress to `'self'`/`data:` at
+the network layer regardless of markup — backed by producer-side sanitization (`internal/dom/dom.go`
+`rewriteAssetURLs`: strips `on*`, neutralizes `javascript:`/`vbscript:`, drops `<meta refresh>`/`<base>`,
+routes `url()`/`@import`/`_cssText` through `/proxy`) as defense-in-depth. No unmitigated HIGH/CRITICAL
+survives; the remaining LOW/INFO items are accepted with typed dispositions. `/proxy` egress stays
+origin-bounded (scheme + `HostIsBlocked` + per-hop redirect re-check + MIME allow-list + size/timeout caps).
+
+**Invariants re-verified with the DOM tier present** (v7.0 Phase 42, INV-09 — the verify gate) — the full
+v1–v6 invariant suite was re-verified with the DOM tier reachable, both build legs (0 FAIL/0 SKIP): single-
+writer WS (`-race`), SSRF (incl. `/proxy` + per-hop), download quarantine, session isolation + cross-session
+leak, UI-01/UI-02, persistence, clipboard, and INV-11 pixel byte-identity. The six-trigger leak matrix is
+CLEAN including every DOM-tier goroutine (rrweb injection, `bindingCalled` pump, resnapshot ticker, the
+Phase-39 detector, the Phase-40 limiter) — counts return to baseline across all six teardown triggers incl.
+crash. SPEC §20 no regression.
+
+**Known gaps & fail-safe posture.** The graduation ships with these DOCUMENTED, bounded residuals — all
+covered by the same rule: **where the DOM path cannot guarantee fidelity or safety, it falls back to pixels;
+it never serves a broken or unsanitized mirror.**
+- **Closed-shadow-below-margin** (`D-39`, fidelity residual, fail-safe): a closed shadow subtree SMALLER than
+  `blindSubtreeMargin` (40 nodes) is below the divergence threshold and not flagged. Bounded (a small blind
+  region), backstopped by the REL-01 periodic re-snapshot + drift oracle; the margin is a conservative
+  no-false-positive bias, tunable.
+- **Peripheral cross-origin iframe** (`D-39-cross-origin-viewport-frac`): a cross-origin iframe covering <50%
+  of the viewport is classified GO (shown blank in the mirror rather than triggering fallback) — a knowing
+  cut to honor the locked NO-FALSE-POSITIVE decision (never demote an ad-laden article). A blank peripheral
+  embed degrades to the same blank the mirror shows; never a wrongly-served page.
+- **One-way DOM→pixel swap** (`D-39-one-way-swap`): the DOM→pixel swap is one-way within a connection (the
+  sticky, fail-safe direction; pixels are universally correct). Nav-only pixel→DOM re-evaluation is
+  implemented at the hysteresis layer (`contentGate.rearm()`); the physical in-connection reverse swap is a
+  deferred fidelity optimization (a reconnect / new session re-enters DOM and re-detects). Not a correctness
+  gap.
+- **Non-blocking QA residuals** (tracked, not gaps): `F-QA-41-1` — add a CSP-off baseline-toggle regression
+  as an explicit lock (the CSP is already empirically proven load-bearing 1→0); `F-QA-42-1` — add a DOM-named
+  six-trigger reap test for `runHybridDetector` / the DOM producer stop (the reaping property holds
+  structurally + empirically today).
+
+The fail-safe is STRUCTURAL (Phase 41): the CSP is coupled to the `transport=="dom"` template branch and the
+sanitizer to the producer, so both are always-on for a DOM session; an un-sanitizable event degrades to the
+CSP + sandbox; an over-cap snapshot or a NO-GO detection routes to `swapDomToPixel`. The opt-in
+`--transport dom` flag is itself the default-safety guard (no separate enable flag). The v6.1 merge-gate
+debts are CLOSED: `SEC-v6.1-1` → DOS-01 (bounded decompression), `SEC-v6.1-2` → DOS-02 (non-blocking
+resnapshot limiter), D6.0-1 → HYBRID + INV-09, D6.0-2 → INV-10.
+
 ## Stack
 
 Go 1.26 · `go-rod/rod v0.116.2` · `coder/websocket v1.8.15` · `pion/webrtc/v4 v4.2.16`

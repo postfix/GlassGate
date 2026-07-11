@@ -1,0 +1,54 @@
+{
+  "startedAt": "2026-07-10T16:08:38Z",
+  "finishedAt": "2026-07-10T16:08:44Z",
+  "config": {
+    "bbc": true,
+    "chromium": "/usr/bin/chromium",
+    "isolation": "shared",
+    "maxSessions": 3,
+    "stormSec": 30,
+    "trials": 5,
+    "warmupSec": 2,
+    "windowSec": 6
+  },
+  "classes": null,
+  "interactions": null,
+  "ime": {
+    "sent": "",
+    "mirrored": "",
+    "correct": false,
+    "commitReturnMs": 0
+  },
+  "storms": null,
+  "memory": null,
+  "robustness": null,
+  "clipboardBefore": {
+    "copyOutWorks": false,
+    "pasteInWorks": false,
+    "method": ""
+  },
+  "warmCache": [
+    {
+      "class": "article",
+      "cacheEnabled": false,
+      "session1UpstreamFetches": 5,
+      "session2UpstreamFetches": 5,
+      "session2CacheHits": 0,
+      "session1CookieCdpCalls": 5,
+      "session2CookieCdpCalls": 5,
+      "session1Requests": 5,
+      "session2Requests": 5
+    },
+    {
+      "class": "article",
+      "cacheEnabled": true,
+      "session1UpstreamFetches": 5,
+      "session2UpstreamFetches": 0,
+      "session2CacheHits": 5,
+      "session1CookieCdpCalls": 1,
+      "session2CookieCdpCalls": 1,
+      "session1Requests": 5,
+      "session2Requests": 5
+    }
+  ]
+}

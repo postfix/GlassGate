@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Reconnect + iframe-flood (REL-03)</title>
+<style>
+  body{font:13px system-ui;margin:0;padding:12px;background:#fff;color:#111}
+  #hdr{font:20px system-ui;margin:0 0 8px}
+  .row{padding:2px 6px;border-bottom:1px solid #eee}
+  iframe{width:120px;height:44px;border:1px solid #ccc;display:inline-block;margin:2px}
+</style>
+</head><body>
+<!--
+  REL-03 local heavy fixture. Two F-32 conditions in one page:
+    (a) HEAVY top-level DOM (the #list below) so a reconnect must re-sync a real,
+        non-blank FullSnapshot (F-32-reconnect lock);
+    (b) many SUB-FRAMES — srcdoc (same-origin) + cross-origin (%SUBFRAME_BASE%,
+        substituted by the test with a 2nd loopback origin) — each of which, WITHOUT
+        the bootstrap.go top-frame-only guard (window.self !== window.top), would
+        start its OWN rrweb recorder and flood the shared __ggDomEmit binding
+        (F-32-iframe-flood lock). The guard is origin-agnostic, so srcdoc frames
+        exercise it identically to cross-origin ad iframes.
+  Served to the SERVER (isolated Chromium) page; the client rebuild is inert (UI-02).
+-->
+<h1 id="hdr">GG-REL03-RECONNECT-OK</h1>
+<div id="frames">
+  <iframe srcdoc="<!doctype html><meta charset=utf-8><body>srcdoc tracking beacon 1"></iframe>
+  <iframe srcdoc="<!doctype html><meta charset=utf-8><body>srcdoc tracking beacon 2"></iframe>
+  <iframe srcdoc="<!doctype html><meta charset=utf-8><body>srcdoc tracking beacon 3"></iframe>
+  <iframe srcdoc="<!doctype html><meta charset=utf-8><body>srcdoc tracking beacon 4"></iframe>
+  <iframe src="%SUBFRAME_BASE%/ad1"></iframe>
+  <iframe src="%SUBFRAME_BASE%/ad2"></iframe>
+  <iframe src="%SUBFRAME_BASE%/ad3"></iframe>
+  <iframe src="%SUBFRAME_BASE%/ad4"></iframe>
+</div>
+<div id="list"></div>
+<script>
+(function(){
+  // Heavy, STATIC top-level DOM: a large node list makes the initial FullSnapshot
+  // substantial (a real re-sync on reconnect) but with NO post-load mutations, so
+  // the initial snapshot + coalesced (fnv64a-dedup) periodic re-snapshots keep the
+  // server SnapshotEvents count at ~1 — the tight bound the iframe-flood test asserts.
+  var list = document.getElementById('list');
+  var frag = document.createDocumentFragment();
+  for (var i = 0; i < 400; i++) {
+    var d = document.createElement('div');
+    d.className = 'row';
+    d.textContent = 'heavy content row ' + i + ' — GG-REL03 lorem ipsum dolor sit amet consectetur';
+    frag.appendChild(d);
+  }
+  list.appendChild(frag);
+  window.__fixtureMutations = 0; // static: no post-load mutations
+  window.__fixtureReady = true;
+})();
+</script>
+</body></html>

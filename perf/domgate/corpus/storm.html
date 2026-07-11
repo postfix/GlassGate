@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Mutation Storm (LOSS / P1 / P2)</title>
+<style>body{font:12px monospace;margin:0;padding:8px;background:#000;color:#0f0}
+#grid{display:grid;grid-template-columns:repeat(20,1fr);gap:2px}
+.cell{padding:4px;text-align:center;background:#111}</style>
+</head><body>
+<h1 style="color:#fff;font:14px system-ui">JS-driven mutation storm</h1>
+<div id="grid"></div>
+<script>
+(function(){
+  // The P1/P2 generator: a JS-driven animation that mutates MANY DOM nodes on
+  // every animation frame with NO fps cap — the mutation-storm regime where the
+  // DOM transport is expected to LOSE to tile (unbounded records/sec vs
+  // fps-capped, area-bounded pixels).
+  var N=200;var grid=document.getElementById('grid');var cells=[];
+  for(var i=0;i<N;i++){var c=document.createElement('div');c.className='cell';c.textContent='0';grid.appendChild(c);cells.push(c);}
+  window.__fixtureMutations=0;
+  var running=true;
+  function frame(){
+    if(!running)return;
+    for(var i=0;i<N;i++){cells[i].textContent=String((Math.random()*1e6)|0);window.__fixtureMutations++;}
+    requestAnimationFrame(frame);
+  }
+  window.__fixtureStopStorm=function(){running=false;};
+  window.__fixtureStartStorm=function(){if(!running){running=true;requestAnimationFrame(frame);}};
+  requestAnimationFrame(frame);
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>CJK / IME echo</title>
+<style>body{font:18px system-ui;margin:0;background:#fff;color:#111}
+#gg-input{position:fixed;left:40px;top:40px;width:500px;height:44px;font-size:22px;padding:0 8px;box-sizing:border-box}
+#gg-echo{position:fixed;left:40px;top:110px;font-size:28px;color:#7c3aed;min-height:34px}
+#gg-len{position:fixed;left:40px;top:170px;font-size:16px;color:#666}</style>
+</head><body>
+<input id="gg-input" type="text" placeholder="CJK / IME input">
+<div id="gg-echo"></div>
+<div id="gg-len"></div>
+<script>
+(function(){
+  window.__fixtureMutations=0;
+  var inp=document.getElementById('gg-input');var echo=document.getElementById('gg-echo');var len=document.getElementById('gg-len');
+  // Echo path exercised by both insert_text (IME/composition commit, §12.5) and
+  // key events. The echo/len are produced server-side, so correctness == the
+  // mirror shows the exact committed text (a CJK round-trip fidelity probe).
+  function upd(){echo.textContent='echo: '+inp.value;len.textContent='chars: '+[...inp.value].length;window.__fixtureMutations++;}
+  inp.addEventListener('input',upd);
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

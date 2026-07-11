@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cartography of Networks — Encyclopedia</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="%ASSET_BASE%/assets/style.css">
+<style>
+:root{--fg:#202122;--bg:#fff;--link:#3366cc;--visited:#795cb2;--muted:#54595d;--border:#a2a9b1;--panel:#f8f9fa;--accent:#eaf3ff}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.62;color:var(--fg);background:var(--bg)}
+a{color:var(--link);text-decoration:none}
+a:visited{color:var(--visited)}
+a:hover,a:focus{text-decoration:underline}
+.site-header{border-bottom:1px solid var(--border);background:var(--panel);position:sticky;top:0;z-index:5}
+.nav{display:flex;align-items:center;gap:16px;max-width:1200px;margin:0 auto;padding:8px 16px}
+.brand{font-weight:700;font-size:20px;color:var(--fg);white-space:nowrap}
+.nav-links{list-style:none;display:flex;gap:14px;margin:0;padding:0}
+.nav-links a{color:var(--muted);font-size:14px}
+.search{margin-left:auto}
+.search input{border:1px solid var(--border);border-radius:2px;padding:4px 8px;font-size:14px;min-width:180px}
+.layout{display:flex;gap:32px;max-width:1200px;margin:0 auto;padding:24px 16px;align-items:flex-start}
+.content{flex:1 1 auto;min-width:0}
+.content h1{font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:34px;line-height:1.25;border-bottom:1px solid var(--border);padding-bottom:6px;margin:0 0 16px}
+.content h2{font-family:Georgia,serif;font-weight:400;font-size:24px;border-bottom:1px solid var(--border);padding-bottom:4px;margin:28px 0 12px}
+.content h3{font-size:19px;font-weight:700;margin:22px 0 8px}
+.content p{margin:12px 0}
+.lead{font-size:17px;color:#111}
+.content ul,.content ol{margin:12px 0;padding-left:28px}
+.content li{margin:4px 0}
+.content dl{margin:12px 0}
+.content dt{font-weight:700}
+.content dd{margin:0 0 8px 20px;color:var(--muted)}
+figure{margin:16px 0;border:1px solid var(--border);background:var(--panel);padding:6px;max-width:320px}
+figure img{display:block;width:100%;height:auto;min-height:120px;background:linear-gradient(135deg,#dfe6ef,#c9d6e6)}
+figcaption{font-size:13px;color:var(--muted);padding:4px 2px}
+table.wikitable{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+table.wikitable th,table.wikitable td{border:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+table.wikitable th{background:var(--panel)}
+table.wikitable caption{font-weight:700;padding:4px}
+blockquote{border-left:4px solid var(--border);margin:16px 0;padding:4px 16px;color:var(--muted);font-style:italic}
+code{background:var(--panel);border:1px solid var(--border);border-radius:2px;padding:1px 4px;font-family:Menlo,Consolas,monospace;font-size:13px}
+sup.ref{font-size:11px;line-height:1}
+.sidebar{flex:0 0 300px}
+.infobox{border:1px solid var(--border);background:var(--panel);padding:10px;font-size:14px}
+.infobox h2{font-size:16px;text-align:center;border:0;margin:0 0 8px;padding:0}
+.infobox table{border-collapse:collapse;width:100%}
+.infobox th{text-align:left;vertical-align:top;padding:3px 6px;background:var(--accent);width:40%}
+.infobox td{padding:3px 6px;vertical-align:top}
+.infobox img{display:block;width:100%;height:auto;min-height:100px;background:linear-gradient(135deg,#dfe6ef,#c9d6e6);margin-top:8px}
+.toc{border:1px solid var(--border);background:var(--panel);display:inline-block;padding:8px 16px;margin:12px 0;font-size:14px}
+.toc ol{margin:6px 0;padding-left:20px}
+footer{border-top:1px solid var(--border);color:var(--muted);font-size:13px;padding:16px;max-width:1200px;margin:0 auto}
+@media(max-width:900px){.layout{flex-direction:column}.sidebar{flex:1 1 auto;width:100%}}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <nav class="nav" aria-label="Site">
+    <a class="brand" href="#">Encyclopedia</a>
+    <ul class="nav-links">
+      <li><a href="#main">Main page</a></li>
+      <li><a href="#contents">Contents</a></li>
+      <li><a href="#random">Random article</a></li>
+      <li><a href="#about">About</a></li>
+    </ul>
+    <form class="search" role="search"><input type="search" placeholder="Search Encyclopedia" aria-label="Search"></form>
+  </nav>
+</header>
+<div class="layout">
+<article class="content">
+  <h1>Cartography of Networks</h1>
+  <p class="lead"><strong>Cartography of networks</strong> is the study and practice of representing the structure of interconnected systems &mdash; from transport grids to communication fabrics &mdash; as legible spatial maps. It sits at the intersection of graph theory, information design, and geography, and treats topology, rather than absolute position, as the primary subject of a map.<sup class="ref">[1]</sup></p>
+  <figure>
+    <img src="%ASSET_BASE%/assets/a.png" alt="A schematic network plate">
+    <figcaption>A schematic plate showing nodes and weighted edges, a common encoding in early network atlases.</figcaption>
+  </figure>
+  <div class="toc" role="navigation" aria-label="Contents">
+    <strong>Contents</strong>
+    <ol>
+      <li>Overview</li>
+      <li>History</li>
+      <li>Methods</li>
+      <li>Applications</li>
+      <li>Criticism and limitations</li>
+      <li>See also</li>
+    </ol>
+  </div>
+
+  <h2 id="overview">Overview</h2>
+  <p>Unlike conventional cartography, which anchors features to coordinates on the surface of the earth, network cartography privileges relationships. Two stations that are kilometres apart may be drawn adjacent when a single edge connects them, while two that are physically close may be pushed far apart to keep the drawing readable.</p>
+  <p>The discipline borrows its vocabulary from graph theory: the entities being mapped are <em>nodes</em> (or vertices) and the connections between them are <em>edges</em>. A network map is therefore a drawing of a graph, and the central design problem is to embed that graph in a plane while preserving the properties a reader most needs to see.</p>
+  <p>Practitioners distinguish between <em>schematic</em> maps, which distort geometry freely in the service of clarity, and <em>geographic</em> maps, which retain approximate real-world positions. Most published atlases occupy a middle ground, blending the two so that the result is both accurate enough to be trusted and simple enough to be scanned at a glance.</p>
+  <p>Because the same underlying graph can be drawn in countless ways, the field places unusual weight on aesthetics and convention. A good network map is judged less by fidelity to the terrain than by how quickly a reader can trace a path from one node to another.</p>
+
+  <h2 id="history">History</h2>
+  <p>The impulse to draw connections rather than places is old, but network cartography as a recognisable craft emerged alongside the large infrastructural systems of the nineteenth and twentieth centuries. Railways, telegraph lines, and later electrical grids all demanded diagrams that ordinary users could read.</p>
+
+  <h3 id="early-surveys">Early surveys</h3>
+  <p>The earliest network diagrams were faithful to geography, overlaying routes on existing topographic maps. This produced cluttered plates in dense city centres, where many lines converged and the reader could no longer distinguish one route from another.</p>
+  <figure>
+    <img src="%ASSET_BASE%/assets/c.png" alt="An early geographic transit plate">
+    <figcaption>An early transit plate that overlays routes on a topographic base, illustrating the clutter problem.</figcaption>
+  </figure>
+  <p>Surveyors of this period treated the map as a record of what had been built. Accuracy of position was paramount, and legibility was a secondary concern that the reader was simply expected to overcome.</p>
+  <p>As systems grew, the limitations of the geographic approach became acute. A traveller wanted to know the sequence of stops and the points of interchange, not the precise curvature of the track between them.</p>
+
+  <h3 id="modern-era">The modern era</h3>
+  <p>The decisive break came with the adoption of the schematic style, in which lines are drawn at fixed angles &mdash; typically multiples of forty-five degrees &mdash; and spacing between nodes is regularised rather than measured. The reader gains clarity at the cost of geometric truth.</p>
+  <p>This convention spread rapidly because it solved a real problem: a schematic map remains readable even when the underlying system is extraordinarily dense. It also proved robust to change, since new nodes could be inserted without redrawing the entire plate.</p>
+  <p>By the late twentieth century the schematic idiom had become the default for transit and utility maps worldwide, and its conventions had hardened into an informal but widely shared visual grammar.</p>
+
+  <h2 id="methods">Methods</h2>
+  <p>Producing a network map is a pipeline: collect the graph, choose an encoding, compute a layout, and refine the drawing by hand. Each stage carries trade-offs that the cartographer must resolve explicitly.</p>
+
+  <h3 id="data-collection">Data collection</h3>
+  <p>The raw material is an adjacency structure: a list of nodes and the edges that join them, often annotated with weights such as distance, capacity, or travel time. Modern workflows ingest this structure from operational databases rather than from hand surveys.</p>
+  <p>Data quality dominates the outcome. A single mislabelled interchange can render a whole region of the map misleading, and errors in edge weights propagate silently into any layout that respects them.</p>
+  <p>For this reason, most serious projects invest heavily in validation, reconciling the graph against multiple independent sources before a single line is drawn.</p>
+
+  <h3 id="visual-encoding">Visual encoding</h3>
+  <p>Once the graph is trusted, the cartographer assigns visual variables: colour to distinguish lines, thickness to signal capacity, and glyphs to mark interchanges. The choices must remain distinguishable for readers with limited colour vision, which constrains the usable palette.</p>
+  <p>Labels are a perennial difficulty. Every node ideally carries a name, yet names overlap and crowd the very junctions where clarity matters most, so placement is treated as an optimisation problem in its own right.</p>
+  <p>The following variables are the ones most commonly manipulated:</p>
+  <ul>
+    <li><strong>Hue</strong> &mdash; separates independent lines or services.</li>
+    <li><strong>Stroke weight</strong> &mdash; encodes capacity, frequency, or importance.</li>
+    <li><strong>Node glyph</strong> &mdash; marks ordinary stops versus interchanges.</li>
+    <li><strong>Angle</strong> &mdash; restricted to a small set to enforce the schematic look.</li>
+    <li><strong>Label anchor</strong> &mdash; chosen to avoid collisions with edges and other labels.</li>
+  </ul>
+
+  <h2 id="applications">Applications</h2>
+  <p>Transit systems are the best-known application, but the same techniques serve any domain with a connection structure. Utility operators map electrical and water grids; logisticians map supply chains; and network engineers map the topology of data centres and the public internet.</p>
+  <figure>
+    <img src="%ASSET_BASE%/assets/d.png" alt="A data-centre topology diagram">
+    <figcaption>A schematic of a data-centre fabric, where spine and leaf switches form a regular, highly connected graph.</figcaption>
+  </figure>
+  <p>In each case the map serves an operational purpose beyond navigation: it is a shared mental model that lets dispersed teams reason about failure, capacity, and change without inspecting the raw configuration.</p>
+  <p>Biologists have adopted the idiom too, drawing metabolic and regulatory pathways as networks so that the flow of reactions can be traced visually rather than parsed from tables.</p>
+  <p>More recently, analysts of social and citation structures have used network maps to reveal communities and bridges that are invisible in a tabular listing of the same relationships.</p>
+  <p>Financial analysts, for their part, map exposures between institutions to trace how a shock in one counterparty can cascade through the wider system, treating the balance sheet as an edge weight.</p>
+  <p>What unites these applications is that the map is consulted repeatedly rather than read once; its value compounds with the number of decisions it informs.</p>
+  <p>For that reason the maintenance of a network map &mdash; keeping it synchronised with the system it describes &mdash; is often a larger undertaking than its original construction.</p>
+
+  <h2 id="criticism">Criticism and limitations</h2>
+  <p>The schematic style's great strength &mdash; its willingness to distort geometry &mdash; is also its most criticised feature. Readers routinely misjudge real-world distance and walking time because the map suppresses that information deliberately.</p>
+  <figure>
+    <img src="%ASSET_BASE%/assets/e.png" alt="A distortion comparison plate">
+    <figcaption>A comparison plate showing how schematic distortion inflates central areas and compresses the periphery.</figcaption>
+  </figure>
+  <p>Critics also note that the visual grammar, though widely shared, is not universal. Conventions that are obvious to a habitual reader can mislead a newcomer, and accessibility for colour-blind and low-vision readers remains uneven across published maps.</p>
+  <p>A further tension arises from scale. Techniques that produce elegant drawings for hundreds of nodes degrade badly for the millions of nodes found in large communication networks, where automated layout is unavoidable and human refinement is impractical.</p>
+  <blockquote>A map is not the territory; a network map does not even pretend to be.</blockquote>
+  <p>These limitations do not diminish the field so much as define its craft: the cartographer's task is to choose, deliberately and defensibly, which truths to sacrifice for legibility.</p>
+
+  <h2 id="see-also">See also</h2>
+  <p>Related topics illuminate the boundaries of the discipline and its neighbours in design and mathematics. The following list gathers the most frequently cross-referenced subjects.</p>
+  <ul>
+    <li>Graph drawing</li>
+    <li>Schematic diagram</li>
+    <li>Information visualisation</li>
+    <li>Topology</li>
+    <li>Thematic cartography</li>
+  </ul>
+  <p>Together these fields supply the theory, the conventions, and the tooling on which network cartography draws, and each has in turn borrowed from it.</p>
+</article>
+<aside class="sidebar" aria-label="Quick facts">
+  <div class="infobox">
+    <h2>Cartography of Networks</h2>
+    <img src="%ASSET_BASE%/assets/b.png" alt="Infobox network illustration">
+    <table class="wikitable">
+      <tr><th>Field</th><td>Information design</td></tr>
+      <tr><th>Primary object</th><td>Graphs (nodes and edges)</td></tr>
+      <tr><th>Dominant style</th><td>Schematic</td></tr>
+      <tr><th>Key variables</th><td>Hue, stroke weight, angle</td></tr>
+      <tr><th>Related to</th><td>Graph drawing, topology</td></tr>
+      <tr><th>First codified</th><td>20th century</td></tr>
+    </table>
+  </div>
+</aside>
+</div>
+<footer>
+  <p>This article is a fixture document for the GlassGate DOM-transport baseline harness. Content is synthetic and deterministic.</p>
+</footer>
+<script>
+(function(){
+  window.__fixtureMutations=0; // static article: no post-load mutations
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>

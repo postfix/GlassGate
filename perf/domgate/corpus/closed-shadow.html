@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Closed shadow DOM (serializer-blind wall)</title>
+<style>body{margin:0;font-family:system-ui,sans-serif;background:#fff}#hdr{padding:12px 20px;font-size:22px}</style>
+</head><body>
+<!-- A visible light-DOM header so the client mirror has SOMETHING to build and
+     waitDOMMirrorText can confirm the reconstruction ran. The real content lives
+     inside CLOSED shadow roots below, which rrweb (page JS) provably cannot read. -->
+<h1 id="hdr">GG-CLOSED-SHADOW</h1>
+
+<!-- (1) DECLARATIVE closed shadow DOM (<template shadowrootmode="closed">). The
+     parser creates the shadow root at parse time; attachShadow is NEVER called, so
+     an in-page attachShadow hook provably MISSES this (red-team F3). host.shadowRoot
+     is null to page JS. Only the server's renderer-level CDP DOMSnapshot sees these
+     nodes -> the flattened-vs-serialized node-count divergence catches it. -->
+<div id="decl-host">
+  <template shadowrootmode="closed">
+    <style>.card{border:1px solid #ccc;padding:8px;margin:4px}</style>
+    <section class="wrap">
+      <div class="card"><span>row-01</span><span>alpha</span><em>x1</em></div>
+      <div class="card"><span>row-02</span><span>bravo</span><em>x2</em></div>
+      <div class="card"><span>row-03</span><span>charlie</span><em>x3</em></div>
+      <div class="card"><span>row-04</span><span>delta</span><em>x4</em></div>
+      <div class="card"><span>row-05</span><span>echo</span><em>x5</em></div>
+      <div class="card"><span>row-06</span><span>foxtrot</span><em>x6</em></div>
+      <div class="card"><span>row-07</span><span>golf</span><em>x7</em></div>
+      <div class="card"><span>row-08</span><span>hotel</span><em>x8</em></div>
+      <div class="card"><span>row-09</span><span>india</span><em>x9</em></div>
+      <div class="card"><span>row-10</span><span>juliet</span><em>x10</em></div>
+      <div class="card"><span>row-11</span><span>kilo</span><em>x11</em></div>
+      <div class="card"><span>row-12</span><span>lima</span><em>x12</em></div>
+    </section>
+  </template>
+</div>
+
+<!-- (2) IMPERATIVE closed shadow DOM (attachShadow({mode:'closed'})). Even the
+     imperative form is invisible to a page-JS serializer once the handle is not
+     retained on a page-reachable property (rrweb walks the DOM, not closures). -->
+<div id="imp-host"></div>
+<script>
+(function () {
+  var host = document.getElementById('imp-host');
+  var root = host.attachShadow({ mode: 'closed' });
+  var frag = '';
+  for (var i = 1; i <= 12; i++) {
+    frag += '<article class="post"><h3>post-' + i + '</h3><p>body text ' + i +
+            '</p><footer><a href="#">more</a></footer></article>';
+  }
+  root.innerHTML = '<style>.post{padding:6px}</style>' + frag;
+  window.__fixtureMutations = 0;
+  window.__fixtureReady = true;
+})();
+</script>
+</body></html>

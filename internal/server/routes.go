@@ -47,6 +47,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /session/new", s.handleSessionNew)
 	s.mux.HandleFunc("GET /browser/{session_id}", s.handleBrowser)
 	s.mux.HandleFunc("GET /ws/{session_id}", s.handleWS)
+	// DOM-transport asset proxy (ASSET-01, opt-in): reconstructed-
+	// DOM subresource URLs are rewritten server-side to /proxy/{sid}?u=<abs-url>
+	// so the sandboxed-iframe client fetches images/fonts THROUGH GlassGate and
+	// never contacts the target origin directly. Additive route; inert unless the
+	// dom transport rewrote URLs to it. Registered unconditionally (harmless on a
+	// pixel session — no client ever requests it) to keep the DOM tier self-contained.
+	s.mux.HandleFunc("GET /proxy/{session_id}", s.handleProxyAsset)
 	s.mux.HandleFunc("GET /debug/sessions", s.handleDebugSessions)
 	s.mux.HandleFunc("POST /debug/kill/{session_id}", s.handleDebugKill)
 	// Performance metrics endpoint (Phase 8, D-02). Registered ONLY when the

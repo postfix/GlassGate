@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/postfix/GlassGate/internal/browser"
+	"github.com/postfix/GlassGate/internal/dom"
 	"github.com/postfix/GlassGate/internal/input"
 	applog "github.com/postfix/GlassGate/internal/log"
 	"github.com/postfix/GlassGate/internal/session"
@@ -48,6 +49,25 @@ type caps struct {
 	// under the default shared isolation. A conformant client gates ALL local-
 	// clipboard access on this flag (folded MINOR-3 / D-27-clip04-fork Option 1).
 	Clipboard bool `json:"clipboard"`
+	// Dom advertises the opt-in DOM-transport tier (graduated v7.0): the
+	// server serializes the page's DOM via rrweb-record and streams inert
+	// snapshots+mutations for a sandboxed-iframe client rebuild, instead of pixel
+	// frames. Additive/forward-compatible (an older client ignores it). It is a
+	// FORCED transport (no per-frame coexistence with a pixel Sink), advertised
+	// true only when the operator selected --transport dom and the session has a
+	// page. A dom-configured client selects it via select_transport{mode:"dom"};
+	// under any pixel transport this stays false and the client's dom rung no-ops.
+	Dom bool `json:"dom"`
+	// DomDeflate advertises payload-only raw-DEFLATE compression of the initial
+	// dom_snapshot (LOAD-01, Phase 36). Additive/forward-compatible: an old client
+	// ignores it and never acks, so it always receives uncompressed snapshots. A
+	// domDeflate-capable client that can inflate 'deflate-raw' acks its support via
+	// select_transport{mode:"dom",domDeflate:true}; the producer then compresses the
+	// dom_snapshot PAYLOAD ONLY (before SendFrameEnvelope — never the shared
+	// envelope/writePump, INV-11). Advertised true only for the dom transport when
+	// the operator left cfg.Streaming.DomDeflate on (the A/B baseline + escape
+	// hatch). Only read inside the client's dom rung (guarded by caps.dom).
+	DomDeflate bool `json:"domDeflate"`
 }
 
 // handleWS upgrades the connection for a known session and runs the two
@@ -113,6 +133,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		Tile:      true,
 		WebRTC:    s.cfg.WebRTC.Enabled && s.cfg.Streaming.Transport != "tile",
 		Clipboard: s.cfg.ClipboardEffective(),
+		// DOM transport (forced only, opt-in): advertised
+		// when the operator selected --transport dom and the session has a page.
+		Dom: s.cfg.Streaming.Transport == "dom" && sess.Page != nil,
+		// LOAD-01 (Phase 36): advertise payload-only dom_snapshot compression for
+		// the dom transport when the operator left it on. A domDeflate-capable
+		// client acks via select_transport{mode:"dom",domDeflate:true}; only then
+		// does the producer compress. Meaningful only alongside Dom (the client
+		// reads it inside the dom rung); harmless when Dom is false.
+		DomDeflate: s.cfg.Streaming.Transport == "dom" && s.cfg.Streaming.DomDeflate,
 	})
 
 	// Resolve the active screencast Sink from the negotiated transport mode (T3),
@@ -133,6 +162,20 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	case "tile":
 		tileSink = s.newTileSink(sess)
 		sess.SetSink(tileSink)
+	case "dom":
+		// Opt-in DOM transport (--transport dom): NO pixel
+		// Sink. The DOM producer (dom.Start, below) is a DISTINCT, ADDITIVE-ONLY
+		// producer that enqueues rrweb snapshots/mutations directly onto the
+		// transport-agnostic mailbox; it does NOT implement FrameSink and does NOT
+		// drive the CDP screencast, so the pixel transports are untouched.
+		//
+		// LOAD-01 (Phase 36): reset the per-session negotiated-deflate flag to
+		// false for THIS (re)connect. The producer sends uncompressed until this
+		// connection's client acks caps.domDeflate (readLoop), so an old client is
+		// never sent an un-inflatable payload, and a reconnect's immediate Resync
+		// snapshot goes uncompressed (safe for any client) until the new client
+		// re-acks. Runs before dom.Start / dom.Resync below.
+		dom.SetDeflateNegotiated(id, false)
 	default:
 		sess.SetSink(stream.NewWSBase64Sink(sess))
 	}
@@ -163,19 +206,64 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		// navigate to the start URL (kiosk mode, SPEC §2). Starting the cast
 		// before navigation ensures the frame-ack loop is running when the
 		// navigation triggers repaints — frames flow from the first paint.
-		if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+		domFirstConnect := false
+		if s.cfg.Streaming.Transport == "dom" {
+			// Opt-in DOM producer: inject rrweb-record and
+			// stream serialized DOM + mutations onto the mailbox INSTEAD of the CDP
+			// screencast (ADDITIVE-ONLY — the pixel path is unchanged). Reuses the
+			// SetStreamStop teardown seam (invoked by Manager.Close before the
+			// browser is killed, exactly like the screencast + copy-hook stops).
+			// Reconnect-safe: the DOM producer outlives a WS disconnect (grace
+			// window), so a reload reconnects to a still-running producer. Force a
+			// fresh FullSnapshot to the new client through the WARM binding (Resync
+			// resets the REL-01 dedup + re-runs the in-page recorder) rather than
+			// re-injecting — a re-Expose races the fresh binding's event listener
+			// against the immediate snapshot and loses it (blank mirror). Only the
+			// first connect starts the producer + registers its teardown stop.
+			if dom.FellBackToPixel(id) {
+				// HYBRID-02: this session already swapped DOM→pixel on a NO-GO
+				// detection; a reconnect RESUMES on the pixel transport (never
+				// re-injects a DOM producer onto the NO-GO content). Set the
+				// ws-binary sink + screencast (like a fresh pixel connect) and tell
+				// the reconnected client to show the canvas.
+				sess.SetSink(stream.NewWSBinarySink(sess))
+				if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+					s.log.Error("dom fallback screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
+				} else {
+					sess.SetStreamStop(func() { stop(); dom.ForgetFellBack(id) })
+				}
+				sess.Send(hybridFallbackMsg{Type: "transport_fallback", To: "ws-binary", Reason: "reconnect"})
+			} else if !dom.Resync(sess) {
+				domFirstConnect = true
+				if stop, stats, err := dom.Start(sess.Page, sess, s.cfg, s.log); err != nil {
+					s.log.Error("dom producer start failed", slog.String("session_id", id), slog.String("err", err.Error()))
+				} else {
+					dom.RegisterStats(sess.ID, stats)
+					sess.SetStreamStop(stop)
+					// HYBRID-01/02/03: start the per-connection NO-GO detector that
+					// transparently swaps DOM→pixel if this page hits a structural wall.
+					s.startHybridDetector(ctx, sess, sess.Page)
+				}
+			} else {
+				// Reconnect to a warm DOM producer: (re)start the NO-GO detector for
+				// THIS connection (the prior connection's detector ended with its ctx).
+				s.startHybridDetector(ctx, sess, sess.Page)
+			}
+		} else if stop, err := stream.Start(sess.Page, sess, s.cfg, s.log); err != nil {
 			s.log.Error("screencast start failed", slog.String("session_id", id), slog.String("err", err.Error()))
 		} else {
 			sess.SetStreamStop(stop)
 		}
 		// Kiosk navigation (default https://www.bbc.com). DEFERRED until the
-		// client's first viewport (resize) is applied, so the page lays out at the
-		// real window size from the FIRST paint — otherwise it loads at the default
-		// viewport and the wrong-size initial render only self-corrects on a manual
-		// resize. Falls back after a short grace so a client that never sends a
-		// resize (a non-conformant/test client) still gets the kiosk page. Runs on
-		// every connect; reconnect re-navigates the same way.
-		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" {
+		// client's first viewport (resize) is applied so the page lays out at the
+		// real window size from the FIRST paint. Runs on every PIXEL connect. For
+		// the DOM transport it runs ONLY on the first connect: a reconnect reuses
+		// the already-loaded page (dom.Resync re-syncs the new client to it), so
+		// re-navigating would reload the page and the resync would capture the
+		// blank transitional state as the client's FIRST snapshot — which rrweb
+		// liveMode will not rebuild away from (a permanently blank reloaded mirror).
+		domReconnect := s.cfg.Streaming.Transport == "dom" && !domFirstConnect
+		if s.cfg.Server.StartURL != "" && s.cfg.Server.StartURL != "about:blank" && !domReconnect {
 			const connectNavResizeGrace = 750 * time.Millisecond
 			go func() {
 				select {
@@ -374,6 +462,11 @@ type controlMessage struct {
 	// format on a select_transport message ("ws-binary" or "ws-base64"). An
 	// unrecognized value is tolerated (forward-compat) — see selectTransport.
 	Mode string `json:"mode"`
+	// DomDeflate is the client's LOAD-01 ack on a select_transport{mode:"dom"}: it
+	// reports whether the client can inflate a "deflate-raw" dom_snapshot payload
+	// (it feature-detected DecompressionStream). Only read for mode=="dom"; an old
+	// client omits it (defaults false → the server sends uncompressed).
+	DomDeflate bool `json:"domDeflate"`
 
 	// WebRTC signaling (§11 / RTC-04). SDP carries the offer/answer body;
 	// Candidate is one trickle ICE candidate (opaque RTCIceCandidateInit JSON)
@@ -405,6 +498,15 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 	// applied resize — to unblock the deferred kiosk navigation (handleWS) so the
 	// page lays out at the real window size from its first paint.
 	resizeSignaled := false
+	// DOS-02: per-connection NON-BLOCKING token-bucket limiter for the client-driven
+	// dom_resnapshot -> dom.Resync recovery path (the "dom_resnapshot" case below).
+	// Refills one token per resnapshot interval (or the 5s default). Cheap + inert
+	// unless the client sends dom_resnapshot (a pixel transport never does).
+	resnapRefill := time.Duration(s.cfg.Streaming.DomResnapshotInterval)
+	if resnapRefill <= 0 {
+		resnapRefill = defaultDomResnapshotRefill
+	}
+	resnapLimiter := newResnapshotLimiter(s.cfg.Streaming.DomResnapshotBurst, resnapRefill)
 	for {
 		typ, data, err := c.Read(ctx)
 		if err != nil {
@@ -528,6 +630,16 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 				} else {
 					sig.start()
 				}
+			} else if msg.Mode == "dom" {
+				// LOAD-01 (Phase 36): the dom client's caps.domDeflate ack. No sink
+				// swap (dom is a forced, pixel-exclusive transport with no Sink) —
+				// this only records whether the client can inflate a "deflate-raw"
+				// dom_snapshot payload, which the producer gates payload compression
+				// on. An old client never sends this → the flag stays false (reset
+				// on connect) → uncompressed (INV-11 backward-compat).
+				dom.SetDeflateNegotiated(sess.ID, msg.DomDeflate)
+				s.log.Debug("dom transport deflate negotiated",
+					slog.String("session_id", sess.ID), slog.Bool("domDeflate", msg.DomDeflate))
 			} else {
 				s.selectTransport(sess, msg.Mode)
 			}
@@ -535,6 +647,39 @@ func (s *Server) readLoop(ctx context.Context, c *websocket.Conn, sess *session.
 			sig.onAnswer(msg.SDP)
 		case "webrtc_ice":
 			sig.onRemoteICE(msg.Candidate)
+		case "dom_resnapshot":
+			// REL-05 (Phase 38): the DOM client's BOUNDED drift-recovery request.
+			// On a client-side rrweb drift-throw (addEvent throws — the #1414
+			// desync signature) the dom client asks — debounced + capped, so an
+			// adversarial continuously-drifting page cannot storm this — for a
+			// fresh FullSnapshot. Reuse the SHIPPED reconnect recovery path:
+			// dom.Resync re-syncs the mirror through the WARM binding (resets the
+			// REL-01 dedup + re-runs the in-page recorder). It is the event-driven
+			// complement to the time-driven periodic re-snapshot (REL-01, 5s) —
+			// it heals faster than waiting up to a full interval. A session with
+			// no live DOM producer (a pixel transport, or a producer-less/nil-page
+			// session) is a safe no-op: Resync returns false and nothing runs, so
+			// this is additive + forward-compatible and never touches a pixel path
+			// (INV-11). Control-plane only (no WS write), so the single-writer
+			// invariant holds.
+			// DOS-02 (SEC-v6.1-2): gate the Resync on the per-connection NON-BLOCKING
+			// limiter. The Phase-38 debounce is CLIENT-side (untrusted); a hostile
+			// client can bypass it and spam dom_resnapshot to storm expensive full
+			// re-snapshots (the §22 PLI-flood analog). Over-budget → DROP the Resync
+			// (debug-log) and keep reading; the limiter NEVER blocks/sleeps the
+			// readLoop, which also serves select_transport/input/resize/webrtc-
+			// signaling (a blocking limiter would self-DoS all control+input under
+			// flood, red-team F7). The legit REL-05 bounded/debounced recovery stays
+			// well under the burst so a real client is never limited.
+			if !resnapLimiter.allow() {
+				s.log.Debug("dom_resnapshot rate-limited; dropped (DOS-02)",
+					slog.String("session_id", sess.ID))
+				continue
+			}
+			if dom.Resync(sess) {
+				s.log.Debug("dom drift recovery re-snapshot",
+					slog.String("session_id", sess.ID))
+			}
 		default:
 			s.log.Debug("ws control ignored",
 				slog.String("session_id", sess.ID),

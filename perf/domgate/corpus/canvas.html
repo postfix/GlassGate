@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Canvas Animation (structural wall)</title>
+<style>body{margin:0;background:#111}canvas{display:block}</style>
+</head><body>
+<canvas id="c" width="800" height="600"></canvas>
+<script>
+(function(){
+  // Structural wall (PITFALLS P5b): rrweb does NOT capture <canvas> without
+  // recordCanvas (we run recordCanvas:false), so the DOM mirror shows a STATIC/
+  // blank canvas — the pixel-fallback boundary. No DOM mutations are produced by
+  // the animation (all drawing is into the canvas bitmap).
+  var c=document.getElementById('c');var x=c.getContext('2d');var t=0;
+  function frame(){
+    t+=0.03;x.fillStyle='#111';x.fillRect(0,0,800,600);
+    for(var i=0;i<60;i++){
+      x.fillStyle='hsl('+((i*6+t*40)%360)+',80%,55%)';
+      var r=120+80*Math.sin(t+i);
+      x.beginPath();x.arc(400+r*Math.cos(i+t),300+r*Math.sin(i*1.3+t),18,0,7);x.fill();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__fixtureMutations=0; // canvas draws don't mutate the DOM
+  window.__fixtureReady=true;
+})();
+</script>
+</body></html>
