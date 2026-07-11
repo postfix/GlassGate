@@ -3,7 +3,7 @@ gsd_state_version: 1.0
 status: active
 stopped_at: "CHECKPOINT 2026-07-11 — v6.1 CLOSED (branch-experimental). All five phases (34 baseline + 35-38 build) built AND independently qa-verified (G-34/35/36/37/38 all pass); each phase engineer-built then handed to a fresh-context qa gate that re-ran the FULL suite on BOTH legs. The milestone CLOSE is authored: 38-SECURITY-REVIEW.md (G-v6.1-security = tech_debt, no CRITICAL/HIGH — core posture holds; 2 MEDIUM new-surface DoS levers SEC-v6.1-1/2 tracked as merge-gate debt), docs/ARCHITECTURE.md + .planning/codebase/MAP.md refreshed, MILESTONE-AUDIT.md (verdict complete) + MILESTONES.md v6.1 entry + ROADMAP all-[x]. ADDITIVE-ONLY held milestone-wide (zero pixel-path production file touched; pixel smoke + both legs green throughout); DOM tier stays on branch anvil/phase-31-dom-transport-feasibility-gate, NOT merged to main. EVERYTHING UNCOMMITTED (co-driver drives commits). NEXT (co-driver-gated): (1) commit the v6.1 branch work; (2) decide the next milestone (or merge-gate hardening: INV-09/INV-10 + SEC-v6.1-1/2). NOTE: .smtc-cache/ is a new benign stray (SMTC daemon cache) — never commit."
 last_updated: "2026-07-11T01:15:00.000Z"
-last_activity: "2026-07-11 — v7.0 DOM-Tier Merge-Gate Hardening STARTED (SUPERSEDES the v6.1-close stopped_at checkpoint above). anvil-new-milestone: co-driver locked DOM merge-gate hardening / v7.0 (merge-to-main) / proceed-on-dirty-tree / Approve-and-run. Requirements (11) + ROADMAP (phases 39-43) authored in-band; independent roadmap red-team G-v7.0-roadmap-redteam = approve-with-folds (10 findings, all folded — incl. the VERIFIED F1 merge-premise correction: main=590be32 not v5.0, 6 .planning/*.md conflicts take-branch, code clean, not-ff, commit-first; and the F4 verify-gate/merge split). PROJECT + STATE updated. Now: anvil-autonomous driving phases 39->43. UNCOMMITTED (co-driver drives commits/merges)."
+last_activity: "2026-07-11 — v7.0 DOM-Tier Merge-Gate Hardening MERGED to main (merge commit 9e78832) + pushed to origin. anvil-new-milestone + anvil-autonomous drove phases 39-43 (each build span -> independent qa gate, full suite both legs); INV-09 GREEN; INV-10 2 HIGH exfil vectors mitigated; INV-11 held (pixel byte-identical). Co-driver authorized + I executed the merge recipe (commit 42986f6 + merge --no-ff, 6 .planning/*.md take-branch, code auto-clean) + post-merge verify GREEN both legs + pixel smoke, then pushed. DOM tier now opt-in (--transport dom) on main; ws-binary still the default. Next: next-milestone direction."
 progress:
   total_phases: 5
   completed_phases: 5
@@ -31,11 +31,11 @@ Merge remains gated on the deferred hardening (INV-09/INV-10 + SEC-v6.1-1/2).
 
 ## Current Position
 
-**Milestone: v7.0 DOM-Tier Merge-Gate Hardening** — **COMPLETE (MERGE-READY) 2026-07-11.** All 5 phases
-(39–43) built + INDEPENDENTLY qa-verified (`G-39/40/41/42/43-verify` pass); all 11 requirements MET. The
-branch DOM tier is hardened to merge-quality + graduated to shipped-opt-in; the one remaining act is the
-**co-driver-gated `git merge` to `main`** (`43-MERGE-RECIPE.md`). `ws-binary` stays the default; pixel path
-byte-identical (INV-11 held milestone-wide). Everything UNCOMMITTED (co-driver drives commits/merges).
+**Milestone: v7.0 DOM-Tier Merge-Gate Hardening** — **COMPLETE + MERGED to `main` 2026-07-11** (merge commit
+`9e78832`, pushed to origin). All 5 phases (39–43) built + INDEPENDENTLY qa-verified (`G-39/40/41/42/43-verify`
+pass); all 11 requirements MET. The DOM tier is graduated to `main` as an **opt-in** (`--transport dom`)
+coexisting transport; `ws-binary` stays the default; pixel path byte-identical (INV-11 re-verified on `main`).
+Post-merge both legs GREEN + pixel smoke PASS.
 
 **What shipped (per phase, all qa-verified):**
 - **39** HYBRID-01/02/03 — CDP-divergence NO-GO detector (pierces closed shadow DOM), F2-safe mid-session
@@ -56,28 +56,25 @@ file changed; only the 2 sanctioned safety edits `hijack.go`/`main.go`; pixel sm
 **Independent red-team:** `G-v7.0-roadmap-redteam` = approve-with-folds (10 findings, all folded — F1 merge
 premise corrected+verified, F4 verify/merge split, F2 swap-teardown, F3 CDP-shadow detection, F6 concrete cap).
 
-## ▶ Next Up — v7.0 COMPLETE (MERGE-READY); awaiting the co-driver merge
+## ▶ Next Up — v7.0 MERGED to `main`; awaiting next-milestone direction
 
-**v7.0 is complete + independently verified (UNCOMMITTED).** The autonomous run drove phases 39→43 (each a
-fresh build span → independent qa gate re-running the FULL suite both legs) + the milestone close
-(MILESTONE-AUDIT + MILESTONES). The independent roadmap red-team + the qa spine did real work — the CSP was
-proven load-bearing by an independent clean-room experiment, the F1 merge-premise was corrected + verified,
-and INV-09 was re-derived from a full both-legs re-run. No design forks or blockers required a pause.
+**v7.0 is COMPLETE + MERGED + pushed.** The full autonomous run (phases 39→43, each build span → independent
+qa gate re-running the FULL suite both legs) + the milestone close (MILESTONE-AUDIT + MILESTONES) landed; the
+co-driver authorized the merge and it was executed per `43-MERGE-RECIPE.md`: commit `42986f6` → merge
+`9e78832` (`--no-ff`; 6 `.planning/*.md` take-branch, code auto-clean) → post-merge GREEN both legs + pixel
+smoke → **pushed to origin**. `main` now carries the DOM tier as opt-in (`--transport dom`); `ws-binary`
+stays the default; INV-11 held.
 
-**Awaiting the co-driver (the remaining gated act):**
-1. **Merge to `main`** per `43-MERGE-RECIPE.md`: (a) commit the branch work (v6.1 close + all v7.0; exclude
-   the strays); (b) merge branch→`main` resolving the **6 `.planning/*.md` conflicts take-branch**
-   (MILESTONE-AUDIT/MILESTONES/PROJECT/REQUIREMENTS/ROADMAP/STATE) — CODE auto-resolves clean (main=590be32,
-   not a fast-forward); (c) post-merge: both legs + pixel smoke green on `main`.
-2. **Next milestone direction** after the merge.
+**Awaiting the co-driver:** the **next-milestone direction**. Candidates: a DLP/content-policy milestone
+(S30-1 pastejacking + INV-10 low residuals), v4.1 tile chunked-manifest (O26-B), a v7.0 cleanup pass (the
+F-QA residuals below), or a net-new capability.
 
-**Non-blocking residuals (trivial merge-time cleanup, none affects behavior):** `F-QA-41-1` (CSP-off
-regression-lock), `F-QA-42-1` (DOM-named reap test), `F-QA-43-1` (`dom.go:271` log string "(EXPERIMENTAL
-spike)"), `F-QA-43-2` (stale throwaway comments incl. `web/vendor/rrweb/PROVENANCE.md`) + pre-existing gofmt
-on 2 unchanged test files.
+**Non-blocking residuals (now on `main`, trivial cleanup):** `F-QA-41-1` (CSP-off regression-lock),
+`F-QA-42-1` (DOM-named reap test), `F-QA-43-1` (`dom.go:271` log string "(EXPERIMENTAL spike)"), `F-QA-43-2`
+(stale throwaway comments incl. `web/vendor/rrweb/PROVENANCE.md`) + pre-existing gofmt on 2 unchanged test
+files (`dialogs_test.go`, `clipboard_norm_test.go`).
 
-**Commit note:** everything UNCOMMITTED on the dirty tree; benign strays never committed:
-`ssbp` / `domgate` / `log/` / `rod-cli.yaml` / `rod/` / `.smtc-cache/`.
+**Strays (never committed):** `ssbp` / `domgate` / `log/` / `rod-cli.yaml` / `rod/` / `.smtc-cache/`.
 
 ## Shipped Milestones
 - **v1.0 POC** — SHIPPED 2026-07-05 (phases 1–7).

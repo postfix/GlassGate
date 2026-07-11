@@ -36,7 +36,7 @@ Chromium — the local endpoint only ever sees rendered pixels and sends input.*
 If frames stream, input round-trips correctly, and downloads are quarantined
 server-side (never auto-reaching the client), the POC has proven its point.
 
-## Current Milestone: v7.0 DOM-Tier Merge-Gate Hardening — COMPLETE (MERGE-READY) 2026-07-11
+## Current Milestone: v7.0 DOM-Tier Merge-Gate Hardening — COMPLETE + MERGED to `main` 2026-07-11
 
 **Goal:** Close every prerequisite that gates merging the branch-experimental DOM transport tier into `main`,
 so it graduates to a first-class **opt-in** (`--transport dom`) main-line coexisting transport — lifting the
@@ -65,10 +65,10 @@ approve-with-folds, 10 findings) is folded. Corrected merge ground-truth (F1, ve
 (v6.0 POC close), diverged at `72ac7cb`; code merge auto-clean, 6 `.planning/*.md` conflicts (take-branch),
 not a fast-forward, branch must be committed first. S30-1 stays a separate future DLP milestone.
 
-**Status:** COMPLETE — MERGE-READY (2026-07-11). All 5 phases (39–43) built + INDEPENDENTLY qa-verified
-(`G-39/40/41/42/43-verify` pass); INV-09 GREEN; 2 HIGH exfil vectors mitigated (INV-10); INV-11 held (pixel
-byte-identical). The DOM tier is graduation-ready as opt-in; the `git merge` to `main` is the co-driver's
-remaining gated act (`.planning/phases/43-merge-graduation/43-MERGE-RECIPE.md`). UNCOMMITTED (co-driver drives commits/merges).
+**Status:** COMPLETE + MERGED to `main` (merge commit `9e78832`, pushed to origin) 2026-07-11. All 5 phases
+(39–43) built + INDEPENDENTLY qa-verified (`G-39/40/41/42/43-verify` pass); INV-09 GREEN; 2 HIGH exfil vectors
+mitigated (INV-10); INV-11 held (pixel byte-identical, re-verified on `main`). The DOM tier is now an opt-in
+(`--transport dom`) main-line transport; `ws-binary` stays the default. Post-merge both legs GREEN + pixel smoke PASS.
 
 ## Completed Milestone (branch-experimental): v6.1 DOM Transport — Speed, Robustness & Clipboard — COMPLETE 2026-07-11
 
@@ -256,11 +256,10 @@ merged to `main`. See `MILESTONE-AUDIT.md` + `MILESTONES.md`.
 
 ### Active
 
-**None active — v7.0 DOM-Tier Merge-Gate Hardening COMPLETE (MERGE-READY) 2026-07-11.** All 11 requirements
-(HYBRID-01/02/03, DOS-01/02, FIX-01/02/03, INV-10, INV-09, MERGE-01) MET + independently qa-verified across
-phases 39–43. The DOM tier is hardened + reconciled to shipped-opt-in; INV-09 GREEN, 2 HIGH exfil vectors
-mitigated, INV-11 held. **Awaiting the co-driver:** execute the merge to `main` (`43-MERGE-RECIPE.md`: commit
-branch + resolve 6 `.planning/*.md` take-branch conflicts + merge), then the next-milestone direction.
+**None active — v7.0 DOM-Tier Merge-Gate Hardening COMPLETE + MERGED to `main` 2026-07-11** (merge `9e78832`,
+pushed). All 11 requirements (HYBRID-01/02/03, DOS-01/02, FIX-01/02/03, INV-10, INV-09, MERGE-01) MET +
+independently qa-verified across phases 39–43; the DOM tier graduated to opt-in on `main`; INV-09 GREEN, 2
+HIGH exfil vectors mitigated, INV-11 held. **Awaiting the co-driver:** the next-milestone direction.
 
 ### Out of Scope (POC)
 
@@ -310,8 +309,8 @@ branch + resolve 6 `.planning/*.md` take-branch conflicts + merge), then the nex
 | **v6.1** DOM tier hardened for USABILITY, staying branch-experimental (not merged to `main`) | Co-driver: make the POC-proven DOM tier actually usable (speed / loading UX / clipboard / robustness) before spending the merge-gate hardening; ADDITIVE-ONLY preserved | Planned (v6.1) |
 | **v6.1** Measure-first for every speed claim (a committed DOM UX/perf baseline precedes the speed build) | "Faster/smoother" must be a measured baseline→after result (Phase-8/11/21 discipline), not an assertion | Planned (v6.1) |
 | **v6.1** Merge-gate hardening (INV-09 re-verify, INV-10 security review, HYBRID pixel-fallback) stays deferred debt | Usability wins ship first; the full invariant re-verify + attack-surface review remain the prerequisite before any `main` merge (D6.0-1/D6.0-2) | Deferred (v6.1) |
-| **v7.0** DOM tier GRADUATES to `main` as an opt-in coexisting transport (merge-gate hardening) | Close the deferred merge-gate (HYBRID pixel-fallback, INV-09 re-verify, INV-10 security review, SEC-v6.1-1/2 DoS bounds) so the DOM investment reaches `main`; `ws-binary` stays default, pixel path byte-identical (INV-11) | In progress (v7.0) |
-| **v7.0** Merge is co-driver-gated; DOM fails safe to pixel on any fidelity/mitigation gap (red-team F1/F3/F10) | main=590be32 diverged at 72ac7cb → 6 `.planning/*.md` conflicts take-branch, code clean, commit-first; a silently-broken mirror or unsanitized reconstruction is never served | In progress (v7.0) |
+| **v7.0** DOM tier GRADUATES to `main` as an opt-in coexisting transport (merge-gate hardening) | Close the deferred merge-gate (HYBRID pixel-fallback, INV-09 re-verify, INV-10 security review, SEC-v6.1-1/2 DoS bounds) so the DOM investment reaches `main`; `ws-binary` stays default, pixel path byte-identical (INV-11) | Shipped (v7.0, merged `9e78832`) |
+| **v7.0** Merge is co-driver-gated; DOM fails safe to pixel on any fidelity/mitigation gap (red-team F1/F3/F10) | main=590be32 diverged at 72ac7cb → 6 `.planning/*.md` conflicts take-branch, code clean, commit-first; a silently-broken mirror or unsanitized reconstruction is never served | Shipped (v7.0) |
 
 ## Context
 
@@ -343,4 +342,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-11 — **v7.0 DOM-Tier Merge-Gate Hardening COMPLETE (MERGE-READY)** (all 5 phases 39–43 independently qa-verified; INV-09 GREEN; INV-10 2 HIGH mitigated; INV-11 held; graduated to shipped-opt-in). The `git merge` branch→`main` is the co-driver's remaining gated act (`43-MERGE-RECIPE.md`). UNCOMMITTED. v1.0–v5.0 + v6.0-close docs on `main` (main=590be32); v6.1 + v7.0 on branch `anvil/phase-31-dom-transport-feasibility-gate`.*
+*Last updated: 2026-07-11 — **v7.0 DOM-Tier Merge-Gate Hardening COMPLETE + MERGED to `main`** (merge commit `9e78832`, pushed to origin; all 5 phases 39–43 independently qa-verified; INV-09 GREEN; INV-10 2 HIGH mitigated; INV-11 held; post-merge both legs GREEN + pixel smoke). The DOM tier is now opt-in (`--transport dom`) on `main`; `ws-binary` the default. Awaiting next-milestone direction. v1.0–v7.0 on `main`.*
