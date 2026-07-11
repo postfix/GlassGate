@@ -48,6 +48,7 @@ type Config struct {
 	Downloads   DownloadsConfig   `yaml:"downloads"`
 	Security    SecurityConfig    `yaml:"security"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
+	AssetProxy  AssetProxyConfig  `yaml:"asset_proxy"`
 	UI          UIConfig          `yaml:"ui"`
 	WebRTC      WebRTCConfig      `yaml:"webrtc"`
 	Persistence PersistenceConfig `yaml:"persistence"`
@@ -153,13 +154,51 @@ type StreamingConfig struct {
 	TileRefreshInterval Duration `yaml:"tile_refresh_interval"`
 
 	// DomResnapshotInterval forces a periodic full rrweb re-snapshot every T on
-	// the EXPERIMENTAL Phase-31 "dom" transport (REL-01 self-heal): because the
+	// the "dom" transport (REL-01 self-heal): because the
 	// control mailbox is lossy, a silently-dropped mutation permanently desyncs
 	// the reconstructed mirror, so a full re-snapshot re-syncs the client within
 	// one interval (the tile WIRE-05 self-heal discipline applied to DOM). 0 uses
-	// the producer default (5s). Ignored unless Transport is "dom". THROWAWAY
-	// spike knob — the DOM tier is opt-in and branch-isolated for the gate.
+	// the producer default (5s). Ignored unless Transport is "dom" — the opt-in
+	// DOM transport (shipped v7.0 as a coexisting tier; ws-binary stays default).
 	DomResnapshotInterval Duration `yaml:"dom_resnapshot_interval"`
+
+	// DomDeflate gates payload-only raw-DEFLATE compression of the initial
+	// dom_snapshot on the "dom" transport (LOAD-01, Phase 36):
+	// when true the server advertises caps.domDeflate and — for a client that acks
+	// support — the DOM producer compresses the dom_snapshot PAYLOAD (only, before
+	// SendFrameEnvelope) so the client inflates it via DecompressionStream. It is
+	// payload-only inside the producer: the shared FrameEnvelope + writePump are
+	// NEVER touched, so every pixel path stays byte-for-byte unchanged (INV-11 /
+	// D-v6.1-compress-payload-only). false disables the advertisement (the A/B
+	// baseline + an operator escape hatch). Default true. Ignored unless Transport
+	// is "dom"; an old client that never acks always receives uncompressed.
+	DomDeflate bool `yaml:"dom_deflate"`
+
+	// DomFallbackDwell is the HYBRID-03 (v7.0) hysteresis ENTER-dwell for the
+	// automatic DOM→pixel fallback: how long the server-side NO-GO detector must
+	// observe a NO-GO content class (canvas/WebGL, <video>, a viewport-dominating
+	// cross-origin iframe, or a serializer-blind closed shadow subtree) CONTINUOUSLY
+	// before the session swaps to the pixel transport. It is the boolean content-gate
+	// dwell — deliberately SEPARATE from the video_mode_* (fps,area) dwells (red-team
+	// F8): overloading those would couple a motion-typed, unconditionally-validated
+	// knob to a content-class signal. The dwell + latch mean a borderline page never
+	// flaps; NO-GO content is sticky (a <canvas> does not leave the page) so revert is
+	// nav-only. Default 1.5s. Ignored unless Transport is "dom". Validated at Load
+	// (> 0), same fail-loud discipline.
+	DomFallbackDwell Duration `yaml:"dom_fallback_dwell"`
+
+	// DomResnapshotBurst is the DOS-02 (SEC-v6.1-2) per-connection token-bucket
+	// capacity for the client-driven dom_resnapshot -> dom.Resync recovery path on
+	// the "dom" transport: the max Resync invocations a burst may drive
+	// before the NON-BLOCKING limiter starts DROPPING (never sleeping/blocking) the
+	// readLoop, which also serves select_transport/input/resize/webrtc-signaling (a
+	// blocking limiter would stall all control+input under a resnapshot flood = a
+	// self-inflicted DoS, red-team F7). Tokens refill one per DomResnapshotInterval
+	// (or the 5s producer default). The legit REL-05 bounded/debounced drift
+	// recovery (<=4 requests / 30s) stays well under the default 8, so a real client
+	// is never limited; an adversarial flood is bounded to ~burst + elapsed/refill.
+	// Default 8. Ignored unless Transport is "dom". Validated at Load (>= 1).
+	DomResnapshotBurst int `yaml:"dom_resnapshot_burst"`
 
 	// --- Adaptive video-mode switch (ADAPT-01, Phase 24) ------------------------
 	// When Transport is "tile" AND WebRTC is enabled, a per-session detector hands
@@ -211,6 +250,21 @@ type SecurityConfig struct {
 // path is untouched.
 type MetricsConfig struct {
 	Enabled bool `yaml:"enabled"`
+}
+
+// AssetProxyConfig tunes the DOM-transport subresource proxy (/proxy) server-side
+// performance optimizations (ASSET-04). CacheEnabled gates BOTH the process-wide
+// LRU asset cache AND the per-origin cookie-header amortization — the two
+// ASSET-04 levers perf/domgate measures baseline->after. Default ON (an always-on
+// sane default for the DOM /proxy path). The ASSET-03 security hardening (shared
+// keep-alive client, per-hop redirect SSRF re-check, sniff-and-restrict empty
+// Content-Type) is UNCONDITIONAL and is NOT gated by this flag. CacheMaxBytes is
+// the LRU byte cap (default 64 MiB); a single subresource is at most
+// proxyMaxBytes (1 MiB), so the cap bounds total cached-asset memory. Inert on
+// every pixel transport (/proxy is DOM-transport-only).
+type AssetProxyConfig struct {
+	CacheEnabled  bool  `yaml:"cache_enabled"`
+	CacheMaxBytes int64 `yaml:"cache_max_bytes"`
 }
 
 // ClipboardConfig toggles the transparent clipboard bridge (v5.0, CLIP-03).
@@ -318,11 +372,21 @@ func Defaults() Config {
 			// whichever comes first, so a dropped frame's staleness self-heals
 			// within ~2s at 15fps. 2s mirrors the WebRTC keyframe interval.
 			TileRefreshFrames:   60,
-			TileRefreshInterval:   Duration(2 * time.Second),
-			// EXPERIMENTAL Phase-31 DOM transport (--transport dom): periodic full
+			TileRefreshInterval: Duration(2 * time.Second),
+			// DOM transport (--transport dom, opt-in): periodic full
 			// rrweb re-snapshot cadence for REL-01 self-heal. Inert on every pixel
 			// transport.
 			DomResnapshotInterval: Duration(5 * time.Second),
+			// LOAD-01 (Phase 36): payload-only dom_snapshot raw-DEFLATE compression
+			// on the dom transport, default ON. Inert on every pixel transport.
+			DomDeflate: true,
+			// HYBRID-03 (v7.0): the DOM→pixel automatic-fallback hysteresis dwell
+			// (own knob, NOT the video_mode_* dwells). Inert on every pixel transport.
+			DomFallbackDwell: Duration(1500 * time.Millisecond),
+			// DOS-02 (v7.0): per-connection token-bucket capacity for the
+			// dom_resnapshot recovery path (refill 1 per DomResnapshotInterval).
+			// Inert on every pixel transport.
+			DomResnapshotBurst: 8,
 			// Adaptive video-mode switch (ADAPT-01): hysteresis thresholds + dwell.
 			// Enter on sustained near-cap FPS AND large changed-area; exit once
 			// motion settles. Defaults tuned for the 15fps cap + Phase-21 regimes.
@@ -343,6 +407,10 @@ func Defaults() Config {
 		},
 		Metrics: MetricsConfig{
 			Enabled: false,
+		},
+		AssetProxy: AssetProxyConfig{
+			CacheEnabled:  true,
+			CacheMaxBytes: 64 << 20, // 64 MiB LRU byte cap for the DOM /proxy asset cache
 		},
 		UI: UIConfig{
 			ShowConnectionIndicator: true,
@@ -402,7 +470,7 @@ func Load(args []string) (Config, error) {
 	allowPrivate := fs.Bool("allow-private-targets", false, "allow navigation to private/loopback IP ranges")
 	noSandbox := fs.Bool("no-sandbox", false, "disable the Chromium sandbox (dev only; reduces isolation)")
 	metricsEnabled := fs.Bool("metrics", false, "enable per-session performance metrics (/debug/metrics endpoint + session-end summary log)")
-	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", "ws-base64", "tile", or "dom" (dom = EXPERIMENTAL Phase-31 DOM-transport spike)`)
+	transport := fs.String("transport", "", `screencast transport mode: "auto", "ws-binary", "ws-base64", "tile", or "dom" (dom = opt-in DOM transport, graduated v7.0; auto-falls back to pixels on rich-media/closed-shadow content; known gaps: docs/ARCHITECTURE.md "DOM Transport")`)
 	codecFlag := fs.String("codec", "", `frame codec: "jpeg" or "webp" (webp requires a cgo build)`)
 	quality := fs.Int("quality", 0, "encoder quality 1..100 (drives both CDP JPEG and WebP)")
 	maxFPS := fs.Int("max-fps", 0, "max delivered frames per second (0 = no cap)")
@@ -562,6 +630,21 @@ func Load(args []string) (Config, error) {
 	}
 	if cfg.Streaming.VideoModeExitDwell <= 0 {
 		return Config{}, fmt.Errorf("invalid streaming.video_mode_exit_dwell %s: want > 0", time.Duration(cfg.Streaming.VideoModeExitDwell))
+	}
+
+	// Validate the HYBRID-03 DOM→pixel fallback dwell, same fail-loud discipline.
+	// Inert unless Transport is "dom", but a nonsensical (<=0) dwell would disable
+	// the anti-flap latch, so it is an operator error.
+	if cfg.Streaming.DomFallbackDwell <= 0 {
+		return Config{}, fmt.Errorf("invalid streaming.dom_fallback_dwell %s: want > 0", time.Duration(cfg.Streaming.DomFallbackDwell))
+	}
+
+	// Validate the DOS-02 dom_resnapshot burst, same fail-loud discipline. Inert
+	// unless Transport is "dom", but a nonsensical (< 1) burst would drop EVERY
+	// client-driven drift recovery (breaking REL-05 self-heal), so it is an
+	// operator error.
+	if cfg.Streaming.DomResnapshotBurst < 1 {
+		return Config{}, fmt.Errorf("invalid streaming.dom_resnapshot_burst %d: want >= 1", cfg.Streaming.DomResnapshotBurst)
 	}
 
 	// Validate the frame codec after all overlays, same fail-loud discipline as

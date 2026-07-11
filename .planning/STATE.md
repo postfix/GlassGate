@@ -1,15 +1,15 @@
 ---
 gsd_state_version: 1.0
 status: active
-stopped_at: "CHECKPOINT 2026-07-10 — v6.1 Phase 35 (Asset Proxy Speed, ASSET-03/04/05) CONTEXT GATHERED (anvil-discuss-phase 35) + COMMITTED this session (co-driver-directed). Interactive discuss resolved 5 gray areas (all to recommended defaults): D-35-2 GLOBAL LRU asset cache keyed URL+hash(exact Cookie header) — public/no-cookie assets share one key (cross-session warm-cache win, baseline §6), cookie-bearing key per exact set (no cross-user leak), bypass on Set-Cookie/private|no-store/Vary, ETag revalidation, LRU byte-cap; D-35-3 no/empty Content-Type = sniff-and-restrict (DetectContentType→allowed passive type or 415, replaces today's relay-empty-CT); D-35-4 per-origin cookie cache TTL ~2-3s invalidate on nav/seen-Set-Cookie (amortize per-asset page.Cookies() CDP round-trip); D-35-5/G-35-asset05-fork SW-vs-rewrite REJECT for v6.1 (widens control-plane surface→deferred INV-10), optimize in-place rewrite; D-35-6 deterministic cookie-bearing local fixture proves no-leak/freshness. Also D-35-1 shared keep-alive client + per-hop CheckRedirect SSRF re-check (closes redirect gap, discharges O-v6.1-ssrf-per-hop) — pooling win ALREADY banked (baseline §3), value=SSRF closure; D-35-7 perf/domgate cross-session warm-cache probe + cookie-CDP-call counter. Records ledger-clean. phase_type=implementation, hard_bar/security_relevant/design_fork=true. Phase 34 was ALREADY committed 1107fa6 (prior STATE 'uncommitted' note was stale — corrected). NEXT (co-driver-gated): anvil-plan-phase 35."
-last_updated: "2026-07-10T21:15:00.000Z"
-last_activity: "2026-07-10 — anvil-discuss-phase 35: 35-CONTEXT.md + 35-DISCUSSION-LOG.md authored (5 gray areas, records ledger-clean) + committed this session; confirmed Phase 34 already committed 1107fa6."
+stopped_at: "CHECKPOINT 2026-07-11 — v6.1 CLOSED (branch-experimental). All five phases (34 baseline + 35-38 build) built AND independently qa-verified (G-34/35/36/37/38 all pass); each phase engineer-built then handed to a fresh-context qa gate that re-ran the FULL suite on BOTH legs. The milestone CLOSE is authored: 38-SECURITY-REVIEW.md (G-v6.1-security = tech_debt, no CRITICAL/HIGH — core posture holds; 2 MEDIUM new-surface DoS levers SEC-v6.1-1/2 tracked as merge-gate debt), docs/ARCHITECTURE.md + .planning/codebase/MAP.md refreshed, MILESTONE-AUDIT.md (verdict complete) + MILESTONES.md v6.1 entry + ROADMAP all-[x]. ADDITIVE-ONLY held milestone-wide (zero pixel-path production file touched; pixel smoke + both legs green throughout); DOM tier stays on branch anvil/phase-31-dom-transport-feasibility-gate, NOT merged to main. EVERYTHING UNCOMMITTED (co-driver drives commits). NEXT (co-driver-gated): (1) commit the v6.1 branch work; (2) decide the next milestone (or merge-gate hardening: INV-09/INV-10 + SEC-v6.1-1/2). NOTE: .smtc-cache/ is a new benign stray (SMTC daemon cache) — never commit."
+last_updated: "2026-07-11T01:15:00.000Z"
+last_activity: "2026-07-11 — v7.0 DOM-Tier Merge-Gate Hardening STARTED (SUPERSEDES the v6.1-close stopped_at checkpoint above). anvil-new-milestone: co-driver locked DOM merge-gate hardening / v7.0 (merge-to-main) / proceed-on-dirty-tree / Approve-and-run. Requirements (11) + ROADMAP (phases 39-43) authored in-band; independent roadmap red-team G-v7.0-roadmap-redteam = approve-with-folds (10 findings, all folded — incl. the VERIFIED F1 merge-premise correction: main=590be32 not v5.0, 6 .planning/*.md conflicts take-branch, code clean, not-ff, commit-first; and the F4 verify-gate/merge split). PROJECT + STATE updated. Now: anvil-autonomous driving phases 39->43. UNCOMMITTED (co-driver drives commits/merges)."
 progress:
   total_phases: 5
-  completed_phases: 1
-  total_plans: 1
-  completed_plans: 1
-  percent: 20
+  completed_phases: 5
+  total_plans: 5
+  completed_plans: 5
+  percent: 100
 ---
 
 # Project State
@@ -20,61 +20,64 @@ See: .planning/PROJECT.md (updated 2026-07-09)
 
 **Core value:** A user browses a JS-heavy site through the thin client while the target site's code,
 storage, and downloads stay entirely inside server-side Chromium — the local endpoint only sees rendered
-pixels and sends input. **(v6.0 POC explores an ALTERNATIVE local surface — a reconstructed inert DOM
-instead of pixels — additive + experimental; it does NOT replace the pixel path.)**
-**Current focus:** **v6.1 Phase 34 COMPLETE** (DOM-Transport UX/Perf Baseline, MEAS-03; architect-verified
-`passed`, committed-ready + uncommitted). Next is the speed build — Phase 35 (Asset Proxy Speed) then Phase 36
-(Loading UX), each scored against the just-committed baseline. The DOM tier stays branch-only, ADDITIVE-ONLY.
+pixels and sends input. **(The v6.0/v6.1 DOM tier explores an ALTERNATIVE local surface — a reconstructed
+inert DOM instead of pixels — additive + experimental, branch-only; it does NOT replace the pixel path.)**
+**Current focus:** **v6.1 CLOSED (branch-experimental) — awaiting co-driver commit + next-milestone
+direction.** All five phases built + independently qa-verified; the close (security review + docs refresh +
+MILESTONE-AUDIT + MILESTONES) is authored and UNCOMMITTED. The branch DOM tier is now usable for its
+GO/HYBRID classes (fast/safe assets, compressed snapshots + smooth first-paint, bidirectional clipboard,
+regression-locked robustness). ADDITIVE-ONLY held; pixel path byte-identical (INV-11); NOT merged to `main`.
+Merge remains gated on the deferred hardening (INV-09/INV-10 + SEC-v6.1-1/2).
 
 ## Current Position
 
-**Milestone: v6.1 DOM Transport — Speed, Robustness & Clipboard** — DEFINED, **pending co-driver roadmap
-approval**. Making the v6.0 branch-only DOM tier usable for its GO/HYBRID classes: fast subresource loading,
-smooth progressive DOM loading/first-paint, working bidirectional clipboard in DOM mode, robust streaming.
-Grounded in observed pain running the real `ssbp --transport dom` binary + a code re-read (`/proxy` opens a
-fresh client per asset + a per-asset cookie CDP round-trip + no cache; heavy uncompressed initial snapshot;
-clipboard suppressed + unwired in `dom-client.js`).
+**Milestone: v7.0 DOM-Tier Merge-Gate Hardening** — **COMPLETE (MERGE-READY) 2026-07-11.** All 5 phases
+(39–43) built + INDEPENDENTLY qa-verified (`G-39/40/41/42/43-verify` pass); all 11 requirements MET. The
+branch DOM tier is hardened to merge-quality + graduated to shipped-opt-in; the one remaining act is the
+**co-driver-gated `git merge` to `main`** (`43-MERGE-RECIPE.md`). `ws-binary` stays the default; pixel path
+byte-identical (INV-11 held milestone-wide). Everything UNCOMMITTED (co-driver drives commits/merges).
 
-**Authored this session:** `REQUIREMENTS.md` (14 reqs — MEAS-03, ASSET-03/04/05, LOAD-01/02/03, CLIP-05/06/07,
-REL-03/04/05, INV-11; 100% mapped to phases 34–38) + `ROADMAP.md` (phases 34–38, Phase Details + Progress
-table). An independent roadmap red-team (`G-v6.1-roadmap-redteam`, approve-with-folds, 11 findings) is folded:
-programmatic clipboard selection (overlay/`inert`/suppress block native), paste-in needs `--isolation process`,
-per-hop redirect SSRF re-check, cookie-scoped cache-leak guard, loopback-valid metrics, payload-only
-compression, Service-Worker pre-registered REJECT, local-fixture regression.
+**What shipped (per phase, all qa-verified):**
+- **39** HYBRID-01/02/03 — CDP-divergence NO-GO detector (pierces closed shadow DOM), F2-safe mid-session
+  DOM→pixel swap, signal-agnostic hysteresis; 0 false-pos/0 false-neg (`G-39-verify`).
+- **40** DOS-01/02 + FIX-01/02/03 — 8 MiB decompression cap (over-cap→pixel), non-blocking `dom_resnapshot`
+  limiter, `CloseAll` on exit, IME UAT, SW `/proxy` REJECT (`G-40-verify`).
+- **41** INV-10 — independent reconstruction review; 2 HIGH exfil vectors MITIGATED (load-bearing DOM CSP +
+  producer sanitization, clientHits 1→0); F-39 fixed; no unmitigated HIGH/CRITICAL (`G-41-verify`).
+- **42** INV-09 — full v1–v6 invariant suite re-verified with the DOM tier present, both legs; six-trigger
+  leak matrix clean; SPEC §20 no regression (`G-42-verify`; **INV-09 GREEN**).
+- **43** MERGE-01 — package framing reconciled to shipped-opt-in; docs/flag updated; merge recipe
+  git-reconfirmed (6 `.planning/*.md` take-branch + code clean + not-ff) (`G-43-verify`).
 
-**Scope (locked):** UX-focused, ADDITIVE-ONLY, branch-experimental — NOT merged to `main`; the v6.0 merge-gate
-hardening (INV-09/INV-10/HYBRID) stays deferred debt (D6.0-1/D6.0-2). All planning artifacts uncommitted
-(co-driver drives commits). The v6.0 DOM tier remains on branch `anvil/phase-31-dom-transport-feasibility-gate`.
+**Verdict:** COMPLETE — MERGE-READY (`MILESTONE-AUDIT.md`, verdict `complete_merge_ready`). Security: no
+unmitigated HIGH/CRITICAL (INV-10 done; SEC-v6.1-1/2 closed by DOS-01/02). INV-11 held (no pixel-transport
+file changed; only the 2 sanctioned safety edits `hijack.go`/`main.go`; pixel smoke PASS both legs).
 
-## ▶ Next Up — Phase 35 CONTEXT gathered → plan Phase 35
+**Independent red-team:** `G-v7.0-roadmap-redteam` = approve-with-folds (10 findings, all folded — F1 merge
+premise corrected+verified, F4 verify/merge split, F2 swap-teardown, F3 CDP-shadow detection, F6 concrete cap).
 
-**Phase 35 (Asset Proxy Speed, ASSET-03/04/05) CONTEXT GATHERED** (`anvil-discuss-phase 35`, interactive).
-Deliverables on disk (UNCOMMITTED): `phases/35-asset-proxy-speed/35-CONTEXT.md` + `35-DISCUSSION-LOG.md`
-(records ledger-clean; `design_fork:true` witnessed by `G-35-asset05-fork`).
+## ▶ Next Up — v7.0 COMPLETE (MERGE-READY); awaiting the co-driver merge
 
-**Decisions locked (all to recommended defaults):**
-- **D-35-1** shared keep-alive `http.Client` on `*Server` + `CheckRedirect` re-applying scheme + `HostIsBlocked`
-  per hop (closes the redirect-SSRF gap, discharges `O-v6.1-ssrf-per-hop`). Pooling win ALREADY banked
-  (baseline §3 — nil-Transport shares `DefaultTransport` pool) → value = SSRF closure + no per-request alloc.
-- **D-35-2** GLOBAL LRU asset cache on `*Server`, key = URL + hash(exact Cookie header): public/no-cookie
-  assets share one key (cross-session warm-cache win, baseline §6), cookie-bearing key per exact set (no
-  cross-user leak); bypass on `Set-Cookie`/`Cache-Control private|no-store`/`Vary`; ETag revalidation; LRU byte-cap.
-- **D-35-3** empty upstream Content-Type = **sniff-and-restrict** (`DetectContentType` on ≤512 B prefix →
-  allowed passive image/font type or 415) — replaces today's relay-empty-CT.
-- **D-35-4** per-origin cookie-header cache TTL ~2-3 s, invalidate on nav + seen `Set-Cookie` (amortize the
-  per-asset `page.Cookies()` CDP round-trip).
-- **D-35-5 / G-35-asset05-fork** ASSET-05 SW-vs-rewrite = **REJECT for v6.1** (control-plane-origin SW widens
-  client surface → deferred INV-10); optimize the in-place URL rewrite.
-- **D-35-6** cookie correctness proven vs a **deterministic cookie-bearing local fixture** (no-leak/bypass/freshness).
-- **D-35-7** `perf/domgate` gains a cross-session warm-cache probe + a cookie-CDP-call counter; scored
-  baseline→after on deterministic loopback-valid counts (NOT latency).
+**v7.0 is complete + independently verified (UNCOMMITTED).** The autonomous run drove phases 39→43 (each a
+fresh build span → independent qa gate re-running the FULL suite both legs) + the milestone close
+(MILESTONE-AUDIT + MILESTONES). The independent roadmap red-team + the qa spine did real work — the CSP was
+proven load-bearing by an independent clean-room experiment, the F1 merge-premise was corrected + verified,
+and INV-09 was re-derived from a full both-legs re-run. No design forks or blockers required a pause.
 
-**Committed this session (co-driver-directed):** Phase 35 CONTEXT (`35-CONTEXT.md` + `35-DISCUSSION-LOG.md`)
-plus this STATE update. Phase 34 was found **already committed** at `1107fa6` (the prior "uncommitted" note
-was stale — corrected). **NEXT (co-driver-gated):** `anvil-plan-phase 35`.
+**Awaiting the co-driver (the remaining gated act):**
+1. **Merge to `main`** per `43-MERGE-RECIPE.md`: (a) commit the branch work (v6.1 close + all v7.0; exclude
+   the strays); (b) merge branch→`main` resolving the **6 `.planning/*.md` conflicts take-branch**
+   (MILESTONE-AUDIT/MILESTONES/PROJECT/REQUIREMENTS/ROADMAP/STATE) — CODE auto-resolves clean (main=590be32,
+   not a fast-forward); (c) post-merge: both legs + pixel smoke green on `main`.
+2. **Next milestone direction** after the merge.
 
-**Ordering (O-v6.1-baseline-gate — DISCHARGED):** baseline landed; Phases 35/36 score baseline→after.
-Phase 37 (clipboard) independent of 35/36; Phase 38 (robustness + ADDITIVE-ONLY re-verify) closes, soft dep on 37.
+**Non-blocking residuals (trivial merge-time cleanup, none affects behavior):** `F-QA-41-1` (CSP-off
+regression-lock), `F-QA-42-1` (DOM-named reap test), `F-QA-43-1` (`dom.go:271` log string "(EXPERIMENTAL
+spike)"), `F-QA-43-2` (stale throwaway comments incl. `web/vendor/rrweb/PROVENANCE.md`) + pre-existing gofmt
+on 2 unchanged test files.
+
+**Commit note:** everything UNCOMMITTED on the dirty tree; benign strays never committed:
+`ssbp` / `domgate` / `log/` / `rod-cli.yaml` / `rod/` / `.smtc-cache/`.
 
 ## Shipped Milestones
 - **v1.0 POC** — SHIPPED 2026-07-05 (phases 1–7).
@@ -86,12 +89,27 @@ Phase 37 (clipboard) independent of 35/36; Phase 38 (robustness + ADDITIVE-ONLY 
   residual (S30-1 pastejacking → future DLP milestone). See `MILESTONE-AUDIT.md`.
 - **v6.0 Semantic DOM Transport (Feasibility POC)** — CONCLUDED AS POC 2026-07-10 (phases 31–32 built +
   committed on branch `698163f`; Phase 33 deferred as accepted debt D6.0-1/D6.0-2). Gate verdict HYBRID-ONLY;
-  DOM tier branch-only, NOT merged to `main`. See `MILESTONE-AUDIT.md`.
+  DOM tier branch-only, NOT merged to `main`.
+- **v6.1 DOM Transport — Speed, Robustness & Clipboard** — COMPLETE (branch-experimental) 2026-07-11 (phases
+  34–38, all qa-verified; verdict `complete`). DOM tier usable for GO/HYBRID; ADDITIVE-ONLY, NOT merged to
+  `main`. Security `tech_debt` (2 MEDIUM DoS levers SEC-v6.1-1/2 → merge-gate). UNCOMMITTED (co-driver commits).
+  See `MILESTONE-AUDIT.md`.
 
 ## Tracked debts / carry-forward (non-blocking)
 - **O26-B (v4.1 tracked debt).** Worst-case full-frame tile envelope Payload breaches the 1 MiB
   `SetReadLimit` at ≥2560×1440; shipping browser sets no read limit → no desync. Fix v4.1: chunked manifest.
   Details: `26-SECURITY-REVIEW.md`, `MILESTONE-AUDIT.md`.
+- **v6.1 security tech_debt — DOM-tier merge-gate (`38-SECURITY-REVIEW.md`, `G-v6.1-security`).**
+  **SEC-v6.1-1 (MEDIUM):** LOAD-01 decompression amplification — client `inflateRaw` (`web/dom-client.js`) +
+  server snapshot (`internal/dom/dom.go`) are both size-unbounded; a hostile compressible target DOM can
+  amplify a few-MB wire payload into a hundreds-MB client heap. **SEC-v6.1-2 (MEDIUM):** `dom_resnapshot`
+  runs `dom.Resync` inline in the readLoop (`internal/server/websocket.go`) with NO server-side rate-limit
+  (only the untrusted client debounces) — DOM analog of the §22 PLI-flood family. Both bounded to the
+  attacker's own session, must-fix-**before-merge**. Plus SEC-v6.1-3 (low, accepted: public-asset cross-
+  session cache share = native CDN-equivalent), SEC-v6.1-4/5 (info: text/css+svg = deferred INV-10; `/proxy`
+  DNS-rebind TOCTOU = §22; unchanged by v6.1).
+- **v6.1 Phase-36 residuals (info, non-blocking → DOM-hardening milestone).** F-QA-36-1: (a) client-JS async-ordering + reveal-on-blank logic covered only E2E (no JS unit harness); (b) *theoretical* snapshot-vs-snapshot ordering across two concurrent in-flight `DecompressionStream` inflates has no seq guard in `applyDecodedSnapshot` — NOT reachable under real snapshot cadence (≫ sub-ms inflate) + REL-01 drift oracle self-heals → tracked, not fixed (avoids an unfalsifiable guard on unreachable JS). F-QA-36-2: no `36-PLAN.md` (CONTEXT D-36-1..5 = plan-of-record). See `36-VERIFICATION.md`.
+- **v6.1 Phase-37/38 residuals (info, non-blocking → DOM-hardening milestone).** F-QA-38-1: REL-05 drift rolling-window CAP path (≤4/30s) lacks automated coverage — only the debounce path is exercised (a synchronous burst coalesces to 1 request); the debounce (the storm-preventing property) IS locked + the cap is unit-obvious defense-in-depth; a cheap pure-JS spaced-timestamp unit test would close it (blocked on the absent JS unit harness). F-QA-38-2: pre-existing gofmt drift in two committed, v6.1-untouched files (`internal/browser/dialogs_test.go`, `internal/session/clipboard_norm_test.go`) — same class as D32-3; left per the no-unrelated-churn convention. See `38-VERIFICATION.md`.
 - **S30-1 pastejacking residual (v5.0, accepted → future DLP milestone).** A malicious isolated page can put
   text on the local clipboard on copy. Native-equivalent, text/plain-only, CLIP-02-capped, logged. Mitigation
   home: the deferred DLP/content-policy milestone.
@@ -101,7 +119,8 @@ Phase 37 (clipboard) independent of 35/36; Phase 38 (robustness + ADDITIVE-ONLY 
   milestone security review (INV-10; surface enumerated in `31-SUMMARY.md`). D6.0-3: client IME composition-
   forward browser UAT (code-verified). D6.0-4: `cmd/ssbp/main.go` doesn't close live sessions on exit
   (orphans browsers under non-default `--isolation process`; one-line fix). D6.0-5: Service-Worker `/proxy`
-  interception design option. **Prerequisite before the DOM tier could merge to `main`.** See `MILESTONE-AUDIT.md`.
+  interception design option. **Prerequisite before the DOM tier could merge to `main`** (now joined by
+  SEC-v6.1-1/2). See `MILESTONE-AUDIT.md`.
 - **anvil-cc derivation residual (co-driver directive: don't reconcile).** The anvil-cc STATE derivation is
   scoped/skewed for this project (excludes archived v1.0; reads stale ROADMAP phase markers) — e.g. it still
   reports v5.0 `verifying` though v5.0 is CLOSED + committed. Trust the authored artifacts (STATE/PROJECT/
@@ -113,37 +132,46 @@ Phase 37 (clipboard) independent of 35/36; Phase 38 (robustness + ADDITIVE-ONLY 
 ## Test / build conventions (so a fresh phase-runner doesn't rediscover)
 - `go test -race -p 1 ./...` on BOTH the cgo and `CGO_ENABLED=0` legs (serialize `-p 1` — a busy machine OOMs
   with many parallel browser tests). `-race` needs cgo; the nocgo leg runs without it.
+- **NEVER run parallel browser tests / multiple `domgate` runs / many `--transport dom` sessions at once** —
+  each spawns Chromium; run browser work SERIALLY, then `pkill -9 -f chromium` + confirm `pgrep -fc chromium`==0.
 - Toolchain: Go 1.26, go-rod v0.116.2, cgo (cc/gcc/pkg-config), libwebp 1.5.0, libvpx 1.15.0,
   pion/webrtc/v4. Chromium at `/usr/bin/chromium` (v149, `--headless=new`). `requireChromium(t, cfg)`
   skip-guards browser tests. `xclip`/`xsel`/`Xvfb` present; `wl-copy` ABSENT.
 - Servers bind EPHEMERAL loopback ports, NEVER `:8080` (occupied). Client on localhost = secure context. The
-  tracked `ssbp` binary is always git-dirty (benign, never commit); `log/` + `rod-cli.yaml` + `rod/` are
-  unrelated untracked files — never commit them.
-- Transport/streaming seams (relevant to v6.0): the v2 Phase-9 `stream.Sink` interface + the v4 `caps`
-  negotiation are where a new transport tier plugs in; `internal/server/websocket.go` (single-writer pump,
-  `controlMessage`/`readLoop`/`writePump`), `internal/session` (`Session.Input`/`Send`), `internal/input`
-  (CDP `proto.Input*`), `web/client.js` (`send()`, `ws.onmessage` switch, keydown forwarding), and the
-  screencast producer (`internal/session`) that currently hands each JPEG frame to the active Sink.
-  Injected-JS mechanism precedent: `Page.addScriptToEvaluateOnNewDocument` + go-rod `page.Expose` (used by the
-  v5.0 clipboard copy hook — the same mechanism rrweb-record would use). Invariants in `docs/ARCHITECTURE.md`.
-- **v6.0 rule: ADDITIVE-ONLY.** A DOM tier is added alongside the pixel Sinks; the pixel path stays default +
-  unchanged until the feasibility gate proves the DOM approach.
+  tracked `ssbp` binary is always git-dirty (benign, never commit); `log/` + `rod-cli.yaml` + `rod/` +
+  **`.smtc-cache/`** (SMTC daemon cache) are unrelated untracked files — never commit them.
+- Transport/streaming seams: the v2 Phase-9 `stream.Sink` interface + the v4 `caps` negotiation are where a
+  transport tier plugs in; `internal/server/websocket.go` (single-writer pump, `controlMessage`/`readLoop`/
+  `writePump`; the DOM `caps.Dom`/`caps.DomDeflate` + `case "dom"`/`dom_resnapshot` forks), `internal/session`
+  (`Session.Input`/`Send`/`SendFrameEnvelope`), `internal/input` (CDP `proto.Input*`), `web/client.js` +
+  `web/dom-client.js`. The v6.1 DOM tier lives in `internal/dom/` + the `/proxy` egress files
+  (`internal/server/{proxy,proxy_client,asset_cache,proxy_cookies,proxy_metrics}.go`) + `perf/domgate/`.
+  Injected-JS mechanism: `Page.addScriptToEvaluateOnNewDocument` + go-rod `page.Expose`. Invariants +
+  the Experimental DOM Transport narrative in `docs/ARCHITECTURE.md`; the navigational map in
+  `.planning/codebase/MAP.md`.
+- **v6.0/v6.1 rule: ADDITIVE-ONLY.** The DOM tier is added alongside the pixel Sinks; the pixel path stays the
+  unchanged default; the DOM tier is branch-only and NOT merged to `main` until the merge-gate hardening lands.
 
 ## Session Continuity
-Session 2026-07-09 (this run): ran anvil-new-milestone for v6.0. First committed the v5.0 ship (`2d4138f`,
-62 files, excluding benign strays ssbp/log/rod-cli.yaml/rod/). Co-driver chose a **DOM-streaming feasibility
-POC** (serialize the server-rendered DOM → inert semantic HTML/CSS → stream mutations → thin-client rebuild)
-as an alternative to pixel streaming, to test whether heavy interactive SPAs can be reconstructed
-transparently. Confirmed framing: rrweb-anchored; **ADDITIVE-ONLY** (co-driver interjection: do not remove/
-regress the proven pixel path until the new approach works); **fidelity-first, isolation-hardening deferred**.
-Grounded the landscape (rrweb serialize/rebuild/mutation-stream; RBI DOM-reconstruction vs pixel-pushing).
-Updated PROJECT.md. NEXT: research-first → REQUIREMENTS → ROADMAP.
+Session 2026-07-09: ran anvil-new-milestone for v6.0. Committed the v5.0 ship (`2d4138f`). Co-driver chose a
+**DOM-streaming feasibility POC** (serialize server-rendered DOM → inert HTML/CSS → stream mutations →
+thin-client rebuild). Framing: rrweb-anchored, ADDITIVE-ONLY, fidelity-first / isolation-hardening deferred.
 
-Session 2026-07-10 (close + kickoff): grounded state (Phase 32 was already COMMITTED `698163f`, correcting
-the stale "uncommitted" note); surfaced that v6.0 was still open (Phase 33 unbuilt) when anvil-new-milestone
-was invoked. Co-driver chose **close v6.0 early as a feasibility POC** (record deferred Phase 33 as accepted
-debt). Authored the abbreviated close: MILESTONE-AUDIT (verdict concluded_as_poc, HYBRID-ONLY), MILESTONES
-v6.0 entry, ROADMAP (31/32 done, 33 deferred), PROJECT (concluded-milestone record + Validated + Active
-cleared), REQUIREMENTS disposition banner + resolved obligation/assumption, docs/ARCHITECTURE Experimental
-DOM Transport section. Re-grounded in code: both build legs compile; DOM tier present + additive + main-
-untouched. NEXT: gather the new milestone goal from the co-driver → REQUIREMENTS → ROADMAP.
+Session 2026-07-10 (v6.0 close + v6.1 kickoff): closed v6.0 early as a feasibility POC (HYBRID-ONLY; Phase 33
+deferred as D6.0-1/D6.0-2). Then kicked off v6.1 (Speed, Robustness & Clipboard): REQUIREMENTS (14 reqs) +
+ROADMAP (phases 34–38) + folded roadmap red-team. Phase 34 baseline built + committed (`1107fa6`); Phase 35
+CONTEXT gathered + committed (`354f089`).
+
+Session 2026-07-10/11 (anvil-autonomous — v6.1 phases 35–38 + close): the architect ran the autonomous driver
+loop — per phase, an engineer build span (spawned fresh, context-isolated) then an INDEPENDENT fresh-context
+qa gate that re-ran the FULL suite on BOTH build legs and adversarially re-derived the verdict from code.
+All four build phases passed (`G-35/36/37/38-verify`). The qa spine caught three real bugs the build would
+otherwise have shipped — F-35 (asset-cache revalidate `-race` data race), F-37 (DOM caps rung returned early
+→ silently-dead DOM paste-in), F-38 (drift-recovery early-debounce dead path); the two correctness defects
+(F-35, F-37) were driver-routed gap-closures with defending tests, the theoretical/low-value gaps (F-QA-36-1,
+F-QA-38-1) consciously tracked not gold-plated. Measurement stayed loopback-valid + honest (qa mutation-proved
+the REL-03 lock non-vacuous; sign-flip-proved the LOAD-03 loopback first-paint delta is noise). Milestone
+close (co-driver said "run the full close"): independent security review (`tech_debt`, no CRITICAL/HIGH; 2
+MEDIUM DoS levers → merge-gate), docs/ARCHITECTURE.md + MAP.md refresh, MILESTONE-AUDIT (verdict `complete`) +
+MILESTONES v6.1 entry + ROADMAP all-[x]. Everything UNCOMMITTED. NEXT: co-driver commit + next-milestone
+direction (new milestone, or the DOM-tier merge-gate hardening = INV-09/INV-10 + SEC-v6.1-1/2 + D6.0-1).

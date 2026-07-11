@@ -1,0 +1,98 @@
+{
+  "startedAt": "2026-07-10T17:26:52Z",
+  "finishedAt": "2026-07-10T17:27:06Z",
+  "config": {
+    "bbc": true,
+    "chromium": "/usr/bin/chromium",
+    "isolation": "shared",
+    "maxSessions": 3,
+    "stormSec": 30,
+    "trials": 5,
+    "warmupSec": 2,
+    "windowSec": 6
+  },
+  "classes": null,
+  "interactions": null,
+  "ime": {
+    "sent": "",
+    "mirrored": "",
+    "correct": false,
+    "commitReturnMs": 0
+  },
+  "storms": null,
+  "memory": null,
+  "robustness": null,
+  "reconnects": [
+    {
+      "transport": "dom",
+      "outcome": "pass",
+      "blank": false,
+      "reSnapshots": 1,
+      "reconnectRedundantFetches": 0,
+      "addEventErrors": 0,
+      "notes": [
+        "grace=30s production default (real reconnect scenario); harness steady-state default 0 would tear the session down on the reload WS drop",
+        "preReloadSnapshots=1 postReconnectSnapshots=1 (reload resets client __ggDomStats)"
+      ]
+    }
+  ],
+  "clipboardBefore": {
+    "copyOutWorks": false,
+    "pasteInWorks": false,
+    "method": ""
+  },
+  "load": [
+    {
+      "class": "article",
+      "domDeflate": false,
+      "negotiated": false,
+      "snapshotWireBytes": 33259,
+      "snapshotRawBytes": 33259,
+      "snapshots": 1,
+      "firstPaintConnectMs": 50.5,
+      "revealConnectMs": 94.5,
+      "rebuildConnectMs": 94.40000000596046,
+      "decodeErrors": 0,
+      "goServerCpuMs": 30
+    },
+    {
+      "class": "article",
+      "domDeflate": true,
+      "negotiated": true,
+      "snapshotWireBytes": 8028,
+      "snapshotRawBytes": 33279,
+      "snapshots": 1,
+      "firstPaintConnectMs": 54.899999998509884,
+      "revealConnectMs": 101.5,
+      "rebuildConnectMs": 101.39999999850988,
+      "decodeErrors": 0,
+      "goServerCpuMs": 30
+    },
+    {
+      "class": "heavy-app",
+      "domDeflate": false,
+      "negotiated": false,
+      "snapshotWireBytes": 306828,
+      "snapshotRawBytes": 306828,
+      "snapshots": 1,
+      "firstPaintConnectMs": 96,
+      "revealConnectMs": 140.39999999850988,
+      "rebuildConnectMs": 140.39999999850988,
+      "decodeErrors": 0,
+      "goServerCpuMs": 40
+    },
+    {
+      "class": "heavy-app",
+      "domDeflate": true,
+      "negotiated": true,
+      "snapshotWireBytes": 19552,
+      "snapshotRawBytes": 306867,
+      "snapshots": 1,
+      "firstPaintConnectMs": 98.89999999850988,
+      "revealConnectMs": 162.60000000149012,
+      "rebuildConnectMs": 162.5,
+      "decodeErrors": 0,
+      "goServerCpuMs": 40
+    }
+  ]
+}

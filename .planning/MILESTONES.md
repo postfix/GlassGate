@@ -336,3 +336,129 @@ path.
    `rewriteAssetURLs`; fold into the hardening asset pass (does not solve JS-churn fidelity).
 6. v1.0–v5.0 debt unchanged — O26-B (v4.1 chunked-manifest), S30-1 (v5.0 pastejacking → DLP), and the v1–v5
    SPEC §22 carry-forward. No new regression (DOM tier is additive + branch-only).
+
+## v6.1 DOM Transport — Speed, Robustness & Clipboard — COMPLETE (branch-experimental) 2026-07-10
+
+**Goal:** Make the v6.0 branch-only DOM tier *usable* for its GO/HYBRID content classes — fast + safe
+subresource loading, smooth progressive DOM loading / first-paint, working bidirectional clipboard in DOM
+mode, and robust streaming — UX-focused, **ADDITIVE-ONLY**, branch-experimental (NOT merged to `main`), pixel
+path byte-for-byte unchanged (INV-11). The v6.0 merge-gate hardening (INV-09/INV-10/HYBRID) stays deferred debt.
+
+**Phases (5, all qa-verified — 34–38):**
+
+34. DOM-Transport UX/Perf Baseline & Gate — committed loopback-valid baseline (`34-BASELINE.md` + `34-results/`);
+    per-class first-paint / snapshot-bytes / subresource waterfall / steady bytes+CPU / reconnect; MEASURE-ONLY,
+    prod `/proxy` byte-identical. (`G-34-baseline-gate`)
+35. Asset Proxy Speed — shared keep-alive `http.Client` + **per-hop redirect SSRF re-check** (`proxyCheckRedirect`,
+    discharges `O-v6.1-ssrf-per-hop`); global cookie-safe LRU cache (key = URL+sha256(exact Cookie), bypass floor,
+    ETag revalidation, lock-guarded expiry); sniff-and-restrict empty CT; amortized per-origin cookie fetch
+    (TTL+singleflight). Measured 5→0 cross-session redundant, 5→1 cookie-CDP. ASSET-05 SW = pre-registered REJECT.
+    (`G-35-verify`; +F-35 revalidate-race gap-closed)
+36. DOM Loading UX & First-Paint — payload-only raw-DEFLATE `dom_snapshot` compression (`enc` + `caps.domDeflate`,
+    client `DecompressionStream`; envelope/WS compression forbidden = INV-11); loading state + reveal-on-first-non-blank.
+    Measured −76%/−94% wire-byte; loopback first-paint latency = noise (qa sign-flip-proven; wire-byte is the
+    loopback-valid proxy). (`G-36-verify`)
+37. Clipboard in DOM Mode — spike-first-confirmed copy-out via programmatic selection (`caps.dom`, either isolation,
+    no layer relaxed) + paste-in reusing the v5.0 `isTrusted` mechanism unchanged (`ClipboardEffective`/process-only,
+    inert under `shared`). F-37 silent-dead-paste bug found+fixed+regression-locked. (`G-37-verify`)
+38. Stream Robustness & ADDITIVE-ONLY Re-verification (closes) — reconnect + iframe-flood regression-locked
+    (qa mutation-proven non-vacuous, `SnapshotEvents` 396-vs-1); storm graceful (cap-16 mailbox); bounded drift
+    recovery (`dom_resnapshot`→`dom.Resync`, debounced+capped); F-38 early-debounce bug found+fixed. INV-11 subset
+    re-verify: pixel smoke + both legs + full suite green; INPUT-02/ASSET-02/UI-02/INV-07 preserved. (`G-38-verify`)
+
+**Requirements:** 14 v6.1 requirements (MEAS-03, ASSET-03/04/05, LOAD-01/02/03, CLIP-05/06/07, REL-03/04/05,
+INV-11), 100% mapped to phases 34–38, all MET + independently qa-verified. INV-09/INV-10 out of scope (deferred
+merge-gate D6.0-1/D6.0-2).
+
+**Verdict:** COMPLETE (branch-experimental) (`MILESTONE-AUDIT.md`, verdict `complete`) — the branch DOM tier is
+now usable for GO/HYBRID content; each phase engineer-built then independently qa-gated (full suite BOTH legs
+re-run). The spine caught three real bugs (F-35 `-race` data race, F-37 silently-dead DOM paste-in, F-38 early
+debounce); the two correctness defects were gap-closed with defending tests, theoretical/low-value gaps tracked.
+Both build legs green; pixel path byte-identical (`TestTileBrowserPixelCorrectVsWSBinary` PASS both legs).
+
+**Branch / merge posture:** the DOM tier lives on `anvil/phase-31-dom-transport-feasibility-gate` and is **NOT
+merged to `main`** (ADDITIVE-ONLY). `main` carries the intact, unregressed v1–v5 pixel product. Merge is gated on
+the deferred DOM-tier hardening (INV-09/INV-10 + the two v6.1 MEDIUM DoS items below).
+
+**Security:** `tech_debt` (`38-SECURITY-REVIEW.md`, `G-v6.1-security`) — no CRITICAL/HIGH; core posture holds
+(per-hop redirect SSRF closed, cache cross-user/cross-site leak-safe, sniff blocks active content, clipboard gates
+airtight, INV-11/INV-07 preserved). Two MEDIUM new-surface DoS levers tracked as merge-gate debt: **SEC-v6.1-1**
+(LOAD-01 decompression amplification — unbounded client inflate + server snapshot size) and **SEC-v6.1-2**
+(`dom_resnapshot` has no server-side rate-limit; DOM analog of the §22 PLI-flood family). Both bounded to the
+attacker's own session, must-fix-before-merge. 3 low/info residuals (public-asset cross-session share = native
+CDN-equivalent; text/css+svg = deferred INV-10; `/proxy` DNS-rebind TOCTOU = §22).
+
+**Stack added:** none new — pure-Go stdlib (`compress/flate`, `crypto/sha256`, `container/list`, `net/http`
+keep-alive) + Web-native client APIs (`DecompressionStream`, `caretRangeFromPoint`/`Range`, `navigator.clipboard`);
+the v5.0 clipboard mechanism reused unchanged. Both build legs (cgo + `CGO_ENABLED=0`) compile + run the DOM path.
+
+**Accepted debt carried forward:**
+1. **DOM-tier merge-gate** (prerequisite before any merge to `main`): D6.0-1 (Phase 33 hybrid fallback +
+   coexistence + INV-09 full re-verify), D6.0-2 (INV-10 reconstruction-surface security review), **SEC-v6.1-1**
+   (decompression-amplification bound), **SEC-v6.1-2** (`dom_resnapshot` server-side rate-limit); D6.0-3/4/5 unchanged.
+2. **v6.1 info residuals** — F-QA-36-1 (client-JS async-ordering + theoretical concurrent-inflate ordering,
+   unreachable + REL-01 self-heals), F-QA-36-2 (no 36-PLAN; CONTEXT was plan-of-record), F-QA-38-1 (REL-05 cap-path
+   coverage, blocked on absent JS unit harness), F-QA-38-2 (pre-existing gofmt drift in two v6.1-untouched files).
+3. v1.0–v6.0 debt unchanged — O26-B (v4.1 chunked-manifest), S30-1 (v5.0 pastejacking → DLP), the v1–v5 SPEC §22
+   carry-forward. No new regression (DOM tier additive + branch-only).
+
+## v7.0 DOM-Tier Merge-Gate Hardening — COMPLETE (MERGE-READY) 2026-07-11
+
+**Goal:** Close every prerequisite that gates merging the branch-experimental DOM transport tier into `main`,
+so it graduates to a first-class **opt-in** (`--transport dom`) main-line coexisting transport — lifting the
+ADDITIVE-ONLY / branch-only constraint held since v6.0. `ws-binary` stays the default; the pixel path stays
+byte-for-byte identical (INV-11).
+
+**Phases (5, all built + independently qa-verified — 39–43):**
+
+39. Hybrid Fallback & Coexistence — server-side NO-GO detector (`internal/dom/detect.go`: CDP `DOMSnapshot`
+    node-count divergence pierces declarative+imperative closed shadow DOM, F3; + element scan for
+    canvas/WebGL/`<video>`/viewport-dominant cross-origin iframe) → F2-safe mid-session DOM→pixel swap
+    (`internal/server/hybrid_fallback.go`, stop-outgoing-first + composed teardown, no leak, no reconnect) →
+    signal-agnostic boolean `contentGate` hysteresis; fail-safe, 0 false-pos/0 false-neg (`G-39-verify`).
+40. DoS Hardening & Latent Fixes — 8 MiB decompression cap both tiers (over-cap → pixel fallback; Wikipedia
+    passes, 64 MiB bomb aborts; DOS-01), NON-BLOCKING per-connection `dom_resnapshot` token-bucket
+    (`dom_resnapshot_limiter.go`; DOS-02), `Manager.CloseAll` on exit (FIX-01), IME composition UAT (FIX-02),
+    typed SW `/proxy` REJECT (FIX-03) (`G-40-verify`).
+41. Reconstruction Attack-Surface Security Review & Mitigations (INV-10) — independent 19-row enumeration; **2
+    HIGH exfil vectors mitigated** (CSS-exfil, `<object data>` beacon) via a load-bearing DOM-only CSP
+    (`web/browser.html`) + producer sanitization (`internal/dom/dom.go`), proven non-vacuous (clientHits
+    1→0); fail-safe; UI-02 re-proven; F-39 fixed (`G-41-review`, `G-41-verify`).
+42. Full Invariant Re-verification & Leak Audit (INV-09) — full v1–v6 suite re-verified with the DOM tier
+    present, both legs (0 FAIL/0 SKIP); six-trigger leak matrix clean (all DOM-tier goroutines reaped); SPEC
+    §20 no regression (`G-42-verify`; **INV-09 GREEN**, discharges `O-v7.0-inv09-before-merge`).
+43. Merge to `main` & Graduation (closes) — package framing reconciled to shipped-opt-in (`D-43-plumbing-retain`),
+    `docs/ARCHITECTURE.md` + flag help updated (graduated + known gaps + fail-safe), merge recipe
+    git-reconfirmed (6 `.planning/*.md` take-branch conflicts + code clean + not-ff) (`G-43-verify`).
+
+**Requirements:** 11 v7.0 requirements (HYBRID-01/02/03, DOS-01/02, FIX-01/02/03, INV-10, INV-09, MERGE-01),
+100% mapped to phases 39–43, all MET + independently qa-verified.
+
+**Verdict:** COMPLETE — MERGE-READY (`MILESTONE-AUDIT.md`, verdict `complete_merge_ready`). The DOM tier is
+hardened to merge-quality and reconciled to shipped-opt-in; the one remaining act is the **co-driver-gated
+`git merge` to `main`** (recipe in `43-MERGE-RECIPE.md`). Both build legs green throughout; pixel smoke
+`TestTileBrowserPixelCorrectVsWSBinary` PASS both legs every phase.
+
+**Branch / merge posture:** built on `anvil/phase-31-dom-transport-feasibility-gate`; the merge to `main`
+(`main`=590be32) is prepared but NOT executed (co-driver drives merges/commits). Post-merge the DOM tier
+becomes an opt-in main-line transport; `ws-binary` stays the default; INV-11 pixel byte-identity re-verified
+on `main` per the recipe.
+
+**Security:** the deferred INV-10 reconstruction-attack-surface review is DONE (`41-SECURITY-REVIEW.md`,
+`G-41-review`/`G-41-verify` pass): **no unmitigated HIGH/CRITICAL** — 2 HIGH exfil vectors mitigated
+(load-bearing CSP + producer sanitization); the v6.1 merge-gate MEDIUMs SEC-v6.1-1/2 CLOSED by DOS-01/02;
+low/info residuals accepted (DNS-rebind TOCTOU §22, detector-evasion fidelity-only, CSP unsafe-inline top-doc).
+
+**Stack added:** none new — pure-Go/CDP + web-native (`DOMSnapshot` divergence oracle, `DecompressionStream`
+output cap, a CSP `<meta>`/attribute on the reconstruction iframe, producer attribute/URL sanitization). Both
+build legs compile + run the DOM path.
+
+**Accepted debt carried forward:**
+1. **v7.0 non-blocking residuals** (comment/doc/test-coverage only): F-QA-41-1 (CSP-off regression-lock),
+   F-QA-42-1 (DOM-named reap test), F-QA-43-1 (`dom.go:271` log string), F-QA-43-2 (stale throwaway comments
+   incl. `web/vendor/rrweb/PROVENANCE.md`) + pre-existing gofmt on 2 unchanged test files — trivial merge-time
+   cleanup.
+2. **DOM fidelity residuals (decision-backed):** closed-shadow <40-node detection margin, peripheral
+   cross-origin iframe not-NO-GO, one-way DOM→pixel swap (nav re-evaluated).
+3. v1.0–v6.1 debt unchanged — O26-B (v4.1 chunked-manifest), S30-1 (v5.0 pastejacking → DLP), the §22
+   carry-forward. No new regression (INV-11 held; DOM tier additive + opt-in).

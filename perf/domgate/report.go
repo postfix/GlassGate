@@ -23,6 +23,56 @@ type Report struct {
 	Baseline        []BaselineClass       `json:"baseline,omitempty"`        // N-trial p50/p95 variance per GO/HYBRID class
 	Reconnects      []ReconnectResult     `json:"reconnects,omitempty"`      // F-32 reconnect re-render outcome (dom + tile)
 	ClipboardBefore ClipboardBeforeResult `json:"clipboardBefore,omitempty"` // Phase-37 "before": copy/paste absent in dom/shared
+
+	// Phase-35 ASSET-04 cross-session warm-cache probe (D-35-7): baseline (cache
+	// off) vs after (cache on), scored on deterministic loopback-valid COUNTS.
+	WarmCache []WarmCacheResult `json:"warmCache,omitempty"`
+
+	// Phase-36 LOAD-01/02/03 probe (D-36-5): dom_snapshot payload compression
+	// baseline (DomDeflate off) vs after (on) on the article + heavy-app fixtures,
+	// scored on the deterministic loopback-valid wire-byte ratio + Go-server-CPU
+	// delta (gated) plus the localhost-valid first-paint/reveal timing (not gated).
+	Load []LoadResult `json:"load,omitempty"`
+}
+
+// WarmCacheResult is one arm of the cross-session warm-cache probe (D-35-7): two
+// sessions loading the SAME article fixture through the SAME server, with the
+// global asset cache off (baseline) or on (after). Session 1 is cold (populates
+// the cache); session 2 is warm. Session2UpstreamFetches is the cross-session
+// redundant-upstream count the phase drives toward 0; the CookieCDPCalls fields
+// show the per-origin cookie-CDP-round-trip amortization.
+type WarmCacheResult struct {
+	Class                   string   `json:"class"`
+	CacheEnabled            bool     `json:"cacheEnabled"`
+	Session1UpstreamFetches uint64   `json:"session1UpstreamFetches"` // cold: fills the cache
+	Session2UpstreamFetches uint64   `json:"session2UpstreamFetches"` // warm: cross-session redundant upstream (-> 0)
+	Session2CacheHits       uint64   `json:"session2CacheHits"`
+	Session1CookieCDPCalls  uint64   `json:"session1CookieCdpCalls"`
+	Session2CookieCDPCalls  uint64   `json:"session2CookieCdpCalls"`
+	Session1Requests        uint64   `json:"session1Requests"`
+	Session2Requests        uint64   `json:"session2Requests"`
+	Notes                   []string `json:"notes,omitempty"`
+}
+
+// LoadResult is one arm of the Phase-36 LOAD probe (D-36-5): one content class
+// (article / heavy-app) loaded over the dom transport with DomDeflate off
+// (baseline) or on (after). The deterministic loopback-valid signals are the
+// snapshot wire vs raw bytes (their ratio is the LOAD-01 compression win) and the
+// Go-server-CPU delta; FirstPaint/Reveal are localhost-valid latency (loopback is
+// bandwidth-free → they UNDERSTATE the real-network win — not variance-gated).
+type LoadResult struct {
+	Class               string   `json:"class"`
+	DomDeflate          bool     `json:"domDeflate"`          // arm: false = baseline, true = after
+	Negotiated          bool     `json:"negotiated"`          // server recorded the client's domDeflate ack
+	SnapshotWireBytes   uint64   `json:"snapshotWireBytes"`   // producer WIRE bytes (compressed when on)
+	SnapshotRawBytes    uint64   `json:"snapshotRawBytes"`    // pre-compression bytes of the same snapshots
+	Snapshots           uint64   `json:"snapshots"`           // full snapshots produced during the load
+	FirstPaintConnectMs float64  `json:"firstPaintConnectMs"` // connect → first snapshot applied
+	RevealConnectMs     float64  `json:"revealConnectMs"`     // connect → first NON-BLANK reveal (LOAD-02/03 headline)
+	RebuildConnectMs    float64  `json:"rebuildConnectMs"`    // connect → rrweb rebuild
+	DecodeErrors        uint64   `json:"decodeErrors"`        // LOAD-01: client decode/inflate failures (must be 0)
+	GoServerCPUMs       float64  `json:"goServerCpuMs"`       // Go-server-process CPU over the load (localhost-valid)
+	Notes               []string `json:"notes,omitempty"`
 }
 
 // ClassResult is the steady-state metric set for one content class × transport.
@@ -310,6 +360,38 @@ func (r *Report) summary() string {
 	fmt.Fprintf(&b, "\n== CLIPBOARD-BEFORE (dom/shared; Phase-37 baseline) ==\n")
 	fmt.Fprintf(&b, "copyOutWorks=%v pasteInWorks=%v method=%s %v\n",
 		r.ClipboardBefore.CopyOutWorks, r.ClipboardBefore.PasteInWorks, r.ClipboardBefore.Method, r.ClipboardBefore.Notes)
+
+	if len(r.WarmCache) > 0 {
+		fmt.Fprintf(&b, "\n== WARM-CACHE (Phase-35 ASSET-04 cross-session, D-35-7) ==\n")
+		fmt.Fprintf(&b, "%-13s %8s %8s %10s %8s %8s %10s\n",
+			"cacheEnabled", "s1_up", "s1_cdp", "s2_up(X)", "s2_hits", "s2_cdp", "s2_req")
+		for _, wc := range r.WarmCache {
+			fmt.Fprintf(&b, "%-13v %8d %8d %10d %8d %8d %10d %v\n",
+				wc.CacheEnabled, wc.Session1UpstreamFetches, wc.Session1CookieCDPCalls,
+				wc.Session2UpstreamFetches, wc.Session2CacheHits, wc.Session2CookieCDPCalls, wc.Session2Requests, wc.Notes)
+		}
+		fmt.Fprintf(&b, "s2_up(X) = cross-session redundant upstream (target: cache-off N -> cache-on 0)\n")
+	}
+
+	if len(r.Load) > 0 {
+		fmt.Fprintf(&b, "\n== LOAD (Phase-36 LOAD-01/02/03 dom_snapshot deflate A/B, D-36-5) ==\n")
+		fmt.Fprintf(&b, "%-10s %7s %5s %11s %11s %6s %10s %8s %7s %6s\n",
+			"class", "deflate", "neg", "wireB", "rawB", "ratio", "firstPaint", "reveal", "goCPU", "decErr")
+		for _, lr := range r.Load {
+			ratio := 0.0
+			if lr.SnapshotRawBytes > 0 {
+				ratio = float64(lr.SnapshotWireBytes) / float64(lr.SnapshotRawBytes)
+			}
+			fmt.Fprintf(&b, "%-10s %7v %5v %11d %11d %6.3f %8.0fms %6.0fms %5.0fms %6d %v\n",
+				lr.Class, lr.DomDeflate, lr.Negotiated, lr.SnapshotWireBytes, lr.SnapshotRawBytes, ratio,
+				lr.FirstPaintConnectMs, lr.RevealConnectMs, lr.GoServerCPUMs, lr.DecodeErrors, lr.Notes)
+		}
+		fmt.Fprintf(&b, "wire-byte ratios (LOAD-01, deterministic loopback-valid):\n")
+		for k, v := range loadWireRatios(r.Load) {
+			fmt.Fprintf(&b, "  %-30s %.4f\n", k, v)
+		}
+		fmt.Fprintf(&b, "reveal = connect->first NON-BLANK paint (LOAD-02/03, localhost-valid latency, understates real-network win)\n")
+	}
 
 	return b.String()
 }

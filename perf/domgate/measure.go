@@ -132,16 +132,18 @@ func evalJSON(page *rod.Page, js string, out any) error {
 
 // domStats mirrors web/dom-client.js window.__ggDomStats.
 type domStats struct {
-	ConnectAtMs        float64 `json:"connectAtMs"`
-	FirstSnapshotAtMs  float64 `json:"firstSnapshotAtMs"`
-	RebuiltAtMs        float64 `json:"rebuiltAtMs"`
-	SnapshotsApplied   uint64  `json:"snapshotsApplied"`
-	MutationsApplied   uint64  `json:"mutationsApplied"`
-	MutationsBuffered  uint64  `json:"mutationsBuffered"`
-	BytesSnapshot      uint64  `json:"bytesSnapshot"`
-	BytesMutation      uint64  `json:"bytesMutation"`
-	AddEventErrors     uint64  `json:"addEventErrors"`
-	LastEventAppliedMs float64 `json:"lastEventAppliedAtMs"`
+	ConnectAtMs          float64 `json:"connectAtMs"`
+	FirstSnapshotAtMs    float64 `json:"firstSnapshotAtMs"`
+	FirstNonBlankAtMs    float64 `json:"firstNonBlankAtMs"` // LOAD-02: reveal instant (first non-blank snapshot)
+	RebuiltAtMs          float64 `json:"rebuiltAtMs"`
+	SnapshotsApplied     uint64  `json:"snapshotsApplied"`
+	MutationsApplied     uint64  `json:"mutationsApplied"`
+	MutationsBuffered    uint64  `json:"mutationsBuffered"`
+	BytesSnapshot        uint64  `json:"bytesSnapshot"`
+	BytesMutation        uint64  `json:"bytesMutation"`
+	AddEventErrors       uint64  `json:"addEventErrors"`
+	SnapshotDecodeErrors uint64  `json:"snapshotDecodeErrors"` // LOAD-01: dom_snapshot decode/inflate failures
+	LastEventAppliedMs   float64 `json:"lastEventAppliedAtMs"`
 }
 
 func readDomStats(page *rod.Page) domStats {

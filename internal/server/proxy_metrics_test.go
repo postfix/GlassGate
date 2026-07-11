@@ -57,11 +57,11 @@ func TestProxyMetricsWaterfall(t *testing.T) {
 	}
 	// Every successful upstream fetch acquires exactly one connection (dialed or
 	// pooled), so dials+reused == UpstreamFetches and the first fetch dials fresh.
-	// We deliberately do NOT assert ConnReused==0: the handler's per-request
-	// &http.Client{} has a nil Transport and therefore shares
-	// http.DefaultTransport's keep-alive pool, so a repeat fetch to the same host
-	// is typically REUSED rather than re-dialed. That is a real baseline finding —
-	// the plan's "fresh client → zero reuse" premise does not hold in Go.
+	// We deliberately do NOT assert ConnReused==0: the handler fetches through the
+	// shared keep-alive s.proxyClient (D-35-1), so a repeat fetch to the same host
+	// is typically served from that client's own connection pool (REUSED) rather
+	// than re-dialed — the expected steady state for a shared client, not a fresh
+	// per-request one.
 	if got := ps.ConnDials.Load(); got < 1 {
 		t.Errorf("ConnDials = %d, want >= 1 (first fetch dials fresh)", got)
 	}

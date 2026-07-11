@@ -5,7 +5,7 @@ package dom
 // every rrweb event to the Go binding window.__ggDomEmit, mirroring the
 // clipboard COPY-01 hook's inject-then-emit shape.
 //
-// Three throwaway-measurement design choices, all load-bearing for the gate:
+// Three design choices, all load-bearing for the DOM tier:
 //
 //   - In-page BATCHING before emit. rrweb fires emit() once per event; a chatty
 //     SPA emits many events/sec. Batching into a JSON array flushed on a short

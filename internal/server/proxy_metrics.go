@@ -28,6 +28,15 @@ type proxyStats struct {
 	TLSHandshakes    atomic.Uint64
 	BytesRelayed     atomic.Uint64
 
+	// ASSET-04 (Phase 35, D-35-7): cookie-CDP-call amortization + asset-cache
+	// hit/miss counters. CookieCDPCalls counts real sess.Page.Cookies() round-
+	// trips (the amortized code makes far fewer than one-per-request); CacheHits /
+	// CacheMisses count global asset-cache outcomes attributed to the requesting
+	// session (a warm cross-session hit drives the redundant-upstream count -> 0).
+	CookieCDPCalls atomic.Uint64
+	CacheHits      atomic.Uint64
+	CacheMisses    atomic.Uint64
+
 	mu   sync.Mutex
 	seen map[string]bool
 }

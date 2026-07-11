@@ -39,6 +39,13 @@ func startFixtureServer(dir string) (*fixtureServer, error) {
 			_, _ = w.Write([]byte(out))
 			return
 		}
+		// Phase 35 (D-35-7): the article's proxied subresources (/assets/*) carry a
+		// max-age so they are FRESH-cacheable — modeling a real CDN asset. This lets
+		// the warm-cache probe show the ASSET-04 win as a fresh cross-session hit (0
+		// upstream) rather than a revalidation round-trip.
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
 		fs.ServeHTTP(w, r)
 	})
 	ts := httptest.NewServer(handler)

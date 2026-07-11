@@ -3,6 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{if eq .Transport "dom"}}
+  <!-- INV-10 (v7.0): reconstruction attack-surface mitigation. This CSP is served
+       ONLY for the opt-in DOM transport (pixel/tile/WebRTC are byte-for-byte
+       unaffected — INV-11) and is INHERITED by rrweb-replay's src-less,
+       same-origin about:blank mirror iframe (created via createElement, never
+       navigated), so it governs every subresource the reconstructed passive DOM
+       tries to fetch. It bounds the mirror to GlassGate's own origin: subresources
+       load only THROUGH /proxy ('self'), so a CSS-exfil beacon / auto-fetch img /
+       @import / <link preload> / cross-origin <iframe> / <object> / <form action>
+       to an attacker origin is BLOCKED at the network layer regardless of how the
+       URL is expressed in the markup (defense the producer's URL-rewrite alone
+       cannot fully guarantee). data: is allowed for rrweb-inlined self-contained
+       images/fonts (no network egress). 'unsafe-inline' covers GlassGate's own
+       trusted top-level chrome (the __ggConfig inline scripts, dom-client.js's
+       injected <style>, and rrweb's inline styles); the mirror iframe carries NO
+       allow-scripts so script execution there is neutralized regardless (UI-02). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; frame-ancestors 'none'">
+  {{end}}
   <title>GlassGate</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>

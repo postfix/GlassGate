@@ -1,0 +1,43 @@
+GlassGate Phase-31 DOM-transport gate measurements
+started=2026-07-10T17:26:52Z finished=2026-07-10T17:27:06Z
+config=map[bbc:true chromium:/usr/bin/chromium isolation:shared maxSessions:3 stormSec:30 trials:5 warmupSec:2 windowSec:6]
+
+== STEADY-STATE (per class × transport) ==
+class            xport  initSnapB  paintMs   recs/s   wireB/s   longtsk   srvCPU    rssKB  drift
+
+== INTERACTION ==
+
+== IME (CJK return-path, dom) ==
+sent="" mirrored="" correct=false rt=0ms []
+
+== STORM (P2 ordered-delivery) ==
+
+== MEMORY ×N (shared isolation) ==
+
+== ROBUSTNESS (adversarial/heavy, dom) ==
+
+== BASELINE (N-trial p50/p95 variance, GO/HYBRID classes) ==
+
+== WIRE-BYTE RATIOS (dom vs tile, from baseline p50) ==
+
+== SUBRESOURCE WATERFALL (/proxy, dom classes) ==
+class            requests upstream redundant  dials reused   tls bytesRelay
+
+== RECONNECT (F-32 re-render outcome) ==
+dom  outcome=pass blank=false reSnapshots=1 reconnectRedundant=0 addEventErrors=0 [grace=30s production default (real reconnect scenario); harness steady-state default 0 would tear the session down on the reload WS drop preReloadSnapshots=1 postReconnectSnapshots=1 (reload resets client __ggDomStats)]
+
+== CLIPBOARD-BEFORE (dom/shared; Phase-37 baseline) ==
+copyOutWorks=false pasteInWorks=false method= []
+
+== LOAD (Phase-36 LOAD-01/02/03 dom_snapshot deflate A/B, D-36-5) ==
+class      deflate   neg       wireB        rawB  ratio firstPaint   reveal   goCPU decErr
+article      false false       33259       33259  1.000       50ms     94ms    30ms      0 []
+article       true  true        8028       33279  0.241       55ms    102ms    30ms      0 []
+heavy-app    false false      306828      306828  1.000       96ms    140ms    40ms      0 []
+heavy-app     true  true       19552      306867  0.064       99ms    163ms    40ms      0 []
+wire-byte ratios (LOAD-01, deterministic loopback-valid):
+  article after/baseline wire    0.2414
+  article compressed/raw         0.2412
+  heavy-app after/baseline wire  0.0637
+  heavy-app compressed/raw       0.0637
+reveal = connect->first NON-BLANK paint (LOAD-02/03, localhost-valid latency, understates real-network win)

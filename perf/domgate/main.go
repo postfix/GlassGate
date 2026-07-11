@@ -1,5 +1,6 @@
-// Command domgate is the Phase-31 (v6.0) THROWAWAY DOM-transport feasibility
-// harness (GATE-02). It drives a real go-rod client against an in-process
+// Command domgate is the DOM-transport perf/measurement harness (GATE-02),
+// RETAINED as a shipped perf tool (D-43-plumbing-retain). It drives a real go-rod
+// client against an in-process
 // GlassGate server in --transport dom vs a --transport tile/pixel baseline over a
 // local SPA corpus spanning the win→loss spectrum plus two adversarial pages, and
 // emits the pre-registered rubric's metric set as JSON + a human summary.
@@ -41,6 +42,7 @@ func main() {
 	wikipedia := flag.Bool("wikipedia", true, "also attempt a live public baseline (Wikipedia) for acceptance evidence")
 	trials := flag.Int("trials", 5, "N trials per baseline class × transport for p50/p95 variance (MEAS-03)")
 	bbc := flag.Bool("bbc", true, "also run a live qualitative bbc.com arm (network-dependent, excluded from the baseline/variance gate)")
+	only := flag.String("only", "", "run only one probe: 'warmcache' (Phase-35 ASSET-04, D-35-7) | 'load' (Phase-36 LOAD-01/02/03 deflate A/B + reveal + reconnect, D-36-5); empty = full sweep")
 	flag.Parse()
 
 	if _, err := os.Stat(*chromium); err != nil {
@@ -92,6 +94,53 @@ func main() {
 			"stormSec": *stormSec, "maxSessions": *maxSessions, "isolation": "shared",
 			"trials": *trials, "bbc": *bbc,
 		},
+	}
+
+	// Phase-35 ASSET-04 cross-session warm-cache probe (D-35-7). Runs ONLY this
+	// probe (host-safe: 2 arms × 2 sessions, serial) and writes 35-results/.
+	if *only == "warmcache" {
+		fmt.Printf("== warm-cache probe (article, baseline off -> after on) ==\n")
+		report.WarmCache = measureWarmCache(*chromium, br, fx.url("article.html"))
+		for _, wc := range report.WarmCache {
+			fmt.Printf("   cacheEnabled=%-5v s1: req=%d up=%d cookieCDP=%d | s2(cross-session): req=%d up=%d hits=%d cookieCDP=%d %v\n",
+				wc.CacheEnabled, wc.Session1Requests, wc.Session1UpstreamFetches, wc.Session1CookieCDPCalls,
+				wc.Session2Requests, wc.Session2UpstreamFetches, wc.Session2CacheHits, wc.Session2CookieCDPCalls, wc.Notes)
+		}
+		report.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		writeReport(report, *outDir)
+		fmt.Printf("\nResults written to %s\n", *outDir)
+		return
+	}
+
+	// Phase-36 LOAD-01/02/03 probe (D-36-5). Runs ONLY this probe (host-safe:
+	// 2 fixtures × 2 arms serial + 1 reconnect probe) and writes 36-results/.
+	if *only == "load" {
+		fmt.Printf("== LOAD probe: dom_snapshot deflate A/B (baseline off -> after on) ==\n")
+		loadFixtures := []struct{ name, url string }{
+			{"article", fx.url("article.html")},
+			{"heavy-app", fx.url("heavy-app.html")},
+		}
+		report.Load = measureLoad(*chromium, br, loadFixtures)
+		for _, lr := range report.Load {
+			ratio := 0.0
+			if lr.SnapshotRawBytes > 0 {
+				ratio = float64(lr.SnapshotWireBytes) / float64(lr.SnapshotRawBytes)
+			}
+			fmt.Printf("   %-10s deflate=%-5v neg=%-5v snap wire=%d raw=%d ratio=%.3f | firstPaint=%.0fms reveal=%.0fms rebuild=%.0fms goCPU=%.0fms decErr=%d %v\n",
+				lr.Class, lr.DomDeflate, lr.Negotiated, lr.SnapshotWireBytes, lr.SnapshotRawBytes, ratio,
+				lr.FirstPaintConnectMs, lr.RevealConnectMs, lr.RebuildConnectMs, lr.GoServerCPUMs, lr.DecodeErrors, lr.Notes)
+		}
+		// Reveal-on-first-non-blank + F-32 reconnect no-regression under compression
+		// (DomDeflate default on), on the article fixture.
+		fmt.Printf("== LOAD reconnect no-regression (article, dom, deflate on) ==\n")
+		rc := measureReconnect(*chromium, br, fx.url("article.html"), "dom")
+		report.Reconnects = append(report.Reconnects, rc)
+		fmt.Printf("   outcome=%s blank=%v reSnapshots=%d addEventErrors=%d %v\n",
+			rc.Outcome, rc.Blank, rc.ReSnapshots, rc.AddEventErrors, rc.Notes)
+		report.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		writeReport(report, *outDir)
+		fmt.Printf("\nResults written to %s\n", *outDir)
+		return
 	}
 
 	// The corpus (win→loss + the two adversarial pages + interaction/IME).

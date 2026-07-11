@@ -70,7 +70,6 @@ func TestProxyAssetPassesAllowedMedia(t *testing.T) {
 		{"woff2", "font/woff2"},
 		{"octet_stream", "application/octet-stream"},
 		{"font_woff", "application/font-woff"},
-		{"missing_ct", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

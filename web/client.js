@@ -207,7 +207,7 @@
         handleVideoMode(msg);
         break;
       case "dom_snapshot":
-        // EXPERIMENTAL Phase-31 DOM transport: this text control message is the
+        // DOM transport (opt-in): this text control message is the
         // meta for the MessageBinary payload (the serialized [Meta,FullSnapshot]
         // group) the pump sends immediately after. Stash it so handleBinaryFrame
         // pairs the binary body with it — the same {meta,payload} pattern the
@@ -218,6 +218,15 @@
         // Incremental rrweb event (mutation/input/scroll/…) → feed the live
         // Replayer. No-op if the dom glue is absent (a non-dom client).
         if (window.__ggDomClient) window.__ggDomClient.mutation(msg);
+        break;
+      case "transport_fallback":
+        // HYBRID-02 (v7.0): the server detected a NO-GO content class (canvas/
+        // WebGL/video/opaque-iframe/closed-shadow) and swapped this session
+        // DOM→pixel mid-session. Tear down the DOM mirror, reveal the pixel canvas,
+        // and show a user-visible affordance (fail-safe: never a silent broken
+        // mirror). Pixel frames then arrive over the SAME socket via the shipped
+        // ws-binary path (frame_meta + binary → drawBinaryFrame). No reconnect.
+        handleTransportFallback(msg);
         break;
       case "clipboard_content":
         // Remote->local copy (COPY-02): the isolated page pushed copied text;
@@ -230,6 +239,56 @@
       default:
         break;
     }
+  }
+
+  // ggFallback is the out-of-band HYBRID-02 telemetry (read like ggVideoMode /
+  // __ggDomStats, no DOM injection into a target realm — UI-01): the harness/test
+  // asserts a NO-GO fixture switched (with the reason) and a GO fixture did NOT.
+  window.__ggFallback = { switched: false, to: "", reason: "" };
+
+  // handleTransportFallback reacts to the server's HYBRID-02 DOM→pixel swap. It
+  // dismantles the DOM mirror (window.__ggDomClient.teardownForFallback), reveals
+  // the opaque #viewport pixel canvas, flips the live transport, and shows the
+  // user-visible "reconstruction incomplete → pixel fallback" affordance. Frames
+  // then arrive over the same socket via the shipped ws-binary path.
+  function handleTransportFallback(msg) {
+    const to = (msg && typeof msg.to === "string" && msg.to) || "ws-binary";
+    const reason = (msg && typeof msg.reason === "string") ? msg.reason : "";
+    if (window.__ggDomClient && typeof window.__ggDomClient.teardownForFallback === "function") {
+      window.__ggDomClient.teardownForFallback();
+    }
+    if (canvas) {
+      canvas.style.opacity = "1";
+      canvas.style.display = "block";
+    }
+    window.__ggTransport = to;
+    window.__ggFallback = { switched: true, to: to, reason: reason };
+    showFallbackNotice(reason);
+    setStatus("connected (pixel fallback)");
+  }
+
+  // showFallbackNotice renders the fail-safe user-visible affordance: a brief,
+  // dismissible banner in GlassGate's OWN top-level chrome (NOT the sandboxed
+  // reconstruction iframe, NOT target JS — UI-01/UI-02). textContent only. On a
+  // "reconnect" reason (a reconnect to an already-fallen-back session) it is quieter.
+  function showFallbackNotice(reason) {
+    let el = document.getElementById("gg-fallback-notice");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "gg-fallback-notice";
+      el.style.cssText =
+        "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+        "max-width:80%;padding:10px 16px;border-radius:8px;background:rgba(20,20,20,0.92);" +
+        "color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 2px 12px rgba(0,0,0,0.35);" +
+        "text-align:center;pointer-events:none";
+      document.body.appendChild(el);
+    }
+    const label = reason && reason !== "reconnect" ? " (" + reason + ")" : "";
+    // textContent only: the reason is a server-controlled enum string, never HTML.
+    el.textContent = "This page can't be fully reconstructed" + label +
+      " — switched to pixel streaming.";
+    el.style.display = "block";
+    setTimeout(function () { if (el) el.style.display = "none"; }, 6000);
   }
 
   // drawFrame renders a base64 JPEG screencast frame into the canvas. The frame
@@ -298,7 +357,7 @@
     // else base64 (the always-working fallback). Forward-compatible — unknown
     // caps keys (future codecs) are ignored, never a hard-fail.
     const pref = (window.__ggConfig && window.__ggConfig.transport) || "auto";
-    // EXPERIMENTAL Phase-31 DOM transport (v6.0): FIRST rung, before the pixel
+    // DOM transport (opt-in): FIRST rung, before the pixel
     // chain. When the server advertises dom AND the operator configured it AND
     // the dom glue loaded, hand rendering to the sandboxed-iframe rrweb rebuild
     // and return — the canvas/webrtc pixel rungs are skipped (dom is a forced,
@@ -306,7 +365,31 @@
     // fall through to the pixel rungs (graceful degrade).
     if (msg.dom === true && pref === "dom" && window.__ggDomClient) {
       window.__ggTransport = "dom";
+      // LOAD-01 (Phase 36): ack whether we can inflate a compressed dom_snapshot.
+      // The server compresses the payload ONLY when it advertised caps.domDeflate
+      // AND we ack support here (feature-detected DecompressionStream). An old
+      // client that never sends this ack always receives uncompressed snapshots.
+      var canDeflate =
+        msg.domDeflate === true &&
+        typeof window.__ggDomClient.canDecompress === "function" &&
+        window.__ggDomClient.canDecompress();
+      send({ type: "select_transport", mode: "dom", domDeflate: canDeflate });
       window.__ggDomClient.start();
+      // REL-05 (Phase 38): wire the bounded drift-recovery requester. On a client
+      // rrweb drift-throw the dom client asks the server (debounced + capped) for
+      // a fresh FullSnapshot via this dom_resnapshot control message → the server's
+      // dom.Resync re-syncs the mirror. No-op if the glue predates this method.
+      if (typeof window.__ggDomClient.setResnapshotRequester === "function") {
+        window.__ggDomClient.setResnapshotRequester(function () {
+          send({ type: "dom_resnapshot" });
+        });
+      }
+      // CLIP-06 (Phase 37): arm paste-in in DOM mode too. This rung returns early
+      // (below), so without this the shared clipboard-cap block never ran in DOM
+      // mode and Ctrl/Cmd-V never drove a paste. Paste-in stays gated on
+      // caps.clipboard (ClipboardEffective) — inert under shared isolation;
+      // copy-out (CLIP-05) is separately gated on the DOM transport being active.
+      applyClipboardCap(msg);
       return;
     }
     if (msg.tile === true && pref === "tile") {
@@ -337,19 +420,29 @@
     // a shared-mode / clipboard-disabled server sends clipboard:false and the
     // client never touches navigator.clipboard. Degrade LOUDLY if advertised but
     // the platform can't honor it (no secure context / no navigator.clipboard).
-    if (msg.clipboard === true) {
-      ggClipboard.available = clipboardAvailable();
-      if (ggClipboard.available) {
-        clipboardEnabled = true;
-        ggClipboard.enabled = true;
-      } else {
-        ggClipboard.unavailable = true;
-        console.warn(
-          "GlassGate: clipboard advertised by the server but unavailable here " +
-            "(needs a secure context + navigator.clipboard). Local paste disabled.",
-        );
-        setStatus("clipboard unavailable (needs secure context)");
-      }
+    applyClipboardCap(msg);
+  }
+
+  // applyClipboardCap arms the local-clipboard bridge from caps.clipboard (Phase
+  // 27, CLIP-01) — the EFFECTIVE-clipboard flag (process isolation only). It gates
+  // ALL local-clipboard access; a shared-mode / clipboard-disabled server sends
+  // clipboard:false and the client never touches navigator.clipboard. Degrades
+  // LOUDLY if advertised but the platform can't honor it. Called from BOTH the
+  // pixel rungs AND the DOM rung of handleCaps (the DOM rung returns early before
+  // the pixel-path call, so paste-in would never arm in DOM mode without this).
+  function applyClipboardCap(msg) {
+    if (msg.clipboard !== true) return;
+    ggClipboard.available = clipboardAvailable();
+    if (ggClipboard.available) {
+      clipboardEnabled = true;
+      ggClipboard.enabled = true;
+    } else {
+      ggClipboard.unavailable = true;
+      console.warn(
+        "GlassGate: clipboard advertised by the server but unavailable here " +
+          "(needs a secure context + navigator.clipboard). Local paste disabled.",
+      );
+      setStatus("clipboard unavailable (needs secure context)");
     }
   }
 
@@ -379,6 +472,7 @@
     contentWritten: 0, // COPY-02: clipboard_content values written to the local clipboard
     writeQueued: 0, // COPY-02: writes deferred (document not focused), awaiting retry
     writeRetries: 0, // COPY-02: focus/visibilitychange retry attempts
+    copyOut: 0, // CLIP-05 (Phase 37): DOM-mode copy-out writes to the local clipboard
   };
   window.__ggClipboard = ggClipboard;
 
@@ -396,6 +490,16 @@
     if (e.altKey) return false;
     if (!(e.ctrlKey || e.metaKey)) return false;
     return e.key === "v" || e.key === "V" || e.code === "KeyV";
+  }
+
+  // isCopyCombo reports whether a key event is the copy accelerator (Ctrl+C on
+  // Windows/Linux, Cmd+C on macOS) — and ONLY that. Used SOLELY by the DOM copy-out
+  // arm (CLIP-05, Phase 37); the pixel path never calls it (there Ctrl+C forwards
+  // to the server as before, driving the v5.0 server copy hook — INV-11 unchanged).
+  function isCopyCombo(e) {
+    if (e.altKey) return false;
+    if (!(e.ctrlKey || e.metaKey)) return false;
+    return e.key === "c" || e.key === "C" || e.code === "KeyC";
   }
 
   // clipboardAvailable reports whether the local clipboard read path is usable
@@ -467,6 +571,71 @@
         // readText rejected (no permission / not focused). Degrade loudly.
         setStatus("clipboard: local read blocked");
       },
+    );
+  }
+
+  // --- CLIP-05 DOM copy-out (Phase 37) -------------------------------------
+  // normalizeClipboardText mirrors internal/session's Go normalize (CLIP-07):
+  // canonical LF line endings + C0 control chars stripped (keeping \t and \n). JS
+  // strings are UTF-16 and writeText emits valid UTF-8, so no ToValidUTF8 pass is
+  // needed; C0 controls (< 0x20) are never surrogate halves, so pairs survive.
+  function normalizeClipboardText(s) {
+    if (typeof s !== "string") return "";
+    s = s.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      if (ch < 0x20 && ch !== 0x09 && ch !== 0x0a) continue; // strip C0 except \t \n
+      out += s[i];
+    }
+    return out;
+  }
+
+  // truncateClipboardText mirrors internal/session's rune-safe Go truncate
+  // (CLIP-07): keep the largest whole-code-point prefix whose UTF-8 byte length
+  // fits maxBytes, then append the marker (also within the cap). Array.from / for..of
+  // iterate by code point (surrogate-safe), so a multi-byte rune is never split.
+  function truncateClipboardText(s, maxBytes) {
+    const enc = new TextEncoder();
+    if (enc.encode(s).length <= maxBytes) return s;
+    let marker = "\n…[truncated]";
+    let budget = maxBytes - enc.encode(marker).length;
+    if (budget < 0) {
+      budget = 0;
+      marker = "";
+    }
+    let acc = "";
+    let accBytes = 0;
+    for (const cp of s) {
+      const b = enc.encode(cp).length;
+      if (accBytes + b > budget) break;
+      acc += cp;
+      accBytes += b;
+    }
+    return acc + marker;
+  }
+
+  // copyMirrorSelection is the CLIP-05 copy-out driver (DOM transport only). It
+  // reads the LIVE programmatic selection from the inert mirror (dom-client.js
+  // getSelectionText), normalizes it (CLIP-07: LF / UTF-8-rune-safe / 256 KiB), and
+  // writes it to the LOCAL clipboard via navigator.clipboard.writeText. Purely
+  // client-side (no server clipboard buffer), so — unlike paste-in — it is NOT
+  // gated on caps.clipboard; the caller gates it on the DOM transport being active
+  // (window.__ggTransport === "dom"), under EITHER isolation. An empty /
+  // whitespace-only selection is a NO-OP (never clobber the local clipboard with
+  // "", mirroring the server pushClipboardContent MAJOR-4 guard).
+  function copyMirrorSelection() {
+    if (!window.__ggDomClient || typeof window.__ggDomClient.getSelectionText !== "function") return;
+    let text = normalizeClipboardText(window.__ggDomClient.getSelectionText());
+    if (text.trim() === "") return; // empty/whitespace no-op
+    text = truncateClipboardText(text, CLIP_MAX_BYTES);
+    if (!window.isSecureContext || !navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+      setStatus("clipboard: copy unavailable (needs secure context)");
+      return;
+    }
+    navigator.clipboard.writeText(text).then(
+      () => { ggClipboard.copyOut += 1; },
+      () => { setStatus("clipboard: copy blocked (focus the tab)"); },
     );
   }
 
@@ -570,7 +739,7 @@
     };
   }
 
-  // stashDomSnapshot stashes a dom_snapshot meta (EXPERIMENTAL Phase-31). Its
+  // stashDomSnapshot stashes a dom_snapshot meta (DOM transport). Its
   // MessageBinary payload — the serialized [Meta,FullSnapshot] event group —
   // follows and is applied to the live Replayer in handleBinaryFrame.
   function stashDomSnapshot(msg, arrival) {
@@ -578,6 +747,9 @@
       kind: "dom_snapshot",
       seq: typeof msg.seq === "number" ? msg.seq : -1,
       ts: typeof msg.ts === "number" ? msg.ts : 0,
+      // LOAD-01 (Phase 36): the payload encoding ("" = raw JSON, "deflate-raw" =
+      // raw DEFLATE). handleBinaryFrame → applySnapshot decodes per this.
+      enc: typeof msg.enc === "string" ? msg.enc : "",
       arrival: arrival,
     };
   }
@@ -594,7 +766,7 @@
     if (p.kind === "tile") {
       compositeTileFrame(p, buf);
     } else if (p.kind === "dom_snapshot") {
-      // EXPERIMENTAL Phase-31 DOM transport: decode the serialized snapshot and
+      // DOM transport (opt-in): decode the serialized snapshot and
       // feed the sandboxed-iframe rrweb rebuild. No-op if the glue is absent.
       if (window.__ggDomClient) window.__ggDomClient.applySnapshot(buf, p);
     } else {
@@ -1106,6 +1278,19 @@
     // string arrives once via compositionend -> insert_text. Placed BEFORE the
     // paste-combo check so composition never triggers any other keydown logic.
     if (e.isComposing || e.keyCode === 229) return;
+    // CLIP-05 copy-out (Phase 37, DOM transport only): intercept Ctrl/Cmd-C and
+    // copy the programmatically-selected mirror text to the LOCAL clipboard. Gated
+    // on the DOM transport being active (window.__ggTransport === "dom") — NOT on
+    // caps.clipboard — because it is purely client-side (no server buffer) and
+    // works under EITHER isolation. preventDefault + return so Ctrl+C is NEVER
+    // forwarded to the server (copy is client-side; avoids a redundant process-mode
+    // server copy-hook push). Non-DOM transports fall through to the pixel Ctrl+C
+    // path unchanged (INV-11).
+    if (window.__ggTransport === "dom" && window.__ggDomClient && isCopyCombo(e)) {
+      e.preventDefault();
+      copyMirrorSelection();
+      return;
+    }
     if (clipboardEnabled && isPasteCombo(e)) {
       // SOLE paste driver (PASTE-01, folded BLOCKER-1): suppress the forwarded
       // key_down for the paste combo so the page sees ONLY the server's post-seed
@@ -1128,6 +1313,12 @@
     });
   });
   document.addEventListener("keyup", (e) => {
+    // CLIP-05: suppress the copy combo's key_up in DOM mode too, symmetric to the
+    // keydown interception, so the server never receives a lone Ctrl+C key event.
+    if (window.__ggTransport === "dom" && isCopyCombo(e)) {
+      e.preventDefault();
+      return;
+    }
     if (clipboardEnabled && isPasteCombo(e)) {
       // Suppress the paste combo's key_up too, so the page never sees the client's
       // V key events — only the server's dedicated Ctrl+V.
